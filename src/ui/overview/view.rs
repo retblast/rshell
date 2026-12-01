@@ -55,6 +55,12 @@ impl OverviewPanel {
             .py(room)
             .pr_2();
         let mut list = controls::reveal_focus(list, &self.scroll);
+        let next_number = state
+            .workspaces()
+            .map(|workspace| workspace.number())
+            .max()
+            .unwrap_or(0)
+            + 1;
         for workspace in state.workspaces() {
             let id = workspace.id();
             let label = workspace
@@ -127,6 +133,32 @@ impl OverviewPanel {
                     }),
                 );
             }
+            list = list.child(group);
+        }
+        {
+            let id = crate::domain::WorkspaceId::new(u64::from(next_number));
+            let handle = self.shell.clone();
+            let group = div().flex().flex_col().gap_1().child(
+                materials::control(
+                    ("overview-workspace", id.value()),
+                    tokens,
+                    ControlState::Resting,
+                )
+                .aria_label(format!("Workspace {next_number}"))
+                .w_full()
+                .child(format!("Workspace {next_number}"))
+                .on_click(move |_, window, cx| {
+                    let popup = window.window_handle();
+                    let handle = handle.clone();
+                    cx.defer(move |cx| {
+                        handle.update(cx, |shell, cx| {
+                            if shell.request_workspace(id) {
+                                shell.retract_popup(popup, cx);
+                            }
+                        });
+                    });
+                }),
+            );
             list = list.child(group);
         }
         if state.workspace_count() == 0 {
