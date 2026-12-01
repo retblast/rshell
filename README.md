@@ -113,6 +113,16 @@ The shell uses fonts installed on the host. It does not bundle fonts.
 
 Runtime diagnostics go to stderr through `env_logger`. Set `RUST_LOG` to change the filter, for example `RUST_LOG=rshell=debug`.
 
+### Launcher shortcut
+
+Bind `rshell launcher` to a key in Hyprland while rshell is running. For example, add this to your Hyprland Lua configuration:
+
+```lua
+hl.bind("SUPER + Space", hl.dsp.exec_cmd("rshell launcher"))
+```
+
+Use the full path to the rshell binary if it is outside Hyprland's PATH. The shortcut opens or closes the centered launcher. Enable **Show Apps button** in Settings → Shell if you also want a button on the bar and dock.
+
 ## Task status
 
 See [STATUS.md](STATUS.md) for the current implementation, verification evidence, and pending live-acceptance state.
