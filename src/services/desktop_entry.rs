@@ -42,6 +42,11 @@ pub struct DesktopEntry {
 
     /// An executable that must exist before the entry can be shown.
     pub try_exec: Option<String>,
+
+    /// Whether the `TryExec` program was missing when the entry was
+    /// discovered. Discovery asks the file system once, on the launcher
+    /// worker, so that showing and searching entries never asks it.
+    pub try_exec_missing: bool,
 }
 
 impl DesktopEntry {
@@ -61,7 +66,7 @@ impl DesktopEntry {
             || self.hidden
             || self.name.is_empty()
             || self.exec.is_empty()
-            || !try_exec_exists(self.try_exec.as_deref())
+            || self.try_exec_missing
         {
             return false;
         }
@@ -198,6 +203,7 @@ pub fn parse_desktop_file(id: &str, body: &str) -> Option<DesktopEntry> {
         only_show_in,
         not_show_in,
         try_exec,
+        try_exec_missing: false,
     })
 }
 
@@ -236,6 +242,7 @@ fn desktop_name_matches(expected: &str, current: &[String]) -> bool {
         .any(|name| name.eq_ignore_ascii_case(expected.trim()))
 }
 
+#[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
 fn try_exec_exists(value: Option<&str>) -> bool {
     let Some(value) = value else {
         return true;
@@ -252,11 +259,22 @@ fn try_exec_exists(value: Option<&str>) -> bool {
 ///
 /// User entries keep precedence over system entries with the same desktop ID.
 pub fn discover() -> Vec<DesktopEntry> {
-    let mut found = BTreeMap::new();
     let preferred_theme = std::env::var("XDG_ICON_THEME").ok();
     let icon_resolver = IconResolver::new(data_dirs(), preferred_theme.as_deref());
+    discover_in(application_dirs(), &icon_resolver)
+}
+
+/// Discover the desktop entries in `application_dirs`, where an earlier
+/// directory keeps precedence over a later one.
+///
+/// This is where each entry's `TryExec` program is looked for, so that
+/// `DesktopEntry::is_launchable_for_desktop` reads the answer instead of the
+/// file system.
+#[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
+fn discover_in(application_dirs: Vec<PathBuf>, icon_resolver: &IconResolver) -> Vec<DesktopEntry> {
+    let mut found = BTreeMap::new();
     let mut icon_cache: BTreeMap<String, Option<PathBuf>> = BTreeMap::new();
-    for dir in application_dirs() {
+    for dir in application_dirs {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
@@ -292,6 +310,7 @@ pub fn discover() -> Vec<DesktopEntry> {
                     break;
                 }
             }
+            entry.try_exec_missing = !try_exec_exists(entry.try_exec.as_deref());
             entry.desktop_file = Some(path);
             found.entry(id).or_insert(entry);
         }
@@ -506,6 +525,7 @@ fn terminal_invocation() -> Result<(PathBuf, Vec<String>)> {
     Err("desktop entry requires a terminal, but no supported terminal was found".into())
 }
 
+#[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
 fn find_executable(program: &str) -> Option<PathBuf> {
     let path = Path::new(program);
     if path.components().count() > 1 {
@@ -547,6 +567,7 @@ impl IconResolver {
     /// Icon themes also hold XPM files. The shell cannot draw those, so an
     /// XPM file is never the answer, and a PNG or SVG file further down the
     /// search is found instead.
+    #[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
     fn resolve(&self, icon: &str) -> Option<PathBuf> {
         let icon = icon.trim();
         if icon.is_empty() {
@@ -635,6 +656,7 @@ fn resolve_icon_path_in(
     IconResolver::new(data_dirs.to_vec(), preferred_theme).resolve(icon)
 }
 
+#[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
 fn icon_theme_names(data_dirs: &[PathBuf], preferred_theme: Option<&str>) -> Vec<String> {
     let mut names = Vec::new();
     if let Some(theme) = preferred_theme
@@ -747,10 +769,81 @@ mod tests {
 
         // -- Exec & Check
         entry.try_exec = Some("/definitely/missing/rshell-try-exec".to_owned());
+        entry.try_exec_missing = true;
         assert!(!entry.is_launchable_for_desktop(Some("GNOME")));
 
         entry.try_exec = Some("/bin/sh".to_owned());
+        entry.try_exec_missing = false;
         assert!(entry.is_launchable_for_desktop(Some("GNOME")));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_desktop_entry_is_launchable_for_desktop_reads_what_discovery_found()
+    -> Result<()> {
+        // -- Setup & Fixtures
+        // What discovery recorded disagrees with the file system, which
+        // shows that the file system is not asked again.
+        let mut entry = sample_entry()?;
+
+        // -- Exec & Check
+        entry.try_exec = Some("/definitely/missing/rshell-try-exec".to_owned());
+        entry.try_exec_missing = false;
+        assert!(entry.is_launchable_for_desktop(Some("GNOME")));
+
+        entry.try_exec = Some("/bin/sh".to_owned());
+        entry.try_exec_missing = true;
+        assert!(!entry.is_launchable_for_desktop(Some("GNOME")));
+
+        Ok(())
+    }
+
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
+    fn test_services_desktop_entry_discover_in_looks_for_each_try_exec_program() -> Result<()> {
+        // -- Setup & Fixtures
+        let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "rshell-try-exec-test-{}-{unique}",
+            std::process::id()
+        ));
+        let applications = root.join("applications");
+        fs::create_dir_all(&applications)?;
+        let desktop_file = |id: &str, try_exec: &str| {
+            fs::write(
+                applications.join(format!("{id}.desktop")),
+                format!("[Desktop Entry]\nType=Application\nName={id}\nExec={id}\n{try_exec}"),
+            )
+        };
+        desktop_file("plain", "")?;
+        desktop_file("installed", "TryExec=/bin/sh\n")?;
+        desktop_file("removed", "TryExec=/definitely/missing/rshell-try-exec\n")?;
+        let icon_resolver = IconResolver::new(vec![root.clone()], None);
+
+        // -- Exec
+        let entries = discover_in(vec![applications], &icon_resolver);
+        fs::remove_dir_all(&root)?;
+
+        // -- Check
+        let found: Vec<_> = entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.id.as_str(),
+                    entry.try_exec_missing,
+                    entry.is_launchable(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("installed", false, true),
+                ("plain", false, true),
+                ("removed", true, false),
+            ]
+        );
 
         Ok(())
     }
@@ -845,6 +938,7 @@ mod tests {
             only_show_in: Vec::new(),
             not_show_in: Vec::new(),
             try_exec: None,
+            try_exec_missing: false,
         };
 
         // -- Exec & Check
@@ -854,6 +948,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
     fn test_services_desktop_entry_resolve_icon_path_in_uses_xdg_theme_directories() -> Result<()> {
         // -- Setup & Fixtures
         let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
@@ -875,6 +970,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
     fn test_services_desktop_entry_resolve_icon_path_in_leaves_out_xpm_files() -> Result<()> {
         // -- Setup & Fixtures
         let unique = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
