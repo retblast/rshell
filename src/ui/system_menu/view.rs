@@ -12,7 +12,7 @@ use gpui_kit::{
 
 use crate::services::network::{ConnectionKind, NetworkStatus};
 use crate::services::quick_controls;
-use crate::theme::{ControlState, MaterialType, Tokens, controls, materials};
+use crate::theme::{ControlState, Tokens, controls, materials};
 use crate::ui::clipboard::ClipboardHistoryView;
 use crate::ui::diagnostics::DiagnosticsView;
 use crate::ui::osd::mishap;
@@ -860,7 +860,7 @@ impl SystemMenu {
                     None => "Unavailable".into(),
                 };
                 list = list.child(
-                    materials::control(id, tokens, ControlState::Resting)
+                    controls::ghost(id, tokens, ControlState::Resting)
                         .w_full()
                         .gap_2()
                         .role(Role::Switch)
@@ -909,7 +909,7 @@ impl SystemMenu {
                 let selected = state.power.as_ref() == Some(profile);
                 let profile_id = profile.clone();
                 list = list.child(
-                    materials::control(
+                    controls::ghost(
                         format!("power-{profile}"),
                         tokens,
                         if selected {
@@ -951,29 +951,40 @@ impl SystemMenu {
                 .flex()
                 .gap_2()
                 .child(
-                    materials::control("lock-session", tokens, ControlState::Resting)
-                        .child("Lock")
-                        .when(!self.quick_pending, |button| {
-                            button.on_click(cx.listener(|view, _, _, cx| {
-                                view.confirm_logout = false;
-                                view.request_quick_controls(
-                                    Some(quick_controls::Action::Session(
-                                        quick_controls::SessionAction::Lock,
-                                    )),
-                                    cx,
-                                );
-                            }))
-                        }),
+                    controls::droplet_button(
+                        "lock-session",
+                        "Lock",
+                        controls::Tone::Accent,
+                        tokens,
+                    )
+                    .when(!self.quick_pending, |button| {
+                        button.on_click(cx.listener(|view, _, _, cx| {
+                            view.confirm_logout = false;
+                            view.request_quick_controls(
+                                Some(quick_controls::Action::Session(
+                                    quick_controls::SessionAction::Lock,
+                                )),
+                                cx,
+                            );
+                        }))
+                    }),
                 )
                 .child(
-                    materials::control("logout-session", tokens, ControlState::Resting)
-                        .child("Log Out")
-                        .when(!self.quick_pending && !self.confirm_logout, |button| {
+                    controls::droplet_button(
+                        "logout-session",
+                        "Log Out",
+                        controls::Tone::Accent,
+                        tokens,
+                    )
+                    .when(
+                        !self.quick_pending && !self.confirm_logout,
+                        |button| {
                             button.on_click(cx.listener(|view, _, _, cx| {
                                 view.confirm_logout = true;
                                 cx.notify();
                             }))
-                        }),
+                        },
+                    ),
                 ),
         );
         if self.confirm_logout {
@@ -982,27 +993,35 @@ impl SystemMenu {
                     .flex()
                     .gap_2()
                     .child(
-                        materials::control("cancel-logout", tokens, ControlState::Resting)
-                            .child("Cancel")
-                            .on_click(cx.listener(|view, _, _, cx| {
-                                view.confirm_logout = false;
-                                cx.notify();
-                            })),
+                        controls::droplet_button(
+                            "cancel-logout",
+                            "Cancel",
+                            controls::Tone::Neutral,
+                            tokens,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.confirm_logout = false;
+                            cx.notify();
+                        })),
                     )
                     .child(
-                        materials::control("confirm-logout", tokens, ControlState::Resting)
-                            .child("Confirm Log Out")
-                            .when(!self.quick_pending, |button| {
-                                button.on_click(cx.listener(|view, _, _, cx| {
-                                    view.confirm_logout = false;
-                                    view.request_quick_controls(
-                                        Some(quick_controls::Action::Session(
-                                            quick_controls::SessionAction::LogOut,
-                                        )),
-                                        cx,
-                                    );
-                                }))
-                            }),
+                        controls::droplet_button(
+                            "confirm-logout",
+                            "Confirm Log Out",
+                            controls::Tone::Danger,
+                            tokens,
+                        )
+                        .when(!self.quick_pending, |button| {
+                            button.on_click(cx.listener(|view, _, _, cx| {
+                                view.confirm_logout = false;
+                                view.request_quick_controls(
+                                    Some(quick_controls::Action::Session(
+                                        quick_controls::SessionAction::LogOut,
+                                    )),
+                                    cx,
+                                );
+                            }))
+                        }),
                     ),
             );
         }
@@ -1070,12 +1089,6 @@ impl SystemMenu {
                     .gap_1()
                     .p_3()
                     .rounded(px(tokens.inset_radius()))
-                    .bg(materials::resolve_style(
-                        ControlState::Resting,
-                        MaterialType::Utility,
-                        tokens,
-                    )
-                    .0)
                     .child(
                         div()
                             .flex()
@@ -1084,8 +1097,8 @@ impl SystemMenu {
                             .gap_2()
                             .child(div().text_color(secondary).text_size(px(12.)).child(app))
                             .child(
-                                materials::control(
-                                    ("dismiss", serial),
+                                controls::ghost(
+                                    format!("dismiss-{serial}"),
                                     tokens,
                                     ControlState::Resting,
                                 )
@@ -1129,7 +1142,7 @@ impl SystemMenu {
                     .gap_2()
                     .child(div().text_color(secondary).child(format!("{count} unread")))
                     .children((count > 0).then(|| {
-                        materials::control("mark-all-read", tokens, ControlState::Resting)
+                        controls::ghost("mark-all-read", tokens, ControlState::Resting)
                             .on_click(mark_read)
                             .child("Mark all read")
                     })),
@@ -1146,14 +1159,14 @@ impl SystemMenu {
             .items_center()
             .gap_1()
             .child(emerge::trigger(
-                materials::control("show-system-sensors", tokens, ControlState::Resting)
+                controls::ghost("show-system-sensors", tokens, ControlState::Resting)
                     .aria_label("System sensors")
                     .child("Sensors"),
                 cx,
                 |view, bounds, _, cx| view.open_sensors(bounds, cx),
             ));
         row = row.child(emerge::trigger(
-            materials::control("show-quick-controls", tokens, ControlState::Resting)
+            controls::ghost("show-quick-controls", tokens, ControlState::Resting)
                 .child("Connections & power"),
             cx,
             |view, bounds, _, cx| view.open_quick_controls(bounds, cx),
@@ -1161,7 +1174,7 @@ impl SystemMenu {
         let awake = shell.keep_awake.is_some();
         let pending = shell.keep_awake_pending;
         row = row.child(
-            materials::control("keep-awake", tokens, ControlState::Resting)
+            controls::ghost("keep-awake", tokens, ControlState::Resting)
                 .gap_2()
                 .role(Role::Switch)
                 .aria_toggled(controls::toggled(awake))
@@ -1196,7 +1209,7 @@ impl SystemMenu {
                 continue;
             }
             row = row.child(emerge::trigger(
-                materials::control(id, tokens, ControlState::Resting)
+                controls::ghost(id, tokens, ControlState::Resting)
                     .aria_label(label)
                     .tooltip({
                         let tokens = tokens.clone();
@@ -1236,7 +1249,7 @@ impl SystemMenu {
                 let menu_only = entry.menu_only;
                 let right = identity.clone();
                 row = row.child(
-                    materials::control(
+                    controls::ghost(
                         format!("tray-{}{}", identity.bus_name, identity.object_path),
                         tokens,
                         ControlState::Resting,
@@ -1292,7 +1305,7 @@ impl SystemMenu {
             .gap_1();
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
         let mut list = controls::reveal_focus(list, &self.scrolls.tray_menu).child(
-            materials::control("tray-menu-back", tokens, ControlState::Resting)
+            controls::ghost("tray-menu-back", tokens, ControlState::Resting)
                 .child(icon(IconName::ArrowLeft, ink))
                 .child("Back")
                 .on_click(cx.listener(move |view, _, _, cx| {
@@ -1336,12 +1349,9 @@ impl SystemMenu {
                         item.label,
                         if submenu { " ›" } else { "" }
                     );
-                    let row = materials::control(
-                        format!("tray-menu-{id}"),
-                        tokens,
-                        ControlState::Resting,
-                    )
-                    .child(label);
+                    let row =
+                        controls::ghost(format!("tray-menu-{id}"), tokens, ControlState::Resting)
+                            .child(label);
                     list = list.child(if item.enabled {
                         row.on_click(cx.listener(move |view, _, _, cx| {
                             view.shell.update(cx, |shell, cx| {
@@ -1397,7 +1407,7 @@ impl SystemMenu {
                         .map(|battery| battery_indicator("menu-battery", battery, secondary)),
                 )
                 .children(layout.map(|layout| {
-                    materials::control("system-keyboard-layout", tokens, ControlState::Resting)
+                    controls::ghost("system-keyboard-layout", tokens, ControlState::Resting)
                         .gap_1()
                         .aria_label(format!("Switch keyboard layout, current layout {layout}"))
                         .on_click(cx.listener(move |_, _, _, cx| {
@@ -1461,46 +1471,43 @@ impl SystemMenu {
         } else {
             name.clone()
         };
-        let accessible_label = format!("{accessible_name}: {label}");
         let title = if software {
             format!("Software · {}", output.unwrap_or_default())
         } else {
             name.clone()
         };
-        let button = |direction: i8, symbol, word, cx: &mut Context<Self>| {
-            let shell = self.shell.clone();
-            let output = output.map(str::to_owned);
-            materials::control(format!("{name}-{word}"), tokens, ControlState::Resting)
-                .flex_shrink_0()
-                .aria_label(format!("{word} {accessible_name}"))
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    shell.update(cx, |shell, _| {
-                        if let Some(output) = &output {
-                            shell.adjust_display_brightness(output, direction);
-                        } else {
-                            control.adjust(shell, direction);
-                        }
-                    });
-                }))
-                .child(icon(symbol, ink))
-        };
-        let buttons = value.map(|_| {
-            [
-                button(-1, IconName::Minus, "Decrease", cx),
-                button(1, IconName::Plus, "Increase", cx),
-            ]
+        // A row's fill is the ghost's: nothing at rest, and the hover's wash
+        // when the pointer is over it. The row scrolls to adjust, so it shows
+        // the hover, but it is not a tab stop of its own.
+        let (resting, _, _) = controls::ghost_style(ControlState::Resting, tokens);
+        let (hovered, _, _) = controls::ghost_style(ControlState::Hovered, tokens);
+        let scroll_output = output.map(str::to_owned);
+        let change_output = output.map(str::to_owned);
+        let change = cx.listener(move |view, percent: &u8, _, cx| {
+            view.shell.update(cx, |shell, _| {
+                if let Some(output) = &change_output {
+                    shell.set_display_brightness(output, *percent);
+                } else {
+                    match control {
+                        Control::Volume => shell.set_volume(*percent),
+                        Control::Brightness => shell.set_brightness(*percent),
+                    }
+                }
+            });
+            cx.notify();
         });
-        let shell = self.shell.clone();
-        let output = output.map(str::to_owned);
+        let on_change = move |percent: u8, window: &mut Window, cx: &mut App| {
+            change(&percent, window, cx);
+        };
         div()
             .id(name.clone())
-            .aria_label(accessible_label)
             .p_2()
             .rounded(px(tokens.inset_radius()))
-            .bg(materials::resolve_style(ControlState::Resting, MaterialType::Utility, tokens).0)
-            .on_scroll(cx.listener(move |_, event: &ScrollEvent, _, cx| {
-                shell.update(cx, |shell, _| {
-                    if let Some(output) = &output {
+            .bg(resting)
+            .hover(move |style| style.bg(hovered))
+            .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
+                view.shell.update(cx, |shell, _| {
+                    if let Some(output) = &scroll_output {
                         let scroll = shell
                             .system_scroll
                             .display_brightness
@@ -1512,6 +1519,7 @@ impl SystemMenu {
                         shell.scroll_system_control(control, event);
                     }
                 });
+                cx.notify();
             }))
             .child(
                 div()
@@ -1520,8 +1528,7 @@ impl SystemMenu {
                     .gap_2()
                     .child(div().flex_shrink_0().child(icon(symbol, ink)))
                     .child(div().flex_1().min_w(px(0.)).truncate().child(title))
-                    .child(div().flex_shrink_0().text_color(secondary).child(label))
-                    .children(buttons.into_iter().flatten()),
+                    .child(div().flex_shrink_0().text_color(secondary).child(label)),
             )
             .children(unavailable.map(|error| {
                 div()
@@ -1530,23 +1537,13 @@ impl SystemMenu {
                     .truncate()
                     .child(error)
             }))
-            .child(
-                div()
-                    .mt_2()
-                    .h(px(4.))
-                    .w_full()
-                    .rounded_full()
-                    .bg(gpui_kit::rgba(0x00000020))
-                    .child(
-                        div()
-                            .h_full()
-                            .rounded_full()
-                            .w(gpui_kit::relative(
-                                f32::from(value.filter(|_| !muted).unwrap_or(0)) / 100.,
-                            ))
-                            .bg(materials::focus_color(tokens)),
-                    ),
-            )
+            .child(controls::slider(
+                format!("{name}-slider"),
+                accessible_name,
+                value,
+                on_change,
+                tokens,
+            ))
     }
 }
 
@@ -1665,7 +1662,7 @@ impl Render for SystemMenu {
                             }),
                     )
                     .child(emerge::trigger(
-                        materials::control(
+                        controls::ghost(
                             "toggle-system-notifications",
                             &tokens,
                             ControlState::Resting,
@@ -1698,7 +1695,7 @@ impl Render for SystemMenu {
                         },
                     ))
                     .child(
-                        materials::control("close-system-menu", &tokens, ControlState::Resting)
+                        controls::ghost("close-system-menu", &tokens, ControlState::Resting)
                             .aria_label("Close system menu")
                             .on_click(cx.listener(|view, _, _, cx| view.close(cx)))
                             .child(icon(IconName::X, ink)),
@@ -1775,13 +1772,7 @@ impl Render for SystemMenu {
                     )
                     .children(self.system_status(&tokens, cx))
                     .child(self.network_status(&tokens, cx))
-                    .child(self.shortcuts_and_tray(&tokens, cx))
-                    .children((show_volume || !outputs.is_empty()).then(|| {
-                        div()
-                            .text_color(secondary)
-                            .text_size(px(12.))
-                            .child("Scroll over a control to adjust it")
-                    }));
+                    .child(self.shortcuts_and_tray(&tokens, cx));
                 menu.child(controls_page)
             });
         let page_size = self.motion.content_size(window.viewport_size());

@@ -129,10 +129,19 @@ pub struct ShellApp {
     /// avoid clearing the status of a newer request.
     pub(in crate::ui) wallpaper_user_apply_generation: Option<u64>,
     pub(in crate::ui) brightness_level: Option<u8>,
+
+    /// The brightness a slider last asked for. The worker takes relative
+    /// steps, so the next slider request is measured from this until a
+    /// relative action clears it, and steps in flight add up to the asked
+    /// value instead of overshooting it.
+    pub(in crate::ui) brightness_request: Option<u8>,
     pub(in crate::ui) display_brightness: std::collections::BTreeMap<
         String,
         crate::Result<crate::services::display_brightness::Reading>,
     >,
+
+    /// The brightness each output's slider last asked for.
+    pub(in crate::ui) display_brightness_request: std::collections::BTreeMap<String, u8>,
     pub(in crate::ui) keyboard_layout: Option<String>,
     pub(in crate::ui) keyboard_switch_pending: bool,
     pub(in crate::ui) device_state: crate::services::device_state::DeviceServiceState,
@@ -143,6 +152,9 @@ pub struct ShellApp {
     pub(in crate::ui) keep_awake: Option<zbus::zvariant::OwnedFd>,
     pub(in crate::ui) keep_awake_pending: bool,
     pub(in crate::ui) volume_worker: Option<crate::services::volume_worker::VolumeWorker>,
+
+    /// The volume a slider last asked for.
+    pub(in crate::ui) volume_request: Option<u8>,
 
     /// The OSD notice and the pill that shows it under the bar.
     pub(in crate::ui) osd: osd::Osd,
@@ -973,28 +985,54 @@ impl ShellApp {
                     // Poll backlight worker (non-blocking).
                     if let Some(worker) = &shell.backlight_worker {
                         while let Ok(result) = worker.result_rx.try_recv() {
-                            let adjusted = matches!(&result, crate::services::backlight_worker::BacklightResult::Adjusted(_));
                             match result {
-                                crate::services::backlight_worker::BacklightResult::Reading(d)
-                                | crate::services::backlight_worker::BacklightResult::Adjusted(d) =>
-                                {
+                                crate::services::backlight_worker::BacklightResult::Reading(d) => {
                                     let pct = d.percentage();
-                                    if adjusted || shell.brightness_level.is_some_and(|previous| previous != pct) {
+                                    // A plain reading that differs from the
+                                    // slider's request means the level changed
+                                    // elsewhere, so the request is no longer a
+                                    // base for the next step.
+                                    if shell
+                                        .brightness_request
+                                        .is_some_and(|pending| pending != pct)
+                                    {
+                                        shell.brightness_request = None;
+                                    }
+                                    if shell
+                                        .brightness_level
+                                        .is_some_and(|previous| previous != pct)
+                                    {
                                         shell.osd.show(format!("Brightness {pct}%"));
                                     }
                                     shell.brightness_level = Some(pct);
                                     cx.notify();
                                 }
+                                crate::services::backlight_worker::BacklightResult::Adjusted(d) => {
+                                    let pct = d.percentage();
+                                    // The last step landed where the slider
+                                    // asked, so the request is complete.
+                                    if shell.brightness_request == Some(pct) {
+                                        shell.brightness_request = None;
+                                    }
+                                    shell.osd.show(format!("Brightness {pct}%"));
+                                    shell.brightness_level = Some(pct);
+                                    cx.notify();
+                                }
                                 crate::services::backlight_worker::BacklightResult::Unavailable => {
                                     shell.brightness_level = None;
+                                    shell.brightness_request = None;
                                     cx.notify();
                                 }
                                 crate::services::backlight_worker::BacklightResult::Error(e) => {
+                                    shell.brightness_request = None;
                                     shell.osd.fail(Mishap::Brightness, &e, &mut shell.failure_history);
                                     cx.notify();
                                 }
                                 crate::services::backlight_worker::BacklightResult::Output { name, value } => {
                                     if shell.output_router.outputs().any(|output| output.name() == name) {
+                                        if value.is_err() {
+                                            shell.display_brightness_request.remove(&name);
+                                        }
                                         shell.display_brightness.insert(name, value);
                                         cx.notify();
                                     }
@@ -1151,7 +1189,9 @@ impl ShellApp {
             wallpaper_runtime: runtimes.wallpaper,
             wallpaper_user_apply_generation: None,
             brightness_level: None,
+            brightness_request: None,
             display_brightness: Default::default(),
+            display_brightness_request: Default::default(),
             keyboard_layout: None,
             keyboard_switch_pending: false,
             device_state: crate::services::device_state::DeviceServiceState::default(),
@@ -1162,6 +1202,7 @@ impl ShellApp {
             keep_awake: None,
             keep_awake_pending: false,
             volume_worker: None,
+            volume_request: None,
             osd: osd::Osd::default(),
             backlight_worker: None,
             battery_worker: None,

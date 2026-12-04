@@ -266,17 +266,38 @@ pub struct Droplet {
     /// Layer 1, the body: a white underlay at 40%. *(new)* §4.1
     pub underlay: Opacity,
 
-    /// Layer 1, the body: a vertical white gradient, 88% → 52%. *(new)* §4.1
+    /// Layer 1, the body: a vertical white gradient, 94% → 58%. *(new)* §4.1
+    ///
+    /// The body is lighter than section 4.1's 88% → 52%, so that a tinted
+    /// droplet keeps its ink readable over the darkest frost.
     pub gradient: Gradient,
 
-    /// The body gradient on hover, 94% → 60%. *(new)* §4.1
+    /// The body gradient on hover, 98% → 64%. *(new)* §4.1
     pub hover_gradient: Gradient,
 
-    /// Layer 2, the accent wash: the accent at 24%. *(new)* §4.1
+    /// Layer 1, a tinted droplet's body: a vertical white gradient, 92% → 84%.
+    ///
+    /// A tinted droplet carries a tone's ink, and the thin body of a neutral
+    /// droplet lets the darkest backdrop through until the ink no longer
+    /// reads. *(new, rshell)*
+    pub tinted_gradient: Gradient,
+
+    /// A tinted droplet's body gradient on hover, 96% → 88%. *(new, rshell)*
+    pub tinted_hover_gradient: Gradient,
+
+    /// Layer 2, the accent wash: the accent at 16%. *(new)* §4.1
+    ///
+    /// Section 4.1 writes 24%, which is darker than the approved system-menu
+    /// preview. The preview's 16% keeps accent ink at 4.5:1 or better on the
+    /// body, so it is the value recorded here.
     pub wash: Opacity,
 
-    /// The wash of the danger and success tones, 14%. The neutral tone has
+    /// The wash of the danger and success tones, 10%. The neutral tone has
     /// none. *(new)* §4.1
+    ///
+    /// Section 4.1 writes 14%. The danger ink is lighter than the accent ink,
+    /// and at 14% its body over the darkest frost falls below 4.5:1, so D1's
+    /// contrast rule lowers the wash to 10%.
     pub tone_wash: Opacity,
 
     /// The wash grows by 15% on hover, ×1.15. *(new)* §4.2
@@ -552,6 +573,9 @@ pub struct Controls {
 
     /// The segmented control. §3, §7
     pub segmented: Segmented,
+
+    /// The slider. §3, §7
+    pub slider: Slider,
 }
 
 /// A selection: one rounded rectangle at the chip radius, white 82% with an
@@ -624,6 +648,25 @@ pub struct Segmented {
     /// The padding between the group's edge and its segments, 2.
     /// *(new, rshell)*
     pub padding: f32,
+}
+
+/// A slider: a pill track and a droplet thumb that stretches while it is
+/// dragged. §3, §7. The document gives the shape and not its size, so the
+/// sizes are rshell's. *(new, rshell)*
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct Slider {
+    /// The track's height, 6.
+    pub track: f32,
+
+    /// The thumb's diameter, 18.
+    pub thumb: f32,
+
+    /// The track while it is empty, black 10%.
+    pub off: Color,
+
+    /// The thumb's stretch while it is dragged, 1.18.
+    pub stretch: f32,
 }
 
 // region:    --- Defaults
@@ -767,15 +810,23 @@ impl Default for Droplet {
             body: Color::from_rgb(0xCF, 0xE2, 0xF9),
             underlay: Opacity::from_percent(40),
             gradient: Gradient {
-                top: Opacity::from_percent(88),
-                bottom: Opacity::from_percent(52),
+                top: Opacity::from_percent(94),
+                bottom: Opacity::from_percent(58),
             },
             hover_gradient: Gradient {
-                top: Opacity::from_percent(94),
-                bottom: Opacity::from_percent(60),
+                top: Opacity::from_percent(98),
+                bottom: Opacity::from_percent(64),
             },
-            wash: Opacity::from_percent(24),
-            tone_wash: Opacity::from_percent(14),
+            tinted_gradient: Gradient {
+                top: Opacity::from_percent(92),
+                bottom: Opacity::from_percent(84),
+            },
+            tinted_hover_gradient: Gradient {
+                top: Opacity::from_percent(96),
+                bottom: Opacity::from_percent(88),
+            },
+            wash: Opacity::from_percent(16),
+            tone_wash: Opacity::from_percent(10),
             hover_wash_scale: 1.15,
             sheen: Sheen {
                 inset: 2.,
@@ -937,6 +988,18 @@ impl Default for Controls {
                 off: black(10),
             },
             segmented: Segmented { padding: 2. },
+            slider: Slider::default(),
+        }
+    }
+}
+
+impl Default for Slider {
+    fn default() -> Self {
+        Self {
+            track: 6.,
+            thumb: 18.,
+            off: black(10),
+            stretch: 1.18,
         }
     }
 }
