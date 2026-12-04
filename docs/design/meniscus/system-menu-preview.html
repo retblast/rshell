@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meniscus system menu — full component gallery</title>
+<style>
+  :root {
+    /* rshell raises the frost tint until the darkest ink reads on it. Over a
+       dark wallpaper that lands near 66%, not 50%. */
+    --frost-tint: rgba(242, 247, 252, 0.66);
+    --frost-rim-light: rgba(255, 255, 255, 0.80);
+    --frost-rim-dark: rgba(0, 0, 0, 0.12);
+    --ink: #2E3436;
+    --ink-2: #656769;
+    --ink-3: #939799;
+    --accent: #3584E4;
+    --accent-ink: #1A5FB4;
+    --accent-wash: rgba(53, 132, 228, 0.24);
+    --accent-wash-hover: rgba(53, 132, 228, 0.39);
+    --track-off: rgba(0, 0, 0, 0.10);
+    --selection-tint: rgba(255, 255, 255, 0.82);
+    --selection-border: rgba(53, 132, 228, 0.38);
+    --danger: #C01C28;
+    --danger-ink: #C01C28;
+    --success: #1B7D3B;
+    --success-ink: #1B7D3B;
+    --success-wash: rgba(27, 125, 59, 0.14);
+    --ghost-hover: rgba(236, 238, 242, 0.27);
+    --ghost-pressed: rgba(236, 238, 242, 0.40);
+    --paper: #FFFEFC;
+    --shadow-key: 0 16px 32px rgba(0,0,0,0.20), 0 2px 6px rgba(0,0,0,0.16);
+    --shadow-contact: 0 1px 3px rgba(0,0,0,0.13);
+    --radii-field: 8px;
+    --radii-button: 9px;
+    --radii-chip: 8px;
+    --radii-group: 12px;
+    --radii-container: 14px;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-content: center;
+    background:
+      radial-gradient(circle at 20% 20%, #3a4a5a 0%, transparent 45%),
+      radial-gradient(circle at 80% 80%, #2a3a4a 0%, transparent 45%),
+      linear-gradient(135deg, #1a2530, #0d1218);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Cantarell", sans-serif;
+    color: var(--ink);
+    padding: 40px 24px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+
+  h1 { font-size: 15px; font-weight: 700; margin: 0 0 8px; color: var(--ink); }
+  h2 { font-size: 13px; font-weight: 700; margin: 24px 0 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.5px; }
+  h3 { font-size: 12px; font-weight: 600; margin: 16px 0 8px; color: var(--ink-3); }
+
+  .panel {
+    width: min(420px, 100%);
+    background: var(--frost-tint);
+    -webkit-backdrop-filter: blur(14px) saturate(1.15);
+    backdrop-filter: blur(14px) saturate(1.15);
+    border-radius: var(--radii-container);
+    box-shadow:
+      var(--shadow-key),
+      inset 0 0 0 1px var(--frost-rim-light),
+      inset 0 0 0 2px var(--frost-rim-dark);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .section { display: flex; flex-direction: column; gap: 8px; }
+
+  .btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 28px;
+    padding: 0 10px;
+    border-radius: var(--radii-button);
+    transition: background 90ms cubic-bezier(0.33,1,0.68,1), transform 120ms cubic-bezier(0.33,1,0.68,1), box-shadow 120ms cubic-bezier(0.33,1,0.68,1);
+  }
+
+  .row.ghost { background: transparent; }
+  .row.ghost:hover { background: var(--ghost-hover); }
+  .row.ghost:active { background: var(--ghost-pressed); }
+
+  .row.selected {
+    background: var(--selection-tint);
+    box-shadow: inset 0 0 0 1px var(--selection-border);
+    border-radius: var(--radii-chip);
+    font-weight: 700;
+  }
+
+  .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .value { font-size: 13px; color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  /* Slider */
+  .slider {
+    position: relative;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    padding: 0 8px;
+    flex: 1;
+  }
+
+  .track {
+    position: relative;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--track-off);
+    overflow: visible;
+  }
+
+  .track::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 999px;
+    background:
+      linear-gradient(180deg, rgba(255,255,255,0.08) 0%, transparent 50%);
+    pointer-events: none;
+  }
+
+  .fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background:
+      linear-gradient(180deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 85%, black) 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(158, 200, 247, 0.55),
+      0 0 0 1px rgba(53,132,228,0.4),
+      0 3px 12px rgba(53,132,228,0.3);
+  }
+
+  /* The shine on a coloured surface is the colour lightened, not white. */
+  .glossy::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background:
+      linear-gradient(180deg, rgba(158, 200, 247, 0.45) 0%, transparent 45%);
+    pointer-events: none;
+  }
+
+  .thumb {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 18px;
+    height: 18px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 30% 30%, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.65) 35%, rgba(255,255,255,0.0) 70%),
+      linear-gradient(180deg, rgba(255,255,255,0.94) 0%, rgba(255,255,255,0.52) 100%);
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.98),
+      0 0 0 2px rgba(0,0,0,0.13),
+      0 2px 6px rgba(0,0,0,0.18),
+      inset 0 -1px 2px rgba(0,0,0,0.08);
+  }
+
+  .slider:has(.thumb.pressed) .thumb {
+    transform: translate(-50%, -50%) scale(1.18);
+  }
+
+  .slider:hover .thumb { box-shadow: 0 0 0 1px rgba(255,255,255,0.98), 0 0 0 2px rgba(0,0,0,0.13), 0 4px 12px rgba(0,0,0,0.22), inset 0 -1px 2px rgba(0,0,0,0.1); }
+  .slider:hover .fill { box-shadow: inset 0 1px 0 rgba(158, 200, 247, 0.65), 0 0 0 1px rgba(53,132,228,0.5), 0 3px 12px rgba(53,132,228,0.4); }
+
+  .toggle {
+    position: relative;
+    width: 36px;
+    height: 20px;
+    border-radius: 999px;
+    background: var(--track-off);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.12), 0 1px 1px rgba(255,255,255,0.15);
+    flex-shrink: 0;
+  }
+  .toggle::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.08) 0%, transparent 50%);
+    pointer-events: none;
+  }
+  .toggle .knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 30% 30%, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.65) 35%, rgba(255,255,255,0.0) 70%),
+      linear-gradient(180deg, rgba(255,255,255,0.94) 0%, rgba(255,255,255,0.52) 100%);
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,0.98),
+      0 0 0 2px rgba(0,0,0,0.13),
+      0 2px 5px rgba(0,0,0,0.18),
+      inset 0 -1px 2px rgba(0,0,0,0.08);
+    transition: left 160ms cubic-bezier(0.65,0,0.35,1), background 160ms cubic-bezier(0.65,0,0.35,1);
+  }
+  .toggle.on { background: var(--accent); }
+  .toggle.on::before { background: linear-gradient(180deg, rgba(158, 200, 247, 0.42) 0%, transparent 50%); }
+  .toggle.on .knob { left: calc(100% - 18px); }
+  .toggle.on:hover .knob { box-shadow: 0 0 0 1px rgba(255,255,255,0.98), 0 0 0 2px rgba(0,0,0,0.13), 0 4px 10px rgba(0,0,0,0.22); }
+
+  /* Segmented control — the group has no fill on frost; glass on glass is banned */
+  .segmented {
+    display: flex;
+    background: transparent;
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    border-radius: var(--radii-group);
+    padding: 2px;
+    gap: 2px;
+  }
+  .segment {
+    padding: 0 12px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: calc(var(--radii-group) - 2px);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--ink);
+    background: transparent;
+    cursor: pointer;
+    transition: background 90ms cubic-bezier(0.33,1,0.68,1), box-shadow 90ms;
+  }
+  .segment:hover { background: var(--ghost-hover); }
+  .segment.chosen {
+    background:
+      radial-gradient(circle at 30% 26%, rgba(158, 200, 247, 0.92) 0%, rgba(158, 200, 247, 0.34) 38%, rgba(158, 200, 247, 0.0) 72%),
+      linear-gradient(180deg, rgba(53, 132, 228, 0.13) 0%, rgba(53, 132, 228, 0.21) 100%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.74) 100%);
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.74),
+      0 0 0 2px rgba(0, 0, 0, 0.13),
+      0 2px 6px rgba(0, 0, 0, 0.15),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.06);
+    color: var(--accent-ink);
+    font-weight: 700;
+  }
+
+
+  /* Buttons — every button is a droplet. There is no flat button.
+     A droplet is three layers, back to front:
+       1. a translucent white base   (the glass)
+       2. a tone tint                (the colour in the glass)
+       3. a shine                    (the light on the glass)
+     The neutral droplet has no tone, so its shine is white. A tinted
+     droplet's shine is the tone lightened toward white, not pure white:
+     a white blob on saturated colour reads as grime, while a coloured
+     shine reads as light through coloured glass. */
+  .btn {
+    --body-top: rgba(255, 255, 255, 0.94);
+    --body-bottom: rgba(255, 255, 255, 0.58);
+    --base-top: rgba(255, 255, 255, 0.00);
+    --base-bottom: rgba(255, 255, 255, 0.00);
+    --shine: rgba(255, 255, 255, 0.98);
+    --shine-mid: rgba(255, 255, 255, 0.55);
+    --shine-hover: rgba(255, 255, 255, 0.99);
+    --rim: rgba(255, 255, 255, 0.98);
+    --rim-hover: rgba(255, 255, 255, 0.99);
+    --btn-ink: var(--ink);
+
+    min-height: 28px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: none;
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: background 90ms cubic-bezier(0.33,1,0.68,1), transform 120ms cubic-bezier(0.33,1,0.68,1), box-shadow 120ms cubic-bezier(0.33,1,0.68,1);
+  }
+
+  .btn.droplet {
+    background:
+      radial-gradient(circle at 30% 26%, var(--shine) 0%, var(--shine-mid) 36%, rgba(255, 255, 255, 0) 70%),
+      linear-gradient(180deg, var(--body-top) 0%, var(--body-bottom) 100%),
+      linear-gradient(180deg, var(--base-top) 0%, var(--base-bottom) 100%);
+    box-shadow:
+      0 0 0 1px var(--rim),
+      0 0 0 2px rgba(0, 0, 0, 0.13),
+      0 6px 16px rgba(0, 0, 0, 0.14),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.06);
+    color: var(--btn-ink);
+  }
+  .btn.droplet:hover {
+    --shine: var(--shine-hover);
+    --rim: var(--rim-hover);
+    box-shadow:
+      0 0 0 1px var(--rim),
+      0 0 0 2px rgba(0, 0, 0, 0.13),
+      0 8px 20px rgba(0, 0, 0, 0.18),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .btn.droplet:active {
+    transform: scale(1.045, 0.93);
+    box-shadow:
+      0 0 0 1px var(--rim),
+      0 0 0 2px rgba(0, 0, 0, 0.13),
+      0 2px 4px rgba(0, 0, 0, 0.10),
+      inset 0 1px 2px rgba(0, 0, 0, 0.12);
+  }
+
+  /* Accent droplet — the main action. Blue glass with a blue shine. */
+  .btn.tint-accent {
+    --body-top: rgba(53, 132, 228, 0.10);
+    --body-bottom: rgba(53, 132, 228, 0.16);
+    --base-top: rgba(255, 255, 255, 0.92);
+    --base-bottom: rgba(255, 255, 255, 0.84);
+    --shine: rgba(158, 200, 247, 0.92);
+    --shine-mid: rgba(158, 200, 247, 0.36);
+    --shine-hover: rgba(184, 216, 251, 0.96);
+    --rim: rgba(255, 255, 255, 0.74);
+    --rim-hover: rgba(255, 255, 255, 0.88);
+    --btn-ink: var(--accent-ink);
+  }
+
+  /* Danger droplet — red glass with a red shine. */
+  .btn.tint-danger {
+    --body-top: rgba(192, 28, 40, 0.10);
+    --body-bottom: rgba(192, 28, 40, 0.16);
+    --base-top: rgba(255, 255, 255, 0.92);
+    --base-bottom: rgba(255, 255, 255, 0.84);
+    --shine: rgba(238, 150, 157, 0.92);
+    --shine-mid: rgba(238, 150, 157, 0.36);
+    --shine-hover: rgba(246, 179, 185, 0.96);
+    --rim: rgba(255, 255, 255, 0.74);
+    --rim-hover: rgba(255, 255, 255, 0.88);
+    --btn-ink: var(--danger-ink);
+  }
+
+  /* Success droplet — green glass with a green shine. */
+  .btn.tint-success {
+    --body-top: rgba(27, 125, 59, 0.10);
+    --body-bottom: rgba(27, 125, 59, 0.16);
+    --base-top: rgba(255, 255, 255, 0.92);
+    --base-bottom: rgba(255, 255, 255, 0.84);
+    --shine: rgba(140, 204, 165, 0.92);
+    --shine-mid: rgba(140, 204, 165, 0.36);
+    --shine-hover: rgba(172, 222, 191, 0.96);
+    --rim: rgba(255, 255, 255, 0.74);
+    --rim-hover: rgba(255, 255, 255, 0.88);
+    --btn-ink: var(--success-ink);
+  }
+
+  /* Selected button: the hug, drawn over the droplet body */
+  .btn.droplet.selected {
+    --btn-ink: var(--accent-ink);
+    box-shadow:
+      inset 0 0 0 2px var(--selection-border),
+      0 0 0 1px rgba(53, 132, 228, 0.20),
+      0 6px 16px rgba(0, 0, 0, 0.14),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.06);
+  }
+  .btn.droplet.selected:hover {
+    box-shadow:
+      inset 0 0 0 2px var(--selection-border),
+      0 0 0 1px rgba(53, 132, 228, 0.30),
+      0 8px 20px rgba(0, 0, 0, 0.18),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  /* Disabled button: the droplet's 50% opacity */
+  .btn.disabled {
+    opacity: 0.50;
+    cursor: default;
+  }
+  .btn.disabled:hover,
+  .btn.disabled:active {
+    transform: none;
+    box-shadow:
+      0 0 0 1px var(--rim),
+      0 0 0 2px rgba(0, 0, 0, 0.13),
+      0 6px 16px rgba(0, 0, 0, 0.14),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.06);
+  }
+
+  .divider { height: 1px; background: rgba(0,0,0,0.06); margin: 4px 0; }
+
+  .tag {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--paper);
+    border: 1px solid rgba(0, 0, 0, 0.10);
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  /* Enhanced selected row — droplet gloss with selection hug */
+  .row.selected.enhanced {
+    background:
+      radial-gradient(circle at 30% 30%, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.58) 35%, rgba(255,255,255,0.0) 70%),
+      linear-gradient(180deg, var(--selection-tint) 0%, rgba(255,255,255,0.70) 100%);
+    box-shadow:
+      inset 0 0 0 1px var(--selection-border),
+      inset 0 1px 0 rgba(255,255,255,0.4),
+      0 0 0 1px rgba(53,132,228,0.15);
+    border-radius: var(--radii-chip);
+  }
+  .row.selected.enhanced .label { color: var(--accent-ink); }
+  .row.selected.enhanced .value { color: var(--accent-ink); }
+
+  main { max-width: 720px; margin: 0 auto; }
+</style>
+</head>
+<body>
+  <main style="display:flex;flex-direction:column;gap:24px;align-items:center;width:100%;">
+
+    <!-- SYSTEM MENU PANEL -->
+    <section class="panel" aria-label="System menu">
+      <h1 style="display:flex;align-items:center;gap:8px;">System menu</h1>
+
+      <div class="row ghost"><span class="label">Volume</span><span class="value">50%</span></div>
+      <div class="slider" role="slider" aria-label="Volume" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+        <div class="track"><div class="fill glossy" style="width: 50%"></div><div class="thumb" style="left: 50%"></div></div>
+      </div>
+
+      <div class="row ghost"><span class="label">Brightness</span><span class="value">70%</span></div>
+      <div class="slider" role="slider" aria-label="Brightness" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70">
+        <div class="track"><div class="fill glossy" style="width: 70%"></div><div class="thumb" style="left: 70%"></div></div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div class="row ghost"><span class="label">Wi-Fi</span><span class="value">Connected</span></div>
+      <div class="row ghost"><span class="label">Bluetooth</span><span class="value">On</span></div>
+      <div class="row ghost"><span class="label">Keep Awake</span><span class="value">Off</span></div>
+
+      <div class="divider"></div>
+
+      <div class="row selected enhanced">
+        <span class="label">Balanced · Active</span><span class="value">Active</span>
+      </div>
+      <div class="row ghost"><span class="label">Power Saver</span><span class="value">Unavailable</span></div>
+      <div class="row ghost"><span class="label">Performance</span><span class="value">Unavailable</span></div>
+
+      <div class="divider"></div>
+
+      <div class="btn-row">
+        <button class="btn droplet tint-accent" type="button">Lock</button>
+        <button class="btn droplet tint-accent" type="button">Log Out</button>
+      </div>
+    </section>
+
+    <!-- BUTTON STYLE GALLERY -->
+    <section class="panel" aria-label="Button gallery">
+      <h2>Button styles — Meniscus component catalogue</h2>
+      <p style="margin:-4px 0 12px;font-size:12px;color:var(--ink-2);">
+        Every button is a droplet. There is no flat button. The variants differ
+        in their tint, not in their optics.
+      </p>
+      <p style="margin:0 0 16px;font-size:12px;color:var(--ink-2);">
+        A tinted droplet is coloured glass: a translucent white body, a pale
+        tint of the colour, and a shine in that colour lightened toward white.
+        The shine is never plain white on a coloured button — a white blob on
+        saturated colour reads as grime, while a coloured shine reads as light
+        coming through the glass.
+      </p>
+
+      <h3>Neutral droplet</h3>
+      <div class="btn-row">
+        <button class="btn droplet" type="button">Cancel</button>
+        <button class="btn droplet" type="button">Settings</button>
+        <button class="btn droplet selected" type="button">Selected</button>
+        <button class="btn droplet disabled" type="button">Disabled</button>
+      </div>
+
+      <h3>Accent droplet (primary action — at most 1–2 per view)</h3>
+      <div class="btn-row">
+        <button class="btn droplet tint-accent" type="button">Save</button>
+        <button class="btn droplet tint-accent" type="button">Run</button>
+        <button class="btn droplet tint-accent" type="button">Add</button>
+      </div>
+
+      <h3>Danger / Success (tinted glass)</h3>
+      <div class="btn-row">
+        <button class="btn droplet tint-danger" type="button">Delete</button>
+        <button class="btn droplet tint-success" type="button">Confirm</button>
+      </div>
+
+      <h3>Toggle pill (track + droplet knob)</h3>
+      <div class="btn-row" style="align-items:center;">
+        <label style="display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink);">
+          Wi‑Fi
+          <div class="toggle on"><div class="knob"></div></div>
+        </label>
+        <label style="display:flex;align-items:center;gap:10px;font-size:13px;color:var(--ink);">
+          Bluetooth
+          <div class="toggle"><div class="knob"></div></div>
+        </label>
+      </div>
+
+      <h3>Segmented (choices of a few — active is mini‑droplet)</h3>
+      <div class="btn-row">
+        <div class="segmented">
+          <div class="segment chosen">Balanced</div>
+          <div class="segment">Power Saver</div>
+          <div class="segment">Performance</div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- INFORMATION MENU PANEL -->
+    <section class="panel" aria-label="Information menu">
+      <h2>Information menu — ghost rows on frost</h2>
+
+      <div class="row ghost"><span class="label">Connection</span><span class="value">Ready</span></div>
+      <div class="row ghost"><span class="label">Outputs</span><span class="value">2 confirmed</span></div>
+      <div class="row ghost"><span class="label">Volume</span><span class="value">Available</span></div>
+      <div class="row ghost"><span class="label">Brightness</span><span class="value">Available</span></div>
+      <div class="row ghost"><span class="label">Battery</span><span class="value">Not available</span></div>
+      <div class="row ghost"><span class="label">Night Light</span><span class="value">Off</span></div>
+      <div class="row ghost"><span class="label">Keep Awake</span><span class="value">Available</span></div>
+
+      <div class="divider"></div>
+
+      <h3>Feature flags</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        <span class="tag">Wallpaper blur</span>
+        <span class="tag">Frost shadows</span>
+        <span class="tag">Droplet optics</span>
+        <span class="tag">Ghost hover 90ms</span>
+        <span class="tag">Selection hug</span>
+        <span class="tag">Focus rings</span>
+      </div>
+    </section>
+
+    <!-- SLIDER CLOSE-UP -->
+    <section class="panel" aria-label="Slider anatomy">
+      <h2>Slider — Meniscus droplet anatomy</h2>
+      <div style="display:flex;flex-direction:column;gap:16px;">
+
+        <div>
+          <strong style="font-size:12px;color:var(--ink-2);">Rest (50%)</strong>
+          <div class="slider" style="margin-top:8px;">
+            <div class="track"><div class="fill glossy" style="width: 50%"></div><div class="thumb" style="left: 50%"></div></div>
+          </div>
+        </div>
+
+        <div>
+          <strong style="font-size:12px;color:var(--ink-2);">Hover</strong>
+          <div class="slider" style="margin-top:8px;">
+            <div class="track"><div class="fill glossy" style="width: 50%"></div><div class="thumb" style="left: 50%"></div></div>
+          </div>
+        </div>
+
+        <div>
+          <strong style="font-size:12px;color:var(--ink-2);">Pressed (stretch ×1.18)</strong>
+          <div class="slider" style="margin-top:8px;">
+            <div class="track"><div class="fill glossy" style="width: 50%"></div><div class="thumb pressed" style="left: 50%; transform: translate(-50%, -50%) scale(1.18);"></div></div>
+          </div>
+        </div>
+
+        <div style="font-size:11px;color:var(--ink-3);line-height:1.8;">
+          <strong>Layers (back → front):</strong><br>
+          1. Track: pill base (6 px), inner shadow + top highlight<br>
+          2. Fill: accent gradient + accent wash glow + white sheen overlay (glossy::after)<br>
+          3. Thumb: droplet body (white gradient 88%→52%), rim light (1.25 px stroke white 98%→28% + hairline black 13%), contact‑shadow σ 1.5 y 1<br>
+          4. Pressed: thumb stretches ×1.18 leading‑edge‑first (cubic‑in‑out, study 4), track fill extends to leading edge + 4 px<br>
+          5. Focus: 2 px accent ring @60% + 3.5 px gap + softer 2 px ring @18% + 6 px gap
+        </div>
+      </div>
+    </section>
+
+  </main>
+</body>
+</html>
