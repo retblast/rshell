@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
 
-use crate::theme::{ControlState, MaterialType, materials};
+use crate::theme::{ControlState, controls, materials};
 use crate::ui::shell::ShellApp;
 use crate::ui::system_menu;
 
@@ -39,7 +39,7 @@ impl Render for DiagnosticsView {
         let (_, ink, secondary) = materials::frost_palette(&tokens);
         let elasticity = self.shell.read(cx).drag_elasticity;
         let elasticity_button = |id, text, delta: i8| {
-            materials::control(id, &tokens, ControlState::Resting)
+            controls::ghost(id, &tokens, ControlState::Resting)
                 .aria_label(if delta < 0 {
                     "Decrease drag elasticity"
                 } else {
@@ -76,10 +76,6 @@ impl Render for DiagnosticsView {
                 .px_2()
                 .py_1()
                 .rounded(px(tokens.inset_radius()))
-                .bg(
-                    materials::resolve_style(ControlState::Resting, MaterialType::Utility, &tokens)
-                        .0,
-                )
         };
 
         let status_row = |name: String, color, status: &'static str, detail: String| {

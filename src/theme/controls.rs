@@ -20,14 +20,22 @@
 //! Every control here is a tab stop that Enter or Space activates, shows the
 //! focus ring, and exposes its role and state to assistive technology.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::{
-    AnyWindowHandle, App, BorderStyle, Bounds, BoxShadow, Corners, Div, ElementId, FontWeight,
-    Global, Hsla, Pixels, Rgba, Role, ScrollHandle, SharedString, Stateful, Toggled,
-    WeakFocusHandle, Window, canvas, div, point, prelude::*, px, quad, transparent_black,
+    AnyWindowHandle, App, Background, BorderStyle, Bounds, BoxShadow, Corners, Div, DragMoveEvent,
+    ElementId, FontWeight, Global, Hsla, MouseButton, MouseDownEvent, Pixels, Point, Rgba, Role,
+    ScrollHandle, SharedString, Stateful, Toggled, WeakFocusHandle, Window, canvas, div,
+    linear_color_stop, linear_gradient, point, prelude::*, px, quad, relative, size,
+    transparent_black,
 };
 
-use crate::theme::materials::{bar_edge, resolve_style, to_rgba};
-use crate::theme::meniscus::{DropletFocus, FocusRing, InputFocus, Segmented, Toggle};
+use crate::theme::color::Opacity;
+use crate::theme::materials::{bar_edge, radius, resolve_style, to_rgba};
+use crate::theme::meniscus::{
+    DropletFocus, FocusRing, InputFocus, Pressed, Segmented, ShadowLayer, Slider, Toggle,
+};
 use crate::theme::tokens::FocusToken;
 use crate::theme::{Color, ControlState, MaterialType, Tokens};
 
@@ -292,6 +300,136 @@ pub fn switch_style(on: bool, tokens: &Tokens) -> SwitchStyle {
     }
 }
 
+/// The tone of a droplet: the colour that tints its glass. §4.2
+///
+/// A neutral droplet has no tone, so its shine is white. A tinted droplet's
+/// shine is the tone lightened toward white, never plain white: a white
+/// blob on coloured glass reads as grime, while a coloured shine reads as
+/// light coming through the glass.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Tone {
+    /// No tint: the glass is white.
+    Neutral,
+
+    /// The accent in use.
+    Accent,
+
+    /// The danger ink.
+    Danger,
+}
+
+impl Tone {
+    /// The tone's ink: the colour its label is drawn in. §4.2
+    pub fn ink(self, tokens: &Tokens) -> Color {
+        match self {
+            Self::Neutral => tokens.colors.ink,
+            Self::Accent => tokens.accent_ink,
+            Self::Danger => tokens.colors.danger,
+        }
+    }
+
+    /// The tone's colour: the accent in use or the danger ink. The neutral
+    /// tone has none.
+    fn tint(self, tokens: &Tokens) -> Option<Color> {
+        match self {
+            Self::Neutral => None,
+            Self::Accent => Some(tokens.accent),
+            Self::Danger => Some(tokens.colors.danger),
+        }
+    }
+
+    /// The tone's wash over the droplet's body, at rest or on hover.
+    ///
+    /// The accent takes the droplet's own wash, and the danger ink the
+    /// lighter one, because a wash strong enough for the accent would dull
+    /// the red (section 4.1).
+    fn wash(self, tokens: &Tokens, hovered: bool) -> Option<(Color, Opacity)> {
+        let droplet = tokens.meniscus().droplet;
+        let tint = self.tint(tokens)?;
+        let wash = match self {
+            Self::Accent => droplet.wash,
+            Self::Danger => droplet.tone_wash,
+            Self::Neutral => return None,
+        };
+        let percent = if hovered {
+            (f32::from(wash.percent()) * droplet.hover_wash_scale).min(100.) as u8
+        } else {
+            wash.percent()
+        };
+        Some((tint, Opacity::from_percent(percent)))
+    }
+}
+
+/// A droplet's resolved look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DropletStyle {
+    /// The body's gradient: its top and its bottom.
+    pub body_top: Rgba,
+
+    pub body_bottom: Rgba,
+
+    /// The sheen over the body's top half.
+    pub sheen: Rgba,
+
+    /// The glint's spot.
+    pub glint: Rgba,
+
+    /// Where the glint sits, as a share of the droplet's width and height.
+    pub glint_x: f32,
+
+    pub glint_y: f32,
+
+    /// The rim light along the droplet's edge.
+    pub rim: Rgba,
+
+    /// The label's ink.
+    pub ink: Rgba,
+}
+
+/// Pure resolution of a droplet's colours for a tone and a state.
+///
+/// The body, the sheen, the glint, and the rim come from the droplet's
+/// tokens. The tone is a wash over the body, in the accent's own strength for
+/// the accent and the lighter one for the danger ink, and the hover raises
+/// both the body and the wash.
+pub fn droplet_style(tone: Tone, state: ControlState, tokens: &Tokens) -> DropletStyle {
+    let droplet = tokens.meniscus().droplet;
+    let hovered = state == ControlState::Hovered;
+    let gradient = match tone {
+        Tone::Neutral if hovered => droplet.hover_gradient,
+        Tone::Neutral => droplet.gradient,
+        Tone::Accent | Tone::Danger if hovered => droplet.tinted_hover_gradient,
+        Tone::Accent | Tone::Danger => droplet.tinted_gradient,
+    };
+    let washed = |base: Color| match tone.wash(tokens, hovered) {
+        Some((tint, opacity)) => tint.with_opacity(opacity).over(base),
+        None => base,
+    };
+    // A tinted droplet's shine is its tone lightened toward white, never
+    // plain white: a white spot on coloured glass reads as grime.
+    let (sheen, glint) = match tone.tint(tokens) {
+        Some(tint) => {
+            let shine = tint.mix(Color::white(), 0.55);
+            (shine, shine)
+        }
+        None => (Color::white(), Color::white()),
+    };
+    DropletStyle {
+        body_top: to_rgba(washed(Color::white().with_opacity(gradient.top))),
+        body_bottom: to_rgba(washed(Color::white().with_opacity(gradient.bottom))),
+        sheen: to_rgba(sheen.with_opacity(if hovered {
+            droplet.sheen.hover
+        } else {
+            droplet.sheen.opacity
+        })),
+        glint: to_rgba(glint.with_opacity(droplet.glint.opacity)),
+        glint_x: droplet.glint.x,
+        glint_y: droplet.glint.y,
+        rim: to_rgba(Color::white().with_opacity(droplet.rim_light.top)),
+        ink: to_rgba(tone.ink(tokens)),
+    }
+}
+
 // endregion: --- Styles
 
 // region:    --- Elements
@@ -525,9 +663,424 @@ pub fn segment(
     focus_ring(control, radius, tokens)
 }
 
+/// A droplet button: the shape a button takes in Meniscus. §4
+///
+/// The caller adds the click handler, the role, and the label. The droplet's
+/// body is an absolute child, so the label sits on top of it, and the body
+/// carries the press: it squashes about its bottom centre.
+pub fn droplet_button(
+    id: impl Into<SharedString>,
+    content: impl IntoElement,
+    tone: Tone,
+    tokens: &Tokens,
+) -> Stateful<Div> {
+    let id = id.into();
+    let droplet = tokens.meniscus().droplet;
+    let resting = droplet_style(tone, ControlState::Resting, tokens);
+    let hovered = droplet_style(tone, ControlState::Hovered, tokens);
+    let body = droplet_body(
+        id.clone(),
+        resting,
+        hovered,
+        droplet.sheen.inset,
+        droplet.pressed,
+    );
+    let control = div()
+        .id(ElementId::from(id.clone()))
+        .debug_selector(move || id.to_string())
+        .role(Role::Button)
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_h(px(tokens.controls.target))
+        .rounded_full()
+        .shadow(droplet_shadow(tokens))
+        .cursor_pointer()
+        .focusable()
+        .tab_index(0)
+        .active(|style| style.shadow(droplet_pressed_shadow(tokens)))
+        .child(body)
+        .child(
+            div()
+                .px_2()
+                .text_color(resting.ink)
+                .text_size(px(LABEL))
+                .font_weight(FontWeight::BOLD)
+                .child(content),
+        );
+    droplet_focus(control, radius(MaterialType::Droplet, tokens), tokens)
+}
+
+/// A slider: a pill track and a droplet thumb. §3, §7
+///
+/// `value` is the value from 0 to 100, or `None` when the control cannot be
+/// read. The caller adds the change handler, which receives the new value.
+///
+/// The thumb is the control the keyboard reaches, so the focus rings are the
+/// droplet's two rings around it. The track takes the pointer: a click sets
+/// the value, and a drag keeps setting it.
+pub fn slider(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    value: Option<u8>,
+    on_change: impl Fn(u8, &mut Window, &mut App) + 'static,
+    tokens: &Tokens,
+) -> Stateful<Div> {
+    let id = id.into();
+    let label = label.into();
+    let Slider {
+        track,
+        thumb: thumb_size,
+        off,
+        stretch,
+    } = tokens.controls.slider;
+    let fraction = value.map(|value| f32::from(value) / 100.);
+    let on_change = Rc::new(on_change);
+    // The track's bounds, so a press on the slider can be read as a value.
+    let seen: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::new(Cell::new(None));
+    let painted = seen.clone();
+    let track_bounds = canvas(
+        move |canvas_bounds, _, _| painted.set(Some(canvas_bounds)),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0();
+
+    let change = on_change.clone();
+    let clicked = seen.clone();
+    let on_down = move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+        let Some(bounds) = clicked.get() else {
+            return;
+        };
+        change(percent_at(bounds, event.position), window, cx);
+    };
+
+    let change = on_change.clone();
+    let dragged = seen.clone();
+    let on_drag = move |event: &DragMoveEvent<SliderDrag>, window: &mut Window, cx: &mut App| {
+        // The value comes from the track, not the row: the row is wider by a
+        // thumb on each side, so its ends would not reach 0 or 100.
+        let Some(bounds) = dragged.get() else {
+            return;
+        };
+        change(percent_at(bounds, event.event.position), window, cx);
+    };
+
+    let change = on_change.clone();
+    let on_key = move |key: &str, window: &mut Window, cx: &mut App| {
+        let Some(value) = value else {
+            return;
+        };
+        let step: i16 = match key {
+            "left" | "down" => -1,
+            "right" | "up" => 1,
+            _ => return,
+        };
+        let next = (i16::from(value) + step).clamp(0, 100) as u8;
+        if next != value {
+            change(next, window, cx);
+        }
+    };
+
+    let fill = div()
+        .absolute()
+        .left_0()
+        .top_0()
+        .bottom_0()
+        .w(relative(fraction.unwrap_or(0.)))
+        .rounded_full()
+        .bg(accent_fill(tokens))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded_full()
+                .bg(sheen_gradient(to_rgba(
+                    tokens
+                        .accent
+                        .mix(Color::white(), 0.45)
+                        .with_opacity(Opacity::from_percent(45)),
+                ))),
+        );
+
+    let style = droplet_style(Tone::Neutral, ControlState::Resting, tokens);
+    let thumb = div()
+        .id(ElementId::from(format!("{id}-thumb")))
+        .role(Role::Slider)
+        .aria_label(label)
+        .aria_min_numeric_value(0.)
+        .aria_max_numeric_value(100.)
+        .when_some(value, |thumb, value| {
+            thumb.aria_numeric_value(f64::from(value))
+        })
+        .absolute()
+        .left(relative(fraction.unwrap_or(0.)))
+        .top(px(track / 2. - thumb_size / 2.))
+        .ml(px(-thumb_size / 2.))
+        .size(px(thumb_size))
+        .rounded_full()
+        .bg(droplet_gradient(style))
+        .border_1()
+        .border_color(style.rim)
+        .shadow(thumb_shadow(tokens))
+        .cursor_pointer()
+        .active(move |style| {
+            // The thumb stretches about its centre while it is pressed.
+            let stretched = thumb_size * stretch;
+            style
+                .size(px(stretched))
+                .ml(px(-stretched / 2.))
+                .top(px(track / 2. - stretched / 2.))
+        })
+        .child(
+            div()
+                .absolute()
+                .inset(px(tokens.meniscus().droplet.sheen.inset))
+                .rounded_full()
+                .bg(sheen_gradient(style.sheen)),
+        )
+        .child(glint_spot(style));
+
+    let thumb = thumb.when(value.is_some(), |thumb| {
+        thumb
+            .focusable()
+            .tab_index(0)
+            .on_key_down(move |event, window, cx| on_key(&event.keystroke.key, window, cx))
+    });
+    let thumb = droplet_focus(thumb, radius(MaterialType::Droplet, tokens), tokens);
+
+    let track = div()
+        .relative()
+        .w_full()
+        .h(px(track))
+        .rounded_full()
+        .bg(to_rgba(off))
+        .child(track_bounds)
+        .child(fill)
+        .child(thumb);
+
+    // The pointer takes the whole slider, not only its track: a press on the
+    // thumb or beside it sets the value, and a drag keeps setting it.
+    div()
+        .id(ElementId::from(id.clone()))
+        .debug_selector(move || id.to_string())
+        .relative()
+        .w_full()
+        .h(px(tokens.controls.target))
+        .px(px(thumb_size / 2.))
+        .flex()
+        .items_center()
+        .when(value.is_some(), |slider| {
+            slider
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, on_down)
+                .on_drag(SliderDrag, |drag, _, _, cx| cx.new(|_| *drag))
+                .on_drag_move(on_drag)
+        })
+        .child(track)
+}
+
 // endregion: --- Elements
 
 // region:    --- Support
+
+/// The droplet's body: its glass, its sheen, and its glint.
+///
+/// The body is a child of the button, so it can carry the press on its own:
+/// it squashes about its bottom centre while the pointer is down.
+fn droplet_body(
+    id: SharedString,
+    resting: DropletStyle,
+    hovered: DropletStyle,
+    sheen_inset: f32,
+    pressed: Pressed,
+) -> Stateful<Div> {
+    div()
+        .id(ElementId::from(format!("{id}-body")))
+        .absolute()
+        .inset_0()
+        .rounded_full()
+        .cursor_pointer()
+        .bg(droplet_gradient(resting))
+        .hover(move |style| style.bg(droplet_gradient(hovered)))
+        .border_1()
+        .border_color(resting.rim)
+        .active(move |style| {
+            // Section 4.2: the pressed droplet widens and shortens about its
+            // bottom centre.
+            let grown = (pressed.width - 1.) / 2.;
+            style
+                .left(relative(-grown))
+                .right(relative(-grown))
+                .top(relative(1. - pressed.height))
+                .bottom(px(0.))
+        })
+        .child(
+            div()
+                .absolute()
+                .inset(px(sheen_inset))
+                .rounded_full()
+                .bg(sheen_gradient(resting.sheen)),
+        )
+        .child(glint_spot(resting))
+}
+
+/// The droplet's shadow: the outer hairline, the soft key shadow, and the
+/// tight contact shadow.
+fn droplet_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+    let droplet = tokens.meniscus().droplet;
+    vec![
+        hairline_layer(droplet.rim_light.hairline),
+        shadow_layer(droplet.shadow.key),
+        shadow_layer(droplet.shadow.contact),
+    ]
+}
+
+/// The droplet's shadow while it is pressed: smaller and tighter. §4.2
+fn droplet_pressed_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+    let droplet = tokens.meniscus().droplet;
+    vec![
+        hairline_layer(droplet.rim_light.hairline),
+        shadow_layer(droplet.pressed.shadow),
+    ]
+}
+
+/// The hairline that rings a droplet or a knob, just outside its rim.
+fn hairline_layer(color: Color) -> BoxShadow {
+    BoxShadow {
+        color: to_rgba(color).into(),
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(1.),
+        inset: false,
+    }
+}
+
+/// One layer of a shadow.
+fn shadow_layer(layer: ShadowLayer) -> BoxShadow {
+    BoxShadow {
+        color: to_rgba(layer.color).into(),
+        offset: point(px(0.), px(layer.y)),
+        blur_radius: px(layer.sigma * 2.),
+        spread_radius: px(0.),
+        inset: false,
+    }
+}
+
+/// A droplet's body gradient, from its top to its bottom.
+fn droplet_gradient(style: DropletStyle) -> Background {
+    vertical_gradient(style.body_bottom, style.body_top)
+}
+
+/// A vertical gradient, from `bottom` to `top`.
+///
+/// GPUI's gradient angle of 0 runs from the bottom of the element to its top,
+/// and the stops' percentages place them along that line.
+fn vertical_gradient(bottom: Rgba, top: Rgba) -> Background {
+    linear_gradient(
+        0.,
+        linear_color_stop(bottom, 0.),
+        linear_color_stop(top, 1.),
+    )
+}
+
+/// The sheen over a droplet's top half: the colour fading to nothing by the
+/// middle of the body.
+///
+/// GPUI interpolates gradient stops in straight alpha and premultiplies when
+/// it paints, so the fade keeps the sheen's own colour and drops only its
+/// alpha. Fading to transparent black would darken the middle of the band.
+fn sheen_gradient(color: Rgba) -> Background {
+    linear_gradient(
+        0.,
+        linear_color_stop(Rgba { a: 0., ..color }, 0.5),
+        linear_color_stop(color, 1.),
+    )
+}
+
+/// A slider's filled track: the accent, deepening toward its bottom.
+fn accent_fill(tokens: &Tokens) -> Background {
+    vertical_gradient(
+        to_rgba(tokens.accent.mix(Color::black(), 0.15)),
+        to_rgba(tokens.accent),
+    )
+}
+
+/// The glint: a soft spot in the droplet's upper left. §4.1
+fn glint_spot(style: DropletStyle) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            paint_glint(window, bounds, style.glint, style.glint_x, style.glint_y);
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// Paint the glint: concentric circles whose alpha falls off toward the
+/// droplet's edge, which is how a radial gradient is drawn without one.
+///
+/// Each circle is painted over the ones before it, so the alpha at a radius
+/// is the product of the ones that reach it. The circles' own alpha is set
+/// so that the result falls off evenly from the spot's middle to its edge.
+fn paint_glint(window: &mut Window, bounds: Bounds<Pixels>, color: Rgba, x: f32, y: f32) {
+    const RINGS: usize = 8;
+    let height = f32::from(bounds.size.height);
+    let width = f32::from(bounds.size.width);
+    let radius = height * 0.28;
+    let centre = point(
+        bounds.origin.x + px(width * x),
+        bounds.origin.y + px(height * y),
+    );
+    // The rings go from the spot's rim inward. Each is painted over the ones
+    // outside it, and its alpha is set so that the spot's own alpha falls off
+    // evenly from its middle to its rim.
+    let last = (RINGS - 1) as f32;
+    let mut clear = 1.0_f32;
+    for ring in (1..RINGS).rev() {
+        let share = ring as f32 / last;
+        let target = color.a * (1. - share);
+        let next = 1. - target;
+        let alpha = 1. - next / clear;
+        clear = next;
+        if alpha <= 0. {
+            continue;
+        }
+        let r = radius * share;
+        let spot = Bounds::new(centre - point(px(r), px(r)), size(px(r + r), px(r + r)));
+        window.paint_quad(quad(
+            spot,
+            Corners::all(px(r)),
+            Rgba { a: alpha, ..color },
+            px(0.),
+            transparent_black(),
+            BorderStyle::default(),
+        ));
+    }
+}
+
+/// The value a pointer at `position` names on a track of `bounds`.
+fn percent_at(bounds: Bounds<Pixels>, position: Point<Pixels>) -> u8 {
+    let width = f32::from(bounds.size.width);
+    if width <= 0. {
+        return 0;
+    }
+    let offset = f32::from(position.x) - f32::from(bounds.origin.x);
+    ((offset / width).clamp(0., 1.) * 100.).round() as u8
+}
+
+/// The drag a slider carries: it holds nothing and only marks that a drag of
+/// this kind is under way.
+#[derive(Clone, Copy)]
+struct SliderDrag;
+
+impl Render for SliderDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
 
 /// Give `control` the rings of `shape`, shown only while it has keyboard
 /// focus.
@@ -683,6 +1236,15 @@ fn contact_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
         spread_radius: px(0.),
         inset: false,
     }]
+}
+
+/// A slider thumb's shadow: the hairline around it and the tight contact
+/// shadow that seats it on the track.
+fn thumb_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+    let hairline = tokens.meniscus().droplet.rim_light.hairline;
+    let mut shadows = vec![hairline_layer(hairline)];
+    shadows.extend(contact_shadow(tokens));
+    shadows
 }
 
 // endregion: --- Support
@@ -931,6 +1493,80 @@ mod tests {
         assert_eq!(other.a, 0.);
         assert_eq!(other_edge, None);
         assert_ne!(other_ink, ink);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_droplet_style_neutral_has_no_wash_and_the_accent_does() -> Result<()> {
+        // -- Setup & Fixtures
+        let tokens = Tokens::default();
+
+        // -- Exec
+        let neutral = droplet_style(Tone::Neutral, ControlState::Resting, &tokens);
+        let accent = droplet_style(Tone::Accent, ControlState::Resting, &tokens);
+        let danger = droplet_style(Tone::Danger, ControlState::Resting, &tokens);
+        let hovered = droplet_style(Tone::Accent, ControlState::Hovered, &tokens);
+
+        // -- Check
+        // A neutral droplet is white glass, so its channels agree. A tinted
+        // one leans toward its tone.
+        assert_eq!(neutral.body_top.r, neutral.body_top.g);
+        assert_eq!(neutral.body_top.g, neutral.body_top.b);
+        assert!(accent.body_top.b > accent.body_top.r);
+        assert!(danger.body_top.r > danger.body_top.b);
+        // The hover raises the body and the sheen, not the ink.
+        assert!(hovered.body_top.a > accent.body_top.a);
+        assert!(hovered.sheen.a >= accent.sheen.a);
+        assert_eq!(hovered.ink, accent.ink);
+        // A tinted droplet's shine is its tone lightened toward white, never
+        // plain white, so it keeps the tone's hue.
+        assert!(accent.sheen.b > accent.sheen.r);
+        assert!(danger.sheen.r > danger.sheen.b);
+        assert_eq!(neutral.sheen.r, neutral.sheen.g);
+        assert_eq!(neutral.sheen.g, neutral.sheen.b);
+        // The label takes the tone's ink.
+        assert_eq!(to_color(accent.ink), tokens.accent_ink);
+        assert_eq!(to_color(danger.ink), tokens.colors.danger);
+        assert_eq!(to_color(neutral.ink), tokens.colors.ink);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_droplet_style_ink_reads_on_every_tone_over_frost() -> Result<()> {
+        // -- Setup & Fixtures
+        let tokens = Tokens::default();
+
+        // -- Exec & Check
+        // The droplet's glass is thin, so the darkest backdrop shows through
+        // its body. Every tone's ink must still read on it.
+        for tone in [Tone::Neutral, Tone::Accent, Tone::Danger] {
+            for state in [ControlState::Resting, ControlState::Hovered] {
+                let style = droplet_style(tone, state, &tokens);
+                let ink = to_color(style.ink);
+                for body in [style.body_top, style.body_bottom] {
+                    let ratio = ink.contrast_ratio(on_frost(body, &tokens));
+                    assert!(ratio >= MIN_TEXT_CONTRAST, "{tone:?} {state:?}: {ratio:.2}");
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_percent_at_reads_the_track_and_clamps() -> Result<()> {
+        // -- Setup & Fixtures
+        let bounds = Bounds::new(point(px(40.), px(10.)), size(px(100.), px(6.)));
+
+        // -- Exec & Check
+        assert_eq!(percent_at(bounds, point(px(40.), px(13.))), 0);
+        assert_eq!(percent_at(bounds, point(px(90.), px(13.))), 50);
+        assert_eq!(percent_at(bounds, point(px(140.), px(13.))), 100);
+        // A pointer beside the track names its nearest end.
+        assert_eq!(percent_at(bounds, point(px(10.), px(13.))), 0);
+        assert_eq!(percent_at(bounds, point(px(400.), px(13.))), 100);
 
         Ok(())
     }
