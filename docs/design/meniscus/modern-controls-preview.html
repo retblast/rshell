@@ -36,19 +36,22 @@ h1,h2,h3,p{margin:0}h1,h2,h3{font-size:16px}p{line-height:1.5}section>:not(.edge
 .edge::before{background:linear-gradient(145deg,#ffffff52,#ffffff18 45%,#253b4b24)}
 .edge::after{background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--rim-core,#ffffffb0),var(--rim-falloff,#ffffff32) 28%,transparent 62%);transition:opacity 90ms}
 .level-track{--track-ink:linear-gradient(90deg,#438dce var(--level),#51657855 var(--level));--track-glint:#b6e0fb9c;border-radius:999px;background:radial-gradient(ellipse 21px 4px at var(--light-x) var(--light-y),var(--track-glint),transparent),linear-gradient(180deg,#fffb,#fff4 40%,#244a6b22 52%,#0000),var(--track-ink);box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
+.level-track{
+  --gradient-level-paint:
+    linear-gradient(#ffffff73,transparent 50%) left/var(--level) 100% no-repeat,
+    linear-gradient(#3584e4,#2d70c2) left/var(--level) 100% no-repeat,
+    #0000001a
+}
 input[type=range]{
   appearance:none;width:100%;height:6px;margin:9px 0 2px;cursor:pointer;
-  --thumb-size:18px;--thumb-x:27%;--thumb-y:30%;--level-accent:#3584e4;
+  --thumb-size:18px;--thumb-x:27%;--thumb-y:30%;
   --thumb-body:linear-gradient(#fffffff0,#ffffff94);
   --thumb-face:
     radial-gradient(circle 5px at 27% 30%,#fffffff2,transparent),
     linear-gradient(#ffffff9e,transparent 50%) center/calc(100% - 4px) calc(100% - 4px) no-repeat,
     var(--thumb-body);
   --thumb-rim:#fffffffa;--thumb-shadow:0 0 0 1px #0002,0 1px 3px #0002;
-  --slider-paint:
-    linear-gradient(#ffffff73,transparent 50%) left/var(--level) 100% no-repeat,
-    linear-gradient(var(--level-accent),#2d70c2) left/var(--level) 100% no-repeat,
-    #0000001a;
+  --slider-paint:var(--gradient-level-paint);
   background:none;box-shadow:none
 }
 input[type=range]::-moz-range-track{height:100%;border-radius:999px;background:var(--slider-paint);box-shadow:var(--slider-shadow,none)}
@@ -158,6 +161,7 @@ main{max-width:880px;display:block}
   --level-paint:radial-gradient(ellipse 15px 2px at var(--light-x) var(--light-y),var(--track-glint),transparent),var(--track-ink);
   background:var(--level-paint);box-shadow:var(--slider-shadow,none)
 }
+.gradient-bars .modern .level-track{--level-paint:var(--gradient-level-paint)}
 .modern input[type=range]{
   --track-glint:transparent;--thumb-glint:transparent;
   --slider-paint:var(--level-paint);
@@ -189,6 +193,7 @@ main{max-width:880px;display:block}
   <header class="demo-controls">
     <h1>Meniscus control comparison</h1>
     <span>Drag panel titles · Sliders stay in sync · Surrounding panels are illustrative</span>
+    <button id="gradient-bars" type="button" aria-pressed="false">Gradient bars</button>
     <button id="track-shadow" type="button" aria-pressed="false">Preview track shadow</button>
     <button id="defined-edges" type="button" aria-pressed="false">Defined edges</button>
   </header>
@@ -250,6 +255,10 @@ byId('defined-edges').onclick = event => {
 };
 byId('track-shadow').onclick = event => {
   const enabled = document.body.classList.toggle('track-shadow-study');
+  event.currentTarget.setAttribute('aria-pressed', String(enabled));
+};
+byId('gradient-bars').onclick = event => {
+  const enabled = document.body.classList.toggle('gradient-bars');
   event.currentTarget.setAttribute('aria-pressed', String(enabled));
 };
 const wallpaper = byId('wallpaper');
