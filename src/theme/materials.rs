@@ -323,12 +323,26 @@ pub fn rim_lines(rim: Rim, edge: Color, tokens: &Tokens) -> (Rgba, Option<Rgba>)
     (to_rgba(rim.dark), Some(to_rgba(rim.light)))
 }
 
-/// The inner rim catches light from the upper-left, as the droplet rim does (§4.1).
+/// The inner rim catches light from the supplied direction (§4.1).
 fn rim_gloss(light: Rgba, dark: Rgba, angle: f32) -> Background {
     linear_gradient(
         angle,
         linear_color_stop(light, 0.),
         linear_color_stop(dark, 1.),
+    )
+}
+
+/// Keep the reflection inside the tint and let the outside line recede (§2.3).
+fn soften_rim((dark, light): (Rgba, Rgba)) -> (Rgba, Rgba) {
+    (
+        Rgba {
+            a: dark.a * 0.5,
+            ..dark
+        },
+        Rgba {
+            a: light.a * 0.85,
+            ..light
+        },
     )
 }
 
@@ -437,8 +451,12 @@ fn drawn_surface_rim(
 ) -> impl IntoElement {
     canvas(
         |_, _, _| (),
-        move |bounds, _, window, _| {
+        move |bounds, _, window, cx| {
             let angle = direction.angle(window);
+            let light = Rgba {
+                a: light.a * controls::rim_light_scale(window, cx),
+                ..light
+            };
             let outline = Card {
                 left: 0.,
                 top: 0.,
@@ -490,22 +508,19 @@ fn paint_tint(
     tint: Rgba,
     band: Option<f32>,
 ) {
-    let mut inner = outline.to_vec();
     if let Some(band) = band {
-        for step in 1..=3 {
-            let next = depth::inset(outline, band * step as f32);
-            let mut ring = PathBuilder::fill();
-            ring.add_polygon(&outline_points(origin, &inner), true);
-            let mut cutout = outline_points(origin, &next);
-            cutout.reverse();
-            ring.add_polygon(&cutout, true);
-            if let Ok(path) = ring.build() {
-                window.paint_path(path, gpui_kit::Hsla::from(tint).opacity(step as f32 / 4.));
+        // Overlap the tints so the antialiasing at an inset cannot leave a seam.
+        let mut previous_alpha = 0.;
+        for step in 0..=3 {
+            let inset = depth::inset(outline, band * step as f32);
+            if let Ok(path) = outline_path(origin, &inset, PathBuilder::fill()) {
+                let target_alpha = tint.a * (step as f32 + 5.) / 8.;
+                let alpha = (target_alpha - previous_alpha) / (1. - previous_alpha);
+                window.paint_path(path, Rgba { a: alpha, ..tint });
+                previous_alpha = target_alpha;
             }
-            inner = next;
         }
-    }
-    if let Ok(path) = outline_path(origin, &inner, PathBuilder::fill()) {
+    } else if let Ok(path) = outline_path(origin, outline, PathBuilder::fill()) {
         window.paint_path(path, tint);
     }
 }
@@ -521,6 +536,13 @@ pub fn rimmed(
     edge_band: Option<f32>,
     content: impl IntoElement,
 ) -> gpui_kit::Div {
+    let (dark, light) = match (edge_band, light) {
+        (Some(_), Some(light)) => {
+            let (dark, light) = soften_rim((dark, light));
+            (dark, Some(light))
+        }
+        _ => (dark, light),
+    };
     div()
         .size_full()
         .relative()
@@ -597,12 +619,11 @@ impl FrostDepth {
         // tint. The card's text and the compositor's blur keep their bounds.
         let band = tokens.meniscus().droplet.rim_light.width;
         let edge = to_rgba(tokens.fallbacks.edge);
-        let dark = to_rgba(frost.rim.dark);
-        let light = to_rgba(frost.rim.light);
+        let (dark, light) = soften_rim((to_rgba(frost.rim.dark), to_rgba(frost.rim.light)));
         let direction = self.light.clone();
         canvas(
             |_, _, _| (),
-            move |bounds, _, window, _| {
+            move |bounds, _, window, cx| {
                 if let Some(shadow) = shadow {
                     let _ =
                         window.paint_image(bounds, bounds, Corners::default(), shadow, 0, false);
@@ -615,6 +636,10 @@ impl FrostDepth {
                     softened.then_some(band),
                 );
                 let angle = direction.angle(window);
+                let light = Rgba {
+                    a: light.a * controls::rim_light_scale(window, cx),
+                    ..light
+                };
                 let rims = if high_contrast {
                     [
                         (0.5, edge.into()),

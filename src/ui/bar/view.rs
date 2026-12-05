@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    Animation, AnimationExt, Context, Div, FontWeight, IntoElement, SharedString, TextRun, Window,
-    div, prelude::*, px,
+    Animation, AnimationExt, Bounds, Context, Div, FontWeight, IntoElement, SharedString, TextRun,
+    Window, div, point, prelude::*, px, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -78,8 +78,13 @@ pub fn render(
 
     let (rim_dark, rim_light) =
         materials::rim_lines(tokens.meniscus().glass.rim, tokens.fallbacks.edge, &tokens);
-    div().size_full().font(materials::ui_font(cx)).child(
+    let bounds = Bounds::new(
+        point(px(0.), px(0.)),
+        size(window.viewport_size().width, px(BAR_HEIGHT)),
+    );
+    let bar = shell.bar_light.track(
         div()
+            .id("bar-light-input")
             .relative()
             .h(px(BAR_HEIGHT))
             .w_full()
@@ -90,7 +95,7 @@ pub fn render(
             .bg(materials::bar_background(&tokens))
             .border_b_1()
             .border_color(materials::bar_edge(&tokens))
-            .children(rim_light.map(|light| materials::surface_rim(0., light, rim_dark)))
+            .children(rim_light.map(|light| shell.bar_light.rim(0., light, rim_dark)))
             .child(render_workspaces(&chips, &tokens, cx))
             .child(render_title(title, app_name, &tokens))
             .children(
@@ -101,7 +106,10 @@ pub fn render(
             .child(render_status(status, media, &tokens, window, cx))
             .child(system_menu::render_sensor_trigger(shell, &tokens, cx))
             .child(system_menu::render_trigger(shell, &tokens, cx)),
-    )
+        bounds,
+        &tokens,
+    );
+    div().size_full().font(materials::ui_font(cx)).child(bar)
 }
 
 /// Build the workspace chips from the confirmed state.

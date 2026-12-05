@@ -21,7 +21,7 @@
 //! focus ring, and exposes its role and state to assistive technology.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{
@@ -33,7 +33,9 @@ use gpui_kit::{
 };
 
 use crate::theme::color::Opacity;
-use crate::theme::materials::{bar_edge, blend_toward, radius, resolve_style, to_rgba};
+use crate::theme::materials::{
+    bar_edge, blend_toward, radius, resolve_style, surface_rim, to_rgba,
+};
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Pressed, Segmented, ShadowLayer, Slider, Toggle,
 };
@@ -462,7 +464,9 @@ pub fn droplet_focus(control: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
 /// The caller adds the input, without an appearance of its own, as a child.
 pub fn field(focused: bool, tokens: &Tokens) -> Div {
     let radius = tokens.radii.field;
+    let rim = tokens.meniscus().frost.rim;
     div()
+        .relative()
         .flex_shrink_0()
         .rounded(px(radius))
         .bg(to_rgba(tokens.paper.background))
@@ -478,6 +482,13 @@ pub fn field(focused: bool, tokens: &Tokens) -> Div {
                 focus_rings(FocusShape::Input, tokens),
                 radius,
                 |_| true,
+            ))
+        })
+        .when(!focused && !tokens.preferences().high_contrast, |field| {
+            field.child(surface_rim(
+                radius,
+                to_rgba(rim.light),
+                transparent_black().into(),
             ))
         })
 }
@@ -516,10 +527,17 @@ pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) 
         .border_1()
         .border_color(edge.unwrap_or(fill))
         .when(selected, |control| control.font_weight(FontWeight::BOLD))
-        .when(enabled && !selected, |control| {
-            fade_hover(control, radius, tokens, Some(pressed), move |amount| {
-                blend_toward(fill, hovered, amount).into()
-            })
+        .when(enabled, |control| {
+            let hovered = if selected { fill } else { hovered };
+            let pressed = if selected { fill } else { pressed };
+            fade_hover(
+                control,
+                radius,
+                tokens,
+                Some(pressed),
+                None,
+                move |amount| blend_toward(fill, hovered, amount).into(),
+            )
         });
     if enabled {
         focus_ring(
@@ -654,13 +672,26 @@ pub fn segment(
             control
                 .font_weight(FontWeight::BOLD)
                 .shadow(contact_shadow(tokens))
-        })
-        .when(!chosen, |control| {
-            fade_hover(control, radius, tokens, Some(pressed), move |amount| {
-                blend_toward(fill, hovered, amount).into()
-            })
-        })
-        .child(label);
+                .relative()
+        });
+    let hovered = if chosen { fill } else { hovered };
+    let pressed = if chosen { fill } else { pressed };
+    let control = fade_hover(
+        control,
+        radius,
+        tokens,
+        Some(pressed),
+        None,
+        move |amount| blend_toward(fill, hovered, amount).into(),
+    )
+    .when(chosen && !tokens.preferences().high_contrast, |control| {
+        control.child(surface_rim(
+            radius,
+            to_rgba(tokens.meniscus().frost.rim.light),
+            transparent_black().into(),
+        ))
+    })
+    .child(label);
     focus_ring(control, radius, tokens)
 }
 
@@ -905,11 +936,31 @@ impl HoverFade {
     }
 }
 
+#[derive(Default)]
+struct ButtonLightFocus(Option<(AnyWindowHandle, Weak<Cell<HoverFade>>, Duration)>);
+
+impl Global for ButtonLightFocus {}
+
+pub(super) fn rim_light_scale(window: &Window, cx: &mut App) -> f32 {
+    let focus = cx.default_global::<ButtonLightFocus>();
+    let Some((owner, hover, duration)) = &focus.0 else {
+        return 1.;
+    };
+    if *owner != window.window_handle() {
+        return 1.;
+    }
+    hover.upgrade().map_or(1., |hover| {
+        let amount = hover.get().amount(Instant::now(), *duration);
+        1. - 0.4 * amount
+    })
+}
+
 fn fade_hover(
     control: Stateful<Div>,
     radius: f32,
     tokens: &Tokens,
     pressed: Option<Rgba>,
+    droplet: Option<DropletStyle>,
     background: impl Fn(f32) -> Background + 'static,
 ) -> Stateful<Div> {
     let duration = if tokens.preferences().reduced_motion {
@@ -919,6 +970,9 @@ fn fade_hover(
     };
     let link = Rc::new(RefCell::new(None::<Rc<Cell<HoverFade>>>));
     let on_hover = link.clone();
+    let high_contrast = tokens.preferences().high_contrast;
+    let pointer_light = !high_contrast && !tokens.preferences().reduced_motion;
+    let glint = to_rgba(Color::white().with_opacity(tokens.meniscus().droplet.glint.opacity));
     let fill = canvas(
         move |_, window, _| {
             window.with_global_id("hover-fade".into(), |id, window| {
@@ -945,11 +999,40 @@ fn fade_hover(
             window.paint_quad(quad(
                 bounds,
                 Corners::all(px(radius)),
-                background(amount),
+                background(if high_contrast { amount } else { amount * 0.6 }),
                 px(0.),
                 transparent_black(),
                 BorderStyle::Solid,
             ));
+            if !high_contrast && (amount > 0. || droplet.is_some()) {
+                let (color, x, y) = droplet.map_or((glint, 0.5, 0.5), |style| {
+                    (style.glint, style.glint_x, style.glint_y)
+                });
+                let width = f32::from(bounds.size.width);
+                let height = f32::from(bounds.size.height);
+                if width > 0. && height > 0. {
+                    let pointer = window.mouse_position() - bounds.origin;
+                    let inset = (height * 0.5 / width).min(0.5);
+                    let aim_x = (f32::from(pointer.x) / width).clamp(inset, 1. - inset);
+                    let aim_y = (f32::from(pointer.y) / height).clamp(0.28, 0.72);
+                    let travel = if pointer_light { amount } else { 0. };
+                    let opacity = if droplet.is_some() {
+                        0.55 + 0.25 * amount
+                    } else {
+                        0.6 * amount
+                    };
+                    paint_glint(
+                        window,
+                        bounds,
+                        Rgba {
+                            a: color.a * opacity,
+                            ..color
+                        },
+                        x + (aim_x - x) * travel,
+                        y + (aim_y - y) * travel,
+                    );
+                }
+            }
         },
     )
     .absolute()
@@ -966,7 +1049,10 @@ fn fade_hover(
                 .absolute()
                 .inset_0()
                 .id("hover-fade-fill")
-                .on_hover(move |hovered, window, _| {
+                .when(pointer_light, |layer| {
+                    layer.on_mouse_move(|_, window, _| window.refresh())
+                })
+                .on_hover(move |hovered, window, cx| {
                     if let Some(state) = on_hover.borrow().as_ref() {
                         let target = if *hovered { 1. } else { 0. };
                         let fade = state.get();
@@ -977,6 +1063,10 @@ fn fade_hover(
                                 target,
                                 started: now,
                             });
+                            if *hovered && !high_contrast {
+                                cx.default_global::<ButtonLightFocus>().0 =
+                                    Some((window.window_handle(), Rc::downgrade(state), duration));
+                            }
                             window.refresh();
                         }
                     }
@@ -1023,6 +1113,7 @@ fn droplet_body(
         radius(MaterialType::Droplet, tokens),
         tokens,
         None,
+        Some(resting),
         move |amount| {
             vertical_gradient(
                 blend_toward(resting.body_bottom, hovered.body_bottom, amount),
@@ -1037,7 +1128,6 @@ fn droplet_body(
             .rounded_full()
             .bg(sheen_gradient(resting.sheen)),
     )
-    .child(glint_spot(resting))
 }
 
 /// The droplet's shadow: the outer hairline, the soft key shadow, and the

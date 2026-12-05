@@ -234,6 +234,7 @@ pub struct ShellApp {
     /// frames and statuses from replaced workers.
     pub(in crate::ui) capture_instance: u64,
     pub(in crate::ui) bar_window: Option<AnyWindowHandle>,
+    pub(in crate::ui) bar_light: materials::SurfaceLight,
 
     /// The bar window that is cleared and input-transparent while the
     /// see-through workspace drag pane covers it.
@@ -1247,6 +1248,7 @@ impl ShellApp {
             )),
             capture_instance: 0,
             bar_window: None,
+            bar_light: Default::default(),
             drag_hidden_bar: None,
             tooltips: Default::default(),
             workspace_drag: workspace_drag::WorkspaceDrag::default(),
@@ -1273,6 +1275,7 @@ impl Render for ShellApp {
         let hidden = self.bar_window == Some(handle) && self.workspace_drag.window().is_some();
         if hidden && self.drag_hidden_bar != Some(handle) {
             self.drag_hidden_bar = Some(handle);
+            self.bar_light = Default::default();
             window.set_background_appearance(WindowBackgroundAppearance::Transparent);
             window.set_input_region(Some(&[]));
         } else if !hidden && self.drag_hidden_bar == Some(handle) {

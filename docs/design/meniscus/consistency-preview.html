@@ -9,31 +9,42 @@
 *{box-sizing:border-box}
 body{margin:0;padding:30px 20px 100px;background:radial-gradient(at 70% 12%,#9db3c5,transparent 55%),linear-gradient(135deg,#354e65,#21333c);min-height:100vh}
 main{max-width:960px;margin:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:start}
-.frost{position:relative;--light-x:15%;--light-y:0%;background:#e7eef265;backdrop-filter:blur(14px);border:1px solid #20364050;box-shadow:0 0 0 1px #0002,0 3px 5px #0002,0 14px 28px #0003}
-.frost::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#fffffff8,#ffffff26 43%,#253b4b53 90%);padding:1px;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
-.frost::after{content:"";position:absolute;inset:1px;border-radius:inherit;background:var(--frost);opacity:.7;pointer-events:none;z-index:-1;mask:linear-gradient(90deg,transparent,#000 4px,#000 calc(100% - 4px),transparent),linear-gradient(transparent,#000 4px,#000 calc(100% - 4px),transparent);mask-composite:intersect}
+.frost{position:relative;--light-x:15%;--light-y:0%;background:#e7eef265;backdrop-filter:blur(14px);border:1px solid #20364024;box-shadow:0 3px 5px #0002,0 14px 28px #0003}
+.frost::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffffb0,#ffffff25 42%,transparent 84%);padding:1px;transition:opacity 90ms;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
+.frost::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--frost);opacity:.56;pointer-events:none;z-index:-1;mask:linear-gradient(90deg,#0007,#000 5px,#000 calc(100% - 5px),#0007),linear-gradient(#0007,#000 5px,#000 calc(100% - 5px),#0007);mask-composite:intersect}
 .frost{isolation:isolate}
 .card{border-radius:18px;padding:16px}
 h1,h2,p{margin:0}h1,h2{font-size:16px}p{line-height:1.5}section>*+*{margin-top:12px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.edge{position:relative;border-radius:12px;padding:10px 12px}
-.edge::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(140deg,#fffffff0 0%,#ffffff85 18%,#ffffff0a 48%,#20364038 100%);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
-.edge::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffffd9,transparent 62%);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
+.edge{position:relative;border-radius:12px;padding:10px 12px;--light-x:15%;--light-y:0%}
+.edge::before{content:"";position:absolute;inset:0;border:1px solid #253b4b20;border-radius:inherit;pointer-events:none}
+.edge::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffffb0,transparent 68%);transition:opacity 90ms;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
 input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer;margin:7px 0 0}
 input[type=range]{appearance:none;height:9px;border-radius:999px;background:linear-gradient(180deg,#fff8 0%,#fff2 41%,#0002 50%,#0000 100%),linear-gradient(90deg,#438dce var(--level),#51657855 var(--level));box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
 input[type=range]::-moz-range-thumb{width:18px;height:18px;border:1px solid #fffe;border-radius:50%;background:radial-gradient(ellipse at 30% 17%,white 0%,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 0 0 1px #263d5655,0 2px 4px #162e4d65,inset 0 -1px 2px #4b7ca552}
 input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;border:1px solid #fffe;border-radius:50%;background:radial-gradient(ellipse at 30% 17%,white 0%,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 0 0 1px #263d5655,0 2px 4px #162e4d65}
-button{font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
-.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid #fffd;background:radial-gradient(ellipse at 32% 7%,var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 0 0 1px #0002,0 2px 4px #0003;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
-.drop:hover{filter:brightness(1.12)}.drop:active{transform:scale(1.045,.93);transition-duration:65ms}
+.frost:has(button:hover:not(:disabled))::before,.frost:has(button:hover:not(:disabled)) .edge::after{opacity:.6}
+button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
+button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff5c,transparent 45%);transition:opacity 90ms}
+button:hover:not(:disabled)::after{opacity:1}
+.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid #fffd;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 0 0 1px #0002,0 2px 4px #0003;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
+.drop:hover{filter:brightness(1.07)}.drop:active{transform:scale(1.045,.93);transition-duration:65ms}
 .accent{--tone:#8cc6f780;--shine:#d5eeff;color:#124f87}
 .danger{--tone:#ef9ca880;--shine:#ffe0e7;color:#90182a}
 .tool{border:0;background:transparent;border-radius:8px;min-width:34px;transition:background 90ms}
-.tool:hover{background:#ffffff80}.tool:active{background:#8eb3d577}
+.tool:hover{background:#ffffff4d}.tool:active{background:#8eb3d577}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
-.mode{display:flex;gap:4px}.mode button[aria-pressed=true]{background:#fffc;color:var(--accent)}
-.fields{min-height:90px}label{display:block;margin:8px 0 4px}input:not([type=range]){width:100%;padding:7px;border:1px solid #6c849a;border-radius:7px;background:#fffffff0;color:inherit}
+.mode{display:inline-flex;gap:2px;padding:3px;border:1px solid #253b4b2e;border-radius:11px;background:#1e3b5010}
+.mode .tool{padding:4px 12px;border:1px solid transparent;border-radius:7px}
+.mode button[aria-pressed=true]{background:linear-gradient(155deg,#f8fbfe,#d3e5f4);border-color:#f8fbfea0;color:#124f87;box-shadow:0 1px 3px #263d5640}
+.fields{min-height:90px}label{display:block;margin:8px 0 4px}input:not([type=range]){width:100%;padding:7px;border:1px solid transparent;border-radius:7px;background:linear-gradient(#f4f7fa,#f4f7fa) padding-box,linear-gradient(135deg,#fff 0%,#bfc7cf 82%) border-box;color:inherit}
+input:not([type=range]):focus-visible{border-color:var(--accent);outline-offset:0;outline-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.top-bar{grid-column:1/-1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:4px 10px;border-radius:3px;border-color:#20364038;color:#1b303d}
+.top-bar .tool{min-height:26px;padding:0 7px;white-space:nowrap}
+.top-bar .active-workspace{background:#edf6fcaa;color:#124f87}
+.top-bar .status-tools{justify-self:end;display:flex;gap:3px}
+.top-bar time{font-variant-numeric:tabular-nums;white-space:nowrap}
 .pill{display:flex;gap:10px;align-items:center;border-radius:999px;padding:8px 14px;margin-bottom:12px}
 .track{flex:1;height:6px;border-radius:999px;background:linear-gradient(180deg,#fffb,#fff4 40%,#244a6b22 52%,#0000),linear-gradient(90deg,#438dce 65%,#51657855 65%);box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
 .dock{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);border-radius:16px;padding:7px;display:flex;gap:6px}
@@ -43,10 +54,15 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 </head>
 <body>
 <main>
+<header class="frost top-bar" data-pointer-light aria-label="Top bar preview">
+  <nav aria-label="Workspaces"><button class="tool active-workspace" aria-current="true">1</button><button class="tool">2</button><button class="tool">3</button></nav>
+  <time datetime="18:42">Fri 4 Dec · 18:42</time>
+  <div class="status-tools"><button class="tool">Sensors</button><button class="tool">System</button></div>
+</header>
 <section class="frost card" data-pointer-light>
 <div class="row"><h1>System menu</h1><div><button class="tool" aria-label="Settings">⚙</button><button class="tool" aria-label="Close">×</button></div></div>
-<div class="edge"><div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">48%</output></div><input id="volume" type="range" value="48" style="--level:48%"></div>
-<div class="edge"><div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">65%</output></div><input id="brightness" type="range" value="65" style="--level:65%"></div>
+<div class="edge" data-pointer-light><div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">48%</output></div><input id="volume" type="range" value="48" style="--level:48%"></div>
+<div class="edge" data-pointer-light><div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">65%</output></div><input id="brightness" type="range" value="65" style="--level:65%"></div>
 <div class="row"><button class="drop">Lock</button><button class="drop danger">Log Out</button></div>
 </section>
 <section class="frost card" data-pointer-light>
@@ -92,8 +108,8 @@ for (const name of ['volume', 'brightness']) {
   };
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-for (const surface of document.querySelectorAll('[data-pointer-light]')) {
-  const rest = [15, 0];
+for (const surface of document.querySelectorAll('[data-pointer-light], button')) {
+  const rest = surface.matches('button') ? [32, 7] : [15, 0];
   let current = rest;
   let from = rest;
   let target = rest;

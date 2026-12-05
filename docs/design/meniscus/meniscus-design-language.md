@@ -226,6 +226,7 @@ The numbers below are exactly what the motion sheet does. Studies 1–6 are *(ne
 - Stagger siblings by 30–50 ms and let the leader go first.
 - Objects passing behind a glass element are blurred (about σ 3) and the glass shows a frosted backing (white 50%) while they do. In rcodE’s mode switch the Outline and Plugins buttons slide behind the status cluster this way before merging into the sidebar switcher.
 - On paper, animate only transform and opacity. Geometry (width, height, radius) animates only on droplets, selections and blobs.
+- **Pointer light.** Every glossy, frosted, blurred or translucent Meniscus surface responds to the pointer. Move the highlight across its rim or sheen. Concentrate the highlight on the hovered control and dim the nearby reflections. When the pointer leaves, ease the highlight back to its resting position. A passive surface uses the shared pointer position for its output without taking input. Under reduced motion, keep the resting light fixed.
 - Budget *(new)*: at most three blobs in a merge at once; run the blur-and-threshold step only while a merge or emerge is moving, at half resolution; if a frame takes longer than about 8 ms, fall back to a plain morph of width, height and radius with no neck.
 
 ### 6.5 Reduced motion
