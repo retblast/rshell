@@ -148,6 +148,19 @@ impl SoftwareBrightness {
         let id = self.find_output(name)?;
         let previous = self.state.outputs[&id].brightness;
         let next = adjusted_level(previous, delta);
+        self.apply(id, previous, next)
+    }
+
+    pub(super) fn set(&mut self, name: &str, percent: u8) -> Result<u8> {
+        let id = self.find_output(name)?;
+        self.apply(
+            id,
+            self.state.outputs[&id].brightness,
+            percent.clamp(MINIMUM, NEUTRAL),
+        )
+    }
+
+    fn apply(&mut self, id: u32, previous: u8, next: u8) -> Result<u8> {
         if next == previous {
             return Ok(previous);
         }

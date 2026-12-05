@@ -204,7 +204,9 @@ impl ShellApp {
                     let (availability, detail) = match self.display_brightness.get(output.name()) {
                         Some(Ok(reading)) => (
                             Availability::Ready,
-                            if reading.software {
+                            if let Some(nits) = reading.hdr_nits {
+                                format!("SDR white level {nits} nits")
+                            } else if reading.software {
                                 format!("{}% (software)", reading.percent)
                             } else {
                                 format!("{}%", reading.percent)

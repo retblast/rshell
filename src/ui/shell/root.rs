@@ -140,8 +140,6 @@ pub struct ShellApp {
         crate::Result<crate::services::display_brightness::Reading>,
     >,
 
-    /// The brightness each output's slider last asked for.
-    pub(in crate::ui) display_brightness_request: std::collections::BTreeMap<String, u8>,
     pub(in crate::ui) keyboard_layout: Option<String>,
     pub(in crate::ui) keyboard_switch_pending: bool,
     pub(in crate::ui) device_state: crate::services::device_state::DeviceServiceState,
@@ -1033,16 +1031,22 @@ impl ShellApp {
                                     name, value, adjusted,
                                 } => {
                                     if shell.output_router.outputs().any(|output| output.name() == name) {
-                                        if value.is_err() {
-                                            shell.display_brightness_request.remove(&name);
-                                        }
-                                        if adjusted && let Ok(reading) = &value {
-                                            if shell.display_brightness_request.get(&name) == Some(&reading.percent) {
-                                                shell.display_brightness_request.remove(&name);
+                                        match (adjusted, value) {
+                                            (true, Err(error)) => {
+                                                shell.osd.fail(Mishap::Brightness, &error, &mut shell.failure_history);
                                             }
-                                            shell.osd.show_level("Brightness", reading.percent);
+                                            (adjusted, value) => {
+                                                if adjusted && let Ok(reading) = &value {
+                                                    let label = if reading.hdr_nits.is_some() {
+                                                        "SDR white level"
+                                                    } else {
+                                                        "Brightness"
+                                                    };
+                                                    shell.osd.show_level(label, reading.percent);
+                                                }
+                                                shell.display_brightness.insert(name, value);
+                                            }
                                         }
-                                        shell.display_brightness.insert(name, value);
                                         cx.notify();
                                     }
                                 }
@@ -1200,7 +1204,6 @@ impl ShellApp {
             brightness_level: None,
             brightness_request: None,
             display_brightness: Default::default(),
-            display_brightness_request: Default::default(),
             keyboard_layout: None,
             keyboard_switch_pending: false,
             device_state: crate::services::device_state::DeviceServiceState::default(),

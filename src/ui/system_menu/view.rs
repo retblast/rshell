@@ -1445,6 +1445,7 @@ impl SystemMenu {
         let (symbol, mut value, muted) = control.reading(shell_state);
         let mut name = control.label().to_owned();
         let mut software = false;
+        let mut hdr_nits = None;
         let mut unavailable = None;
         if let Some(output) = output {
             name = format!("Brightness · {output}");
@@ -1453,6 +1454,7 @@ impl SystemMenu {
                 .and_then(|reading| reading.as_ref().ok())
                 .map(|reading| {
                     software = reading.software;
+                    hdr_nits = reading.hdr_nits;
                     reading.percent
                 });
             unavailable = reading
@@ -1460,18 +1462,25 @@ impl SystemMenu {
                 .map(ToString::to_string);
         }
         let (_, ink, secondary) = materials::frost_palette(tokens);
-        let label = match (value, muted) {
-            (_, true) => "Muted".to_owned(),
-            (Some(value), false) => format!("{value}%"),
-            (None, false) if output.is_some() && unavailable.is_none() => "Checking…".to_owned(),
-            (None, false) => "Unavailable".to_owned(),
+        let label = match (value, muted, hdr_nits) {
+            (_, true, _) => "Muted".to_owned(),
+            (_, false, Some(nits)) => format!("{nits} nits"),
+            (Some(value), false, None) => format!("{value}%"),
+            (None, false, None) if output.is_some() && unavailable.is_none() => {
+                "Checking…".to_owned()
+            }
+            (None, false, None) => "Unavailable".to_owned(),
         };
-        let accessible_name = if software {
+        let accessible_name = if let Some(output) = output.filter(|_| hdr_nits.is_some()) {
+            format!("SDR white level · {output}")
+        } else if software {
             format!("Software {name}")
         } else {
             name.clone()
         };
-        let title = if software {
+        let title = if hdr_nits.is_some() {
+            accessible_name.clone()
+        } else if software {
             format!("Software · {}", output.unwrap_or_default())
         } else {
             name.clone()

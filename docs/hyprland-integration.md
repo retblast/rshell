@@ -11,9 +11,46 @@ Use Hyprland 0.57.2 as the baseline for the current patch series. rshell can run
 | Exact window previews | The stock Hyprland toplevel mapping protocol and per-window image-copy capture. The mapping must identify the requested window address. | rshell shows a fallback instead of capturing an ambiguous window. |
 | Frosted popup blur | `ext_background_effect_manager_v1`. | The popup uses its own tint without compositor blur. |
 | Clipboard history | A supported Wayland data-control protocol and clipboard history enabled in rshell. | Clipboard history is unavailable. |
+| SDR white level in HDR | A `rshell_sdr_white(output, nits)` hook in Hyprland’s Lua configuration. | rshell uses the usual brightness path for the output. |
 | Software brightness | Hyprland color matrix control v2 and support on the target output. | The display needs a native backlight or an available hardware control path. |
 | Patched workspace swipe | The local strip repair and matching Lua policy. | Hyprland's stock gestures and rshell's ordinary workspace controls remain available. |
 | Native window-drag spring | `patches/hyprland-0.57.2-native-drag-preview.patch` and rshell 0.3.0 or later. | rshell uses the existing size and position IPC fallback. |
+
+## SDR white level in HDR
+
+Under HDR, **SDR white level** controls how bright the desktop and other SDR content look. The System menu shows the reported value in nits. The slider spans 40 to 240 nits. The compositor applies the setting to its SDR-to-HDR conversion. The slider can raise the default 80-nit white level. It leaves the monitor's HDR peak setting and hardware backlight alone.
+
+Add a global `rshell_sdr_white` function to opt in. rshell calls it with a connector name to ask whether the hook handles that output. If it does, return `true`. With a second argument, set the SDR white level and return `true`. The hook must use the **same output selector** as the existing monitor rule. Hyprland updates that rule in place. Creating a rule with a different selector can change which scale, position, or color settings the monitor uses.
+
+This example assumes the existing monitor rule uses `output = "desc:CRT HDMI"`. It follows the monitor if it moves to another connector. This hook declines to act if two monitors share that description.
+
+```lua
+function rshell_sdr_white(output, nits)
+    local monitor = hl.get_monitor(output)
+    if not monitor or monitor.description ~= "CRT HDMI" then
+        return false
+    end
+
+    local matches = 0
+    for _, candidate in ipairs(hl.get_monitors()) do
+        if candidate.description == monitor.description then
+            matches = matches + 1
+        end
+    end
+    if matches ~= 1 then
+        return false
+    end
+
+    if nits ~= nil then
+        hl.monitor({ output = "desc:CRT HDMI", sdr_max_luminance = nits })
+    end
+    return true
+end
+```
+
+Open the System menu to read the current value. rshell confirms each change through Hyprland’s monitor report. The live rule lasts until Hyprland reloads its configuration or exits. Set `sdr_max_luminance` on the existing rule to choose the starting value after a reload.
+
+On other outputs, rshell uses the DRM backlight, optional DDC/CI, or color matrix dimming. A failed DDC brightness probe falls back to color matrix dimming for that connection. Reconnect the display or restart rshell to retry DDC. The Nix wrapper already includes `ddcutil`. For other builds, put `ddcutil` on the shell’s path and set `RSHELL_DDC_BRIGHTNESS=1` to opt in.
 
 ## Existing local patches
 
