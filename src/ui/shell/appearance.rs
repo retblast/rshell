@@ -1,9 +1,101 @@
 //! The tokens each surface draws with, raised for what is behind it.
 
-use gpui_kit::{Context, Window};
+use std::rc::{Rc, Weak};
+use std::time::Duration;
 
+use gpui_kit::{
+    App, AppContext, Bounds, Context, Entity, Global, Pixels, Point, Subscription, Task, Window,
+    point, px,
+};
+use uuid::Uuid;
+
+use crate::services::hyprland::{self, SocketPaths};
 use crate::theme::Tokens;
 use crate::ui::shell::{BAR_NAMESPACE, ShellApp};
+
+#[derive(Default)]
+struct PassivePointerSource(Weak<PassivePointer>);
+
+impl Global for PassivePointerSource {}
+
+/// The short-lived OSD and toast share a single cursor sampler.
+pub(in crate::ui) struct PassivePointer {
+    position: Entity<Option<[f32; 2]>>,
+    _sampling: Task<()>,
+}
+
+impl PassivePointer {
+    pub(in crate::ui) fn watch<T: 'static>(
+        shell: &Entity<ShellApp>,
+        cx: &mut Context<T>,
+    ) -> Option<(Rc<Self>, Subscription)> {
+        let shell = shell.read(cx);
+        let preferences = shell.tokens.preferences();
+        if shell.offline_mode || preferences.reduced_motion || preferences.high_contrast {
+            return None;
+        }
+        let existing = cx.default_global::<PassivePointerSource>().0.upgrade();
+        let source = if let Some(source) = existing {
+            source
+        } else {
+            let paths = SocketPaths::from_env()?;
+            let position = cx.new(|_| None);
+            let weak = position.downgrade();
+            let sampling = cx.spawn(async move |_, cx| {
+                loop {
+                    let probe = paths.clone();
+                    let next = cx
+                        .background_executor()
+                        .spawn(async move { hyprland::cursor_position(&probe).ok() })
+                        .await;
+                    if weak
+                        .update(cx, |position, cx| {
+                            if *position != next {
+                                *position = next;
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    cx.background_executor()
+                        .timer(Duration::from_millis(32))
+                        .await;
+                }
+            });
+            let source = Rc::new(Self {
+                position,
+                _sampling: sampling,
+            });
+            cx.default_global::<PassivePointerSource>().0 = Rc::downgrade(&source);
+            source
+        };
+        let redraw = cx.observe(&source.position, |_, _, cx| cx.notify());
+        Some((source, redraw))
+    }
+
+    pub(in crate::ui) fn on_output(
+        &self,
+        shell: &ShellApp,
+        window: &Window,
+        cx: &App,
+    ) -> Option<Point<Pixels>> {
+        let [x, y] = (*self.position.read(cx))?;
+        let display = window.display(cx)?;
+        let uuid = display.uuid().ok();
+        let route = shell.output_router.outputs().find(|route| {
+            uuid == Some(Uuid::new_v5(&Uuid::NAMESPACE_DNS, route.name().as_bytes()))
+        });
+        let origin = route
+            .and_then(|route| route.origin())
+            .map_or(display.bounds().origin, |[x, y]| point(px(x), px(y)));
+        let local = point(px(x), px(y)) - origin;
+        Bounds::new(point(px(0.), px(0.)), shell.logical_display_size(&*display))
+            .contains(&local)
+            .then_some(local)
+    }
+}
 
 impl ShellApp {
     /// The tokens before any surface's backdrop is known.

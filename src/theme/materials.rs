@@ -372,6 +372,23 @@ impl LightMove {
 }
 
 impl SurfaceLight {
+    /// Follow the cursor sampled on the surface's output without taking input.
+    pub(crate) fn follow_output(
+        &self,
+        card: Bounds<Pixels>,
+        pointer: Option<Point<Pixels>>,
+        tokens: &Tokens,
+        window: &mut Window,
+    ) {
+        if tokens.preferences().reduced_motion || tokens.preferences().high_contrast {
+            self.0.set(None);
+        } else if let Some(pointer) = pointer {
+            self.aim_at(card, pointer, tokens.motion.durations.micro, window);
+        } else {
+            self.aim(REST_LIGHT, tokens.motion.durations.hero, window);
+        }
+    }
+
     fn aim_at(
         &self,
         bounds: Bounds<Pixels>,
@@ -453,23 +470,71 @@ pub(crate) fn surface_rim(radius: f32, light: Rgba, dark: Rgba) -> impl IntoElem
 
 /// Seat an opaque paper field inside a shallow glass bevel (§2.2).
 pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) -> Stateful<Div> {
+    let meniscus = tokens.meniscus();
+    let width = meniscus.droplet.rim_light.width;
+    let shade = to_rgba(meniscus.paper.edge);
+    let light = to_rgba(meniscus.frost.rim.light);
+    let dark = to_rgba(meniscus.frost.rim.dark);
+    lit_edge(field, tokens, false, move |bounds, angle, window, _| {
+        let outline = rounded_outline(bounds, radius);
+        let inner = depth::inset(&outline, width * 2.5);
+        let edge = depth::inset(&outline, width * 1.5);
+        let stroke = || PathBuilder::stroke(px(width));
+        if let Ok(path) = outline_path(bounds.origin, &inner, stroke()) {
+            window.paint_path(path, shade);
+        }
+        if let Ok(path) = outline_path(bounds.origin, &edge, stroke()) {
+            window.paint_path(path, rim_gloss(light, dark, angle));
+        }
+    })
+}
+
+/// Keep the bright reflection on the upper bevel and sides of a raised row.
+pub(crate) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> Stateful<Div> {
+    let rim = tokens.meniscus().frost.rim;
+    let light = to_rgba(rim.light);
+    let dark = to_rgba(rim.dark);
+    let row = row
+        .shadow(controls::contact_shadow(tokens))
+        .child(surface_rim(
+            radius,
+            Rgba {
+                a: light.a * 0.3,
+                ..light
+            },
+            dark,
+        ));
+    lit_edge(row, tokens, true, move |bounds, angle, window, cx| {
+        let outline = rounded_outline(bounds, radius);
+        let edge = depth::inset(&outline, 0.5);
+        let light = Rgba {
+            a: light.a * 0.8 * controls::rim_light_scale(window, cx),
+            ..light
+        };
+        if let Ok(path) = outline_path(bounds.origin, &edge, PathBuilder::stroke(px(1.))) {
+            window.paint_path(path, rim_gloss(light, Rgba { a: 0., ..light }, angle));
+        }
+    })
+}
+
+fn lit_edge(
+    element: Stateful<Div>,
+    tokens: &Tokens,
+    upper_bevel: bool,
+    paint: impl Fn(Bounds<Pixels>, f32, &mut Window, &mut gpui_kit::App) + 'static,
+) -> Stateful<Div> {
     let preferences = tokens.preferences();
     if preferences.high_contrast {
-        return field;
+        return element;
     }
     let link = Rc::new(RefCell::new(None::<(Bounds<Pixels>, SurfaceLight)>));
     let moving = link.clone();
     let leaving = link.clone();
     let follow = tokens.motion.durations.micro;
     let settle = tokens.motion.durations.hero;
-    let meniscus = tokens.meniscus();
-    let width = meniscus.droplet.rim_light.width;
-    let shade = to_rgba(meniscus.paper.edge);
-    let light = to_rgba(meniscus.frost.rim.light);
-    let dark = to_rgba(meniscus.frost.rim.dark);
-    let bevel = canvas(
+    let edge = canvas(
         move |bounds, window, _| {
-            window.with_global_id("paper-bevel".into(), |id, window| {
+            window.with_global_id("lit-edge".into(), |id, window| {
                 window.with_element_state(id, |state: Option<SurfaceLight>, _| {
                     let state = state.unwrap_or_default();
                     if preferences.reduced_motion {
@@ -480,29 +545,25 @@ pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) ->
                 })
             })
         },
-        move |bounds, direction, window, _| {
-            let outline = rounded_outline(bounds, radius);
-            let inner = depth::inset(&outline, width * 2.5);
-            let edge = depth::inset(&outline, width * 1.5);
-            let stroke = || PathBuilder::stroke(px(width));
-            if let Ok(path) = outline_path(bounds.origin, &inner, stroke()) {
-                window.paint_path(path, shade);
-            }
-            if let Ok(path) = outline_path(bounds.origin, &edge, stroke()) {
-                let angle = direction.angle(window);
-                window.paint_path(path, rim_gloss(light, dark, angle));
-            }
+        move |bounds, direction, window, cx| {
+            let angle = direction.angle(window);
+            paint(bounds, angle, window, cx);
         },
     )
     .absolute()
     .inset_0();
-    field
-        .child(bevel)
-        .when(!preferences.reduced_motion, |field| {
-            field
+    element
+        .child(edge)
+        .when(!preferences.reduced_motion, |element| {
+            element
                 .on_mouse_move(move |event, window, _| {
                     if let Some((bounds, light)) = moving.borrow().as_ref() {
-                        light.aim_at(*bounds, event.position, follow, window);
+                        let mut position = event.position;
+                        if upper_bevel {
+                            position.y =
+                                position.y.min(bounds.origin.y + bounds.size.height * 0.42);
+                        }
+                        light.aim_at(*bounds, position, follow, window);
                     }
                 })
                 .on_hover(move |hovered, window, _| {
@@ -586,9 +647,9 @@ fn paint_tint(
         // Overlap the tints so the antialiasing at an inset cannot leave a seam.
         let mut previous_alpha = 0.;
         for step in 0..=3 {
-            let inset = depth::inset(outline, band * step as f32);
+            let inset = depth::inset(outline, band * 0.5 * step as f32);
             if let Ok(path) = outline_path(origin, &inset, PathBuilder::fill()) {
-                let target_alpha = tint.a * (step as f32 + 5.) / 8.;
+                let target_alpha = tint.a * (step as f32 + 16.) / 19.;
                 let alpha = (target_alpha - previous_alpha) / (1. - previous_alpha);
                 window.paint_path(path, Rgba { a: alpha, ..tint });
                 previous_alpha = target_alpha;
@@ -674,8 +735,8 @@ impl FrostDepth {
     /// along it. The element fills its parent, which must be the surface.
     ///
     /// The shadow and the rims stay under every preference. Reduced
-    /// transparency keeps "the same rim and shadow" on its solid fill, and
-    /// high contrast replaces the two rims with its 1 px edge (§2.4).
+    /// transparency keeps the rim and shadow on its solid fill, and high
+    /// contrast uses a solid 1 px edge (§2.4).
     pub fn element(
         &mut self,
         card: Card,
@@ -709,27 +770,22 @@ impl FrostDepth {
                     tint,
                     softened.then_some(band),
                 );
-                let angle = direction.angle(window);
-                let light = Rgba {
-                    a: light.a * controls::rim_light_scale(window, cx),
-                    ..light
-                };
-                let rims = if high_contrast {
-                    [
-                        (0.5, edge.into()),
-                        (-0.5, gpui_kit::transparent_black().into()),
-                    ]
+                let color = if high_contrast {
+                    edge.into()
                 } else {
-                    [(0.5, rim_gloss(light, dark, angle)), (-0.5, dark.into())]
+                    let angle = direction.angle(window);
+                    let light = Rgba {
+                        a: light.a * controls::rim_light_scale(window, cx),
+                        ..light
+                    };
+                    rim_gloss(light, dark, angle)
                 };
-                for (inset, color) in rims {
-                    if let Ok(path) = outline_path(
-                        bounds.origin,
-                        &depth::inset(&outline, inset),
-                        PathBuilder::stroke(px(1.)),
-                    ) {
-                        window.paint_path(path, color);
-                    }
+                if let Ok(path) = outline_path(
+                    bounds.origin,
+                    &depth::inset(&outline, 0.5),
+                    PathBuilder::stroke(px(1.)),
+                ) {
+                    window.paint_path(path, color);
                 }
             },
         )

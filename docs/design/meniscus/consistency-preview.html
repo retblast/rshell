@@ -8,18 +8,21 @@
 :root{font:14px system-ui;color:#263239;--frost:#e7eef2c9;--accent:#1769b2;--edge:#ffffffc4}
 *{box-sizing:border-box}
 body{margin:0;padding:30px 20px 100px;background:radial-gradient(at 70% 12%,#9db3c5,transparent 55%),linear-gradient(135deg,#354e65,#21333c);min-height:100vh}
+#wallpaper{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 main{max-width:960px;margin:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:start}
-.frost{position:relative;--light-x:15%;--light-y:0%;background:#e7eef265;backdrop-filter:blur(14px);border:1px solid #20364024;box-shadow:0 3px 5px #0002,0 14px 28px #0003}
+.frost{position:relative;--light-x:15%;--light-y:0%;background:#e7eef265;backdrop-filter:blur(14px);border:1px solid transparent;box-shadow:0 3px 5px #0002,0 14px 28px #0003}
 .frost::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffffb0,#ffffff25 42%,transparent 84%);padding:1px;transition:opacity 90ms;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
-.frost::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--frost);opacity:.56;pointer-events:none;z-index:-1;mask:linear-gradient(90deg,#0007,#000 5px,#000 calc(100% - 5px),#0007),linear-gradient(#0007,#000 5px,#000 calc(100% - 5px),#0007);mask-composite:intersect}
+.frost::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--frost);opacity:.56;pointer-events:none;z-index:-1;mask:linear-gradient(90deg,#000d,#000 2px,#000 calc(100% - 2px),#000d),linear-gradient(#000d,#000 2px,#000 calc(100% - 2px),#000d);mask-composite:intersect}
 .frost{isolation:isolate}
+.edge-refraction{position:absolute;inset:0;width:100%;height:100%;z-index:-2;pointer-events:none;border-radius:inherit}
+@media(prefers-reduced-transparency:reduce){.edge-refraction{display:none}}
 .card{border-radius:18px;padding:16px}
 h1,h2,p{margin:0}h1,h2{font-size:16px}p{line-height:1.5}section>*+*{margin-top:12px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .edge{position:relative;border-radius:12px;padding:10px 12px;--light-x:15%;--light-y:0%;box-shadow:0 2px 4px #253b4b26}
 .edge::before,.edge::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
-.edge::before{background:linear-gradient(180deg,#ffffff85,#ffffff26 46%,#253b4b24)}
-.edge::after{background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff59,transparent 68%);transition:opacity 90ms}
+.edge::before{background:linear-gradient(145deg,#ffffff52,#ffffff18 45%,#253b4b24)}
+.edge::after{background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffffb0,#ffffff32 28%,transparent 62%);transition:opacity 90ms}
 input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer;margin:7px 0 0}
 input[type=range]{appearance:none;height:9px;border-radius:999px;background:linear-gradient(180deg,#fff8 0%,#fff2 41%,#0002 50%,#0000 100%),linear-gradient(90deg,#438dce var(--level),#51657855 var(--level));box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
 input[type=range]::-moz-range-thumb{width:18px;height:18px;border:1px solid #fffe;border-radius:50%;background:radial-gradient(ellipse at 30% 17%,white 0%,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 0 0 1px #263d5655,0 2px 4px #162e4d65,inset 0 -1px 2px #4b7ca552}
@@ -28,7 +31,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;b
 button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
 button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff5c,transparent 45%);transition:opacity 90ms}
 button:hover:not(:disabled)::after{opacity:1}
-.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid #fffd;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 0 0 1px #0002,0 2px 4px #0003;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
+.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid transparent;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 0 0 1px #0002,0 2px 4px #0003;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
 .drop:hover{filter:brightness(1.07)}.drop:active{transform:scale(1.045,.93);transition-duration:65ms}
 .accent{--tone:#8cc6f780;--shine:#d5eeff;color:#124f87}
 .danger{--tone:#ef9ca880;--shine:#ffe0e7;color:#90182a}
@@ -38,7 +41,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 .mode{display:inline-flex;gap:2px;padding:3px;border:1px solid #253b4b2e;border-radius:11px;background:#1e3b5010}
 .mode .tool{padding:4px 12px;border:1px solid transparent;border-radius:7px}
-.mode button[aria-pressed=true]{background:linear-gradient(155deg,#f8fbfe,#d3e5f4);border-color:#f8fbfea0;color:#124f87;box-shadow:0 1px 3px #263d5640}
+.mode button[aria-pressed=true]{background:linear-gradient(155deg,#f8fbfe,#d3e5f4);color:#124f87;box-shadow:0 1px 3px #263d5640}
 .fields{min-height:90px}label{display:block;margin:8px 0 4px}
 .paper-field{--light-x:15%;--light-y:0%;width:100%;padding:6px;border:2px solid transparent;border-radius:8px;background:linear-gradient(#fffefc,#fffefc) padding-box,radial-gradient(ellipse at var(--light-x) var(--light-y),#fff,#e8edf2 42%,#8fa2ae 92%) border-box;box-shadow:inset 0 1px 2px #2632392b;color:inherit}
 .paper-field:focus-visible{outline:1px solid var(--accent);outline-offset:0;box-shadow:inset 0 1px 2px #2632392b,0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
@@ -55,6 +58,7 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 </style>
 </head>
 <body>
+<canvas id="wallpaper" aria-hidden="true"></canvas>
 <main>
 <header class="frost top-bar" data-pointer-light aria-label="Top bar preview">
   <nav aria-label="Workspaces"><button class="tool active-workspace" aria-current="true">1</button><button class="tool">2</button><button class="tool">3</button></nav>
@@ -78,8 +82,8 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 <p id="status" role="status"></p>
 </section>
 <div>
-<div class="frost pill" aria-label="Brightness indicator"><span>Brightness</span><span class="track"></span><strong>65%</strong></div>
-<section class="frost card" aria-label="Notification">
+<div class="frost pill" data-output-light aria-label="Brightness indicator"><span>Brightness</span><span class="track"></span><strong>65%</strong></div>
+<section class="frost card" data-output-light aria-label="Notification">
 <div class="row"><h2>Download complete</h2><button class="tool" aria-label="Dismiss">×</button></div>
 <p>The report is ready to open.</p>
 </section>
@@ -88,6 +92,91 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 <nav class="frost dock" data-pointer-light aria-label="Dock"><button class="tool" aria-label="Apps">▦</button><button class="tool" aria-label="Files">▱</button><button class="tool" aria-label="Terminal">›_</button></nav>
 <script>
 const byId = id => document.getElementById(id);
+const wallpaper = byId('wallpaper');
+const background = wallpaper.getContext('2d', {willReadFrequently: true});
+const edgeCanvases = Array.from(document.querySelectorAll('.frost'), surface => {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'edge-refraction';
+  canvas.setAttribute('aria-hidden', 'true');
+  surface.prepend(canvas);
+  return canvas;
+});
+let backdrop;
+let redrawFrame = 0;
+
+function drawWallpaper() {
+  const width = wallpaper.width = wallpaper.clientWidth;
+  const height = wallpaper.height = wallpaper.clientHeight;
+  const base = background.createLinearGradient(0, 0, width, height);
+  base.addColorStop(0, '#354e65');
+  base.addColorStop(1, '#21333c');
+  background.fillStyle = base;
+  background.fillRect(0, 0, width, height);
+  const wash = background.createRadialGradient(width * .7, height * .12, 0, width * .7, height * .12, width * .55);
+  wash.addColorStop(0, '#9db3c5');
+  wash.addColorStop(1, '#9db3c500');
+  background.fillStyle = wash;
+  background.fillRect(0, 0, width, height);
+  background.strokeStyle = '#d7e7f124';
+  background.lineWidth = 1;
+  background.beginPath();
+  for (let x = -height; x < width; x += 38) {
+    background.moveTo(x, 0);
+    background.lineTo(x + height, height);
+  }
+  background.stroke();
+  backdrop = background.getImageData(0, 0, width, height);
+}
+
+function drawRefraction(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return;
+  const width = canvas.width = Math.ceil(rect.width);
+  const height = canvas.height = Math.ceil(rect.height);
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(width, height);
+  const radius = Math.min(parseFloat(getComputedStyle(canvas).borderTopLeftRadius), width / 2, height / 2);
+  const band = 6;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (Math.min(x, y, width - x, height - y) >= radius + band) continue;
+      const dx = x + .5 - width / 2;
+      const dy = y + .5 - height / 2;
+      const qx = Math.abs(dx) - width / 2 + radius;
+      const qy = Math.abs(dy) - height / 2 + radius;
+      const corner = Math.hypot(Math.max(0, qx), Math.max(0, qy));
+      const depth = radius - corner - Math.min(0, Math.max(qx, qy));
+      if (depth < 0 || depth >= band) continue;
+      const nx = Math.sign(dx) * (corner ? Math.max(0, qx) / corner : Number(qx > qy));
+      const ny = Math.sign(dy) * (corner ? Math.max(0, qy) / corner : Number(qy >= qx));
+      const weight = (1 - depth / band) ** 2;
+      const sampleX = Math.max(0, Math.min(backdrop.width - 1, Math.round(rect.left + x + nx * 3 * weight)));
+      const sampleY = Math.max(0, Math.min(backdrop.height - 1, Math.round(rect.top + y + ny * 3 * weight)));
+      const source = (sampleY * backdrop.width + sampleX) * 4;
+      const dest = (y * width + x) * 4;
+      image.data[dest] = backdrop.data[source];
+      image.data[dest + 1] = backdrop.data[source + 1];
+      image.data[dest + 2] = backdrop.data[source + 2];
+      image.data[dest + 3] = 210 * weight;
+    }
+  }
+  context.putImageData(image, 0, 0);
+}
+
+function scheduleRefraction() {
+  if (redrawFrame) return;
+  redrawFrame = requestAnimationFrame(() => {
+    redrawFrame = 0;
+    if (!backdrop || backdrop.width !== wallpaper.clientWidth || backdrop.height !== wallpaper.clientHeight) drawWallpaper();
+    edgeCanvases.forEach(drawRefraction);
+  });
+}
+const panelSizes = new ResizeObserver(scheduleRefraction);
+edgeCanvases.forEach(canvas => panelSizes.observe(canvas.parentElement));
+addEventListener('resize', scheduleRefraction);
+addEventListener('scroll', scheduleRefraction, {passive: true});
+scheduleRefraction();
+
 let mode = 'static';
 function choose(next) {
   mode = next;
@@ -110,8 +199,11 @@ for (const name of ['volume', 'brightness']) {
   };
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-for (const surface of document.querySelectorAll('[data-pointer-light], button, .paper-field')) {
+for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], button, .paper-field')) {
   const rest = surface.matches('button') ? [32, 7] : [15, 0];
+  const outputLight = surface.hasAttribute('data-output-light');
+  const pointerTarget = outputLight ? document.documentElement : surface;
+  const maxY = surface.matches('.edge') ? 42 : 100;
   let current = rest;
   let from = rest;
   let target = rest;
@@ -143,12 +235,13 @@ for (const surface of document.querySelectorAll('[data-pointer-light], button, .
     if (!frame) frame = requestAnimationFrame(draw);
   }
 
-  surface.addEventListener('pointermove', event => {
+  pointerTarget.addEventListener('pointermove', event => {
     const bounds = surface.getBoundingClientRect();
-    aim([(event.clientX - bounds.left) / bounds.width * 100,
-         (event.clientY - bounds.top) / bounds.height * 100], 90);
+    const x = (event.clientX - bounds.left) / bounds.width * 100;
+    const y = (event.clientY - bounds.top) / bounds.height * 100;
+    aim([Math.max(0, Math.min(100, x)), Math.max(0, Math.min(maxY, y))], 90);
   });
-  surface.addEventListener('pointerleave', () => aim(rest, 600));
+  pointerTarget.addEventListener('pointerleave', () => aim(rest, 600));
 }
 </script>
 </body>

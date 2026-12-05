@@ -34,7 +34,7 @@ use gpui_kit::{
 
 use crate::theme::color::Opacity;
 use crate::theme::materials::{
-    bar_edge, blend_toward, paper_bevel, radius, resolve_style, surface_rim, to_rgba,
+    bar_edge, blend_toward, paper_bevel, radius, resolve_style, to_rgba,
 };
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Pressed, Segmented, ShadowLayer, Slider, Toggle,
@@ -658,7 +658,11 @@ pub fn segment(
         .text_color(ink)
         .text_size(px(LABEL))
         .border_1()
-        .border_color(edge.unwrap_or(fill))
+        .border_color(if chosen && !tokens.preferences().high_contrast {
+            transparent_black().into()
+        } else {
+            edge.unwrap_or(fill)
+        })
         .cursor_pointer()
         .focusable()
         .tab_index(0)
@@ -678,13 +682,6 @@ pub fn segment(
         None,
         move |amount| blend_toward(fill, hovered, amount).into(),
     )
-    .when(chosen && !tokens.preferences().high_contrast, |control| {
-        control.child(surface_rim(
-            radius,
-            to_rgba(tokens.meniscus().frost.rim.light),
-            transparent_black().into(),
-        ))
-    })
     .child(label);
     focus_ring(control, radius, tokens)
 }
@@ -1091,7 +1088,11 @@ fn droplet_body(
         .rounded_full()
         .cursor_pointer()
         .border_1()
-        .border_color(resting.rim)
+        .border_color(if tokens.preferences().high_contrast {
+            to_rgba(tokens.fallbacks.edge)
+        } else {
+            transparent_black().into()
+        })
         .active(move |style| {
             // Section 4.2: the pressed droplet widens and shortens about its
             // bottom centre.

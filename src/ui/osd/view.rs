@@ -16,6 +16,7 @@
 //! than the pill by the room the shadow needs, and the compositor blurs only
 //! behind the pill.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
@@ -32,7 +33,7 @@ use crate::services::diagnostics::FailureHistory;
 use crate::services::popup_blur::{CardBlur, Mask as BlurMask, Placement as BlurPlacement};
 use crate::theme::materials::FrostDepth;
 use crate::theme::{Card, CubicBezier, Margin, Tokens, materials};
-use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
+use crate::ui::shell::{DeferredWindowRequest, PassivePointer, ShellApp, defer_window_open};
 use crate::ui::{bar, system_menu};
 
 /// How long an OSD notice stays on screen.
@@ -118,6 +119,7 @@ struct Pill {
 
     /// The compositor's blur behind the pill.
     blur: CardBlur,
+    pointer: Option<(Rc<PassivePointer>, Subscription)>,
     _observe: Subscription,
 }
 
@@ -275,15 +277,19 @@ impl ShellApp {
                 // The pill is never a pointer target, so a click reaches the
                 // application below it.
                 window.set_input_region(Some(&[]));
-                cx.new(|cx| Pill {
-                    _observe: cx.observe(&shell, |_, _, cx| cx.notify()),
-                    shell,
-                    notice,
-                    presence: Presence::entering(Instant::now()),
-                    sized: None,
-                    left: false,
-                    depth: FrostDepth::default(),
-                    blur: CardBlur::default(),
+                cx.new(|cx| {
+                    let pointer = PassivePointer::watch(&shell, cx);
+                    Pill {
+                        _observe: cx.observe(&shell, |_, _, cx| cx.notify()),
+                        shell,
+                        notice,
+                        presence: Presence::entering(Instant::now()),
+                        sized: None,
+                        left: false,
+                        depth: FrostDepth::default(),
+                        blur: CardBlur::default(),
+                        pointer,
+                    }
                 })
             },
             |shell, handle| {
@@ -469,6 +475,24 @@ impl Render for Pill {
         );
 
         let pose = motion.pose(presence, self.presence.leaving(), osd.gap + osd.height);
+        if let Some((source, _)) = &self.pointer
+            && let Some(display) = window.display(cx)
+        {
+            let width = shell.logical_display_size(&*display).width;
+            let card = Bounds::new(
+                gpui_kit::point(
+                    (width - surface.width) / 2. + pill.left(),
+                    px(bar::BAR_HEIGHT + pose.offset) + pill.top(),
+                ),
+                pill.size,
+            );
+            self.depth.light.follow_output(
+                card,
+                source.on_output(shell, window, cx),
+                &tokens,
+                window,
+            );
+        }
         let failure = self.notice.failure().is_some();
         let text = SharedString::from(self.notice.text());
         let (_, ink, _) = materials::frost_palette(&tokens);

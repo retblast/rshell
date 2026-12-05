@@ -1,5 +1,6 @@
 //! The transient notification card, separate from notification history.
 
+use std::rc::Rc;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
@@ -11,7 +12,7 @@ use gpui_kit::{
 
 use crate::domain::{Notification, WindowId};
 use crate::theme::{ControlState, Tokens, controls, materials};
-use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
+use crate::ui::shell::{DeferredWindowRequest, PassivePointer, ShellApp, defer_window_open};
 use crate::ui::{bar, emerge, system_menu};
 
 /// The layer-shell namespace of a notification toast.
@@ -141,7 +142,7 @@ impl ShellApp {
             }
             None => emerge::Emerge::settled(),
         };
-        let motion = motion.with_static_light();
+        let motion = motion.with_output_light();
         self.set_surface_card(NAMESPACE, &motion);
         defer_window_open(
             cx,
@@ -151,9 +152,11 @@ impl ShellApp {
             move |_, cx| {
                 cx.new(|cx| {
                     let observe = cx.observe(&shell, |_, _, cx| cx.notify());
+                    let pointer = PassivePointer::watch(&shell, cx);
                     ToastView {
                         shell,
                         motion,
+                        pointer,
                         _observe: observe,
                     }
                 })
@@ -239,6 +242,7 @@ pub(in crate::ui) struct ToastView {
     /// Places the card on its surface and draws its frost. A toast has no
     /// control to emerge from, so it is always settled.
     motion: emerge::Emerge,
+    pointer: Option<(Rc<PassivePointer>, Subscription)>,
     _observe: Subscription,
 }
 
@@ -253,7 +257,23 @@ impl ToastView {
 
 impl Render for ToastView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tokens = self.shell.read(cx).surface_tokens(NAMESPACE, None, window);
+        let shell = self.shell.read(cx);
+        let tokens = shell.surface_tokens(NAMESPACE, None, window);
+        if let Some((source, _)) = &self.pointer
+            && let Some(display) = window.display(cx)
+        {
+            let width = shell.logical_display_size(&*display).width;
+            let card = Bounds::new(
+                gpui_kit::point(width - px(TOAST_RIGHT + TOAST_WIDTH), px(TOAST_TOP)),
+                size(px(TOAST_WIDTH), px(TOAST_HEIGHT)),
+            );
+            self.motion.follow_output_light(
+                card,
+                source.on_output(shell, window, cx),
+                &tokens,
+                window,
+            );
+        }
         let content = self.content(&tokens, cx);
         self.motion.panel(window, &tokens, content)
     }
