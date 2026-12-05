@@ -3,7 +3,8 @@
 use std::path::PathBuf;
 
 use gpui_kit::{
-    App, Bounds, Context, Entity, IntoElement, Render, Window, WindowBounds, WindowOptions,
+    App, Bounds, Context, Entity, Focusable, IntoElement, Render, Window, WindowBounds,
+    WindowOptions,
     component::input::{Input, InputState},
     div,
     prelude::*,
@@ -15,7 +16,7 @@ use log::warn;
 use crate::{
     Result,
     services::greetd::{self, Update},
-    theme::{Meniscus, Tokens, manifest, materials},
+    theme::{Meniscus, Tokens, controls, manifest, materials},
 };
 
 #[derive(Clone)]
@@ -213,19 +214,29 @@ impl Render for Greeter {
                 input.update(cx, |state, cx| state.focus(window, cx));
                 input
             });
-            panel = panel
-                .child(div().child(prompt.clone()))
-                .child(Input::new(input))
-                .child(
-                    materials::primary_control("greeter-submit", &tokens)
-                        .child("Continue")
-                        .on_click(cx.listener(|view, _, _, cx| view.submit(cx))),
-                );
+            let focus = input.read(cx).focus_handle(cx).is_focused(window);
+            let field =
+                controls::field(gpui_kit::ElementId::View(input.entity_id()), focus, &tokens)
+                    .w_full()
+                    .child(Input::new(input).appearance(false).w_full());
+            panel = panel.child(div().child(prompt.clone())).child(field).child(
+                controls::droplet_button(
+                    "greeter-submit",
+                    "Continue",
+                    controls::Tone::Accent,
+                    &tokens,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.submit(cx))),
+            );
         } else if self.answer.is_none() {
             panel = panel.child(
-                materials::primary_control("greeter-retry", &tokens)
-                    .child("Try Again")
-                    .on_click(cx.listener(|view, _, _, cx| view.begin(cx))),
+                controls::droplet_button(
+                    "greeter-retry",
+                    "Try Again",
+                    controls::Tone::Accent,
+                    &tokens,
+                )
+                .on_click(cx.listener(|view, _, _, cx| view.begin(cx))),
             );
         }
         div()

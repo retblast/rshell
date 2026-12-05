@@ -204,26 +204,7 @@ pub fn control(
     tokens: &Tokens,
     state: ControlState,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    interactive_control(id, tokens, MaterialType::Utility, state)
-}
-
-/// The droplet: the one main action of a page. Keyboard focus draws the
-/// droplet's two rings.
-pub fn primary_control(
-    id: impl Into<gpui_kit::ElementId>,
-    tokens: &Tokens,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
-    interactive_control(id, tokens, MaterialType::Droplet, ControlState::Resting)
-        .shadow_sm()
-        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-}
-
-fn interactive_control(
-    id: impl Into<gpui_kit::ElementId>,
-    tokens: &Tokens,
-    kind: MaterialType,
-    state: ControlState,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+    let kind = MaterialType::Utility;
     let (background, edge, ink) = resolve_style(state, kind, tokens);
     let (hovered, _, _) = resolve_style(ControlState::Hovered, kind, tokens);
     let (pressed, _, _) = resolve_style(ControlState::Pressed, kind, tokens);
@@ -263,11 +244,7 @@ fn interactive_control(
     let control = control.when(state != ControlState::Disabled, |control| {
         controls::glass_control_light(control, tokens)
     });
-    if kind == MaterialType::Droplet {
-        controls::droplet_focus(control, radius, tokens)
-    } else {
-        controls::focus_ring(control, radius, tokens)
-    }
+    controls::focus_ring(control, radius, tokens)
 }
 
 /// The bar's chrome background: ambient glass, with preference fallbacks.
