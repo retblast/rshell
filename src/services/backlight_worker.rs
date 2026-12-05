@@ -3,6 +3,7 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use super::display_socket::DisplaySocket;
+use super::hyprland::SocketPaths;
 
 #[derive(Debug)]
 pub enum BacklightCommand {
@@ -10,6 +11,7 @@ pub enum BacklightCommand {
     Adjust(i8),
     ReadOutputs(Vec<String>),
     AdjustOutput { output: String, delta: i8 },
+    SetOutput { output: String, percent: u8 },
 }
 
 #[derive(Debug)]
@@ -34,9 +36,11 @@ impl BacklightWorker {
     /// Spawn the worker. Software brightness connects to `display`, and is
     /// unavailable without one. Fails when the OS refuses the worker thread.
     pub fn spawn(display: Option<DisplaySocket>) -> crate::Result<Self> {
+        let compositor = display.as_ref().and_then(|_| SocketPaths::from_env());
         Self::spawn_with(
             std::sync::Arc::new(crate::services::backlight::SysfsBackend),
             display,
+            compositor,
         )
     }
 
@@ -46,6 +50,7 @@ impl BacklightWorker {
     pub fn spawn_with(
         backend: crate::services::backlight::SharedBackend,
         display: Option<DisplaySocket>,
+        compositor: Option<SocketPaths>,
     ) -> crate::Result<Self> {
         let (cmd_tx, cmd_rx) = mpsc::channel::<BacklightCommand>();
         let (res_tx, result_rx) = mpsc::channel::<BacklightResult>();
@@ -53,10 +58,17 @@ impl BacklightWorker {
             .name(crate::services::thread_name::BACKLIGHT.into())
             .spawn(move || {
                 let mut last: Option<crate::services::backlight::BacklightDevice> = None;
-                let mut displays = super::display_brightness::DisplayBrightness::new(display);
+                let mut displays =
+                    super::display_brightness::DisplayBrightness::new(display, compositor);
+                let mut queued = None;
                 loop {
-                    match cmd_rx.recv_timeout(std::time::Duration::from_secs(1)) {
+                    match queued
+                        .take()
+                        .map(Ok)
+                        .unwrap_or_else(|| cmd_rx.recv_timeout(std::time::Duration::from_secs(1)))
+                    {
                         Ok(BacklightCommand::ReadOutputs(outputs)) => {
+                            displays.retain_outputs(&outputs);
                             for name in outputs {
                                 let value = displays.read(&name, &*backend);
                                 let _ = res_tx.send(BacklightResult::Output {
@@ -71,6 +83,32 @@ impl BacklightWorker {
                             delta,
                         }) => {
                             let value = displays.adjust(&name, &*backend, delta);
+                            let _ = res_tx.send(BacklightResult::Output {
+                                name,
+                                value,
+                                adjusted: true,
+                            });
+                        }
+                        Ok(BacklightCommand::SetOutput {
+                            output: name,
+                            mut percent,
+                        }) => {
+                            // Skip old positions from a drag. Keep all other commands in order.
+                            while let Ok(command) = cmd_rx.try_recv() {
+                                match command {
+                                    BacklightCommand::SetOutput {
+                                        output,
+                                        percent: latest,
+                                    } if output == name => {
+                                        percent = latest;
+                                    }
+                                    command => {
+                                        queued = Some(command);
+                                        break;
+                                    }
+                                }
+                            }
+                            let value = displays.set(&name, &*backend, percent);
                             let _ = res_tx.send(BacklightResult::Output {
                                 name,
                                 value,
@@ -165,7 +203,7 @@ mod tests {
     fn test_services_backlight_worker_spawn_with_read_reports_current_percentage() -> Result<()> {
         // -- Setup & Fixtures
         let backend = FakeBackend::new(vec![("test".to_owned(), 1000, 400)]);
-        let worker = BacklightWorker::spawn_with(backend, None)?;
+        let worker = BacklightWorker::spawn_with(backend, None, None)?;
 
         // -- Exec
         worker.cmd_tx.send(BacklightCommand::Read)?;
@@ -183,7 +221,7 @@ mod tests {
     fn test_services_backlight_worker_spawn_with_no_device_reports_unavailable() -> Result<()> {
         // -- Setup & Fixtures
         let backend = FakeBackend::new(Vec::new());
-        let worker = BacklightWorker::spawn_with(backend, None)?;
+        let worker = BacklightWorker::spawn_with(backend, None, None)?;
 
         // -- Exec
         worker.cmd_tx.send(BacklightCommand::Read)?;
@@ -202,7 +240,7 @@ mod tests {
     -> Result<()> {
         // -- Setup & Fixtures
         let backend = FakeBackend::new(vec![("test".to_owned(), 1000, 400)]);
-        let worker = BacklightWorker::spawn_with(backend.clone(), None)?;
+        let worker = BacklightWorker::spawn_with(backend.clone(), None, None)?;
         worker.cmd_tx.send(BacklightCommand::Read)?;
         assert!(matches!(recv_result(&worker)?, BacklightResult::Reading(_)));
 
@@ -224,7 +262,7 @@ mod tests {
         // -- Setup & Fixtures
         let backend = FakeBackend::new(vec![("test".to_owned(), 1000, 400)]);
         backend.set_fail_write(true);
-        let worker = BacklightWorker::spawn_with(backend, None)?;
+        let worker = BacklightWorker::spawn_with(backend, None, None)?;
         worker.cmd_tx.send(BacklightCommand::Read)?;
         assert!(matches!(recv_result(&worker)?, BacklightResult::Reading(_)));
 
@@ -247,7 +285,7 @@ mod tests {
     -> Result<()> {
         // -- Setup & Fixtures
         let backend = FakeBackend::new(vec![("test".to_owned(), 1000, 200)]);
-        let worker = BacklightWorker::spawn_with(backend.clone(), None)?;
+        let worker = BacklightWorker::spawn_with(backend.clone(), None, None)?;
 
         // -- Exec
         worker.cmd_tx.send(BacklightCommand::Adjust(10))?;
@@ -266,7 +304,7 @@ mod tests {
     {
         // -- Setup & Fixtures
         let backend = FakeBackend::new(vec![("test".to_owned(), 1000, 400)]);
-        let worker = BacklightWorker::spawn_with(backend.clone(), None)?;
+        let worker = BacklightWorker::spawn_with(backend.clone(), None, None)?;
         worker.cmd_tx.send(BacklightCommand::Read)?;
         assert!(matches!(recv_result(&worker)?, BacklightResult::Reading(_)));
 
