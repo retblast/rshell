@@ -725,58 +725,59 @@ impl SettingsPanel {
             .flex_col()
             .gap_3()
             .child(
-                controls::segmented("wallpaper-mode", tokens)
-                    .self_start()
-                    .children(
-                        [
-                            ("wallpaper-mode-static", "Static", WallpaperMode::Static),
-                            (
-                                "wallpaper-mode-slideshow",
-                                "Slideshow",
-                                WallpaperMode::Slideshow,
-                            ),
-                        ]
-                        .map(|(id, label, mode)| {
-                            controls::segment(id, label, self.wallpaper_mode == mode, tokens)
-                                .on_click(cx.listener(move |panel, _, _, cx| {
-                                    panel.wallpaper_mode = mode.clone();
-                                    cx.notify();
-                                }))
-                        }),
+                [
+                    ("wallpaper-mode-static", "Static", WallpaperMode::Static),
+                    (
+                        "wallpaper-mode-slideshow",
+                        "Slideshow",
+                        WallpaperMode::Slideshow,
                     ),
+                ]
+                .into_iter()
+                .fold(
+                    controls::segmented("wallpaper-mode", tokens),
+                    |group, (id, label, mode)| {
+                        group.with_choice(
+                            id,
+                            label,
+                            self.wallpaper_mode == mode,
+                            cx.listener(move |panel, _, _, cx| {
+                                panel.wallpaper_mode = mode.clone();
+                                cx.notify();
+                            }),
+                        )
+                    },
+                )
+                .finish(),
             )
             .child(div().text_color(ink).text_size(px(12.0)).child("Fit:"))
             .child(
                 controls::segmented("wallpaper-fit", tokens)
-                    .self_start()
-                    .child(choice_button(
+                    .with_choice(
                         "fit-fill",
                         "Fill",
                         self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Fill,
                         on_fit_fill,
-                        tokens,
-                    ))
-                    .child(choice_button(
+                    )
+                    .with_choice(
                         "fit-fit",
                         "Fit",
                         self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Fit,
                         on_fit_fit,
-                        tokens,
-                    ))
-                    .child(choice_button(
+                    )
+                    .with_choice(
                         "fit-cover",
                         "Cover",
                         self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Cover,
                         on_fit_cover,
-                        tokens,
-                    ))
-                    .child(choice_button(
+                    )
+                    .with_choice(
                         "fit-center",
                         "Center",
                         self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Center,
                         on_fit_center,
-                        tokens,
-                    )),
+                    )
+                    .finish(),
             )
             .when(self.wallpaper_mode == WallpaperMode::Static, |page| {
                 page.child(
@@ -1109,15 +1110,12 @@ impl SettingsPanel {
             panel.shell_settings.bar_output = None;
             cx.notify();
         });
-        let mut output_buttons = controls::segmented("bar-output", tokens)
-            .self_start()
-            .child(choice_button(
-                "bar-output-auto",
-                "Automatic",
-                self.shell_settings.bar_output.is_none(),
-                on_auto_output,
-                tokens,
-            ));
+        let mut output_buttons = controls::segmented("bar-output", tokens).with_choice(
+            "bar-output-auto",
+            "Automatic",
+            self.shell_settings.bar_output.is_none(),
+            on_auto_output,
+        );
         for output in output_names {
             let selected = self.shell_settings.bar_output.as_deref() == Some(output.as_str());
             let output_for_click = output.clone();
@@ -1126,13 +1124,12 @@ impl SettingsPanel {
                 panel.shell_settings.bar_output = Some(output_for_click.clone());
                 cx.notify();
             });
-            output_buttons = output_buttons.child(choice_button(
-                &format!("bar-output-{output}"),
-                &output,
+            output_buttons = output_buttons.with_choice(
+                format!("bar-output-{output}"),
+                output,
                 selected,
                 on_output,
-                tokens,
-            ));
+            );
         }
 
         let show_keyboard_layout = self.shell_settings.show_keyboard_layout;
@@ -1254,51 +1251,46 @@ impl SettingsPanel {
             )
             .child(
                 controls::segmented("clock-format", tokens)
-                    .self_start()
-                    .child(choice_button(
+                    .with_choice(
                         "clock-24",
                         "24-hour",
                         self.shell_settings.clock_format
                             == crate::services::shell_config::ClockFormat::TwentyFourHour,
                         on_clock_24,
-                        tokens,
-                    ))
-                    .child(choice_button(
+                    )
+                    .with_choice(
                         "clock-12",
                         "12-hour",
                         self.shell_settings.clock_format
                             == crate::services::shell_config::ClockFormat::TwelveHour,
                         on_clock_12,
-                        tokens,
-                    )),
+                    )
+                    .finish(),
             )
             .child(
                 controls::segmented("date-display", tokens)
-                    .self_start()
-                    .child(choice_button(
+                    .with_choice(
                         "date-short",
                         "Short date",
                         self.shell_settings.date_display
                             == crate::services::shell_config::DateDisplay::Short,
                         on_date_short,
-                        tokens,
-                    ))
-                    .child(choice_button(
+                    )
+                    .with_choice(
                         "date-long",
                         "Long date",
                         self.shell_settings.date_display
                             == crate::services::shell_config::DateDisplay::Long,
                         on_date_long,
-                        tokens,
-                    ))
-                    .child(choice_button(
+                    )
+                    .with_choice(
                         "date-hidden",
                         "No date",
                         self.shell_settings.date_display
                             == crate::services::shell_config::DateDisplay::Hidden,
                         on_date_hidden,
-                        tokens,
-                    )),
+                    )
+                    .finish(),
             )
             .child(
                 div()
@@ -1312,7 +1304,7 @@ impl SettingsPanel {
                             .child("Bar output (empty means automatic):"),
                     )
                     .child(text_field(&self.bar_output_state, tokens, window, cx))
-                    .child(output_buttons)
+                    .child(output_buttons.finish())
                     .child(
                         div()
                             .text_color(secondary)
@@ -1548,17 +1540,6 @@ fn toggle_row(
     tokens: &Tokens,
 ) -> impl IntoElement {
     controls::toggle(format!("toggle-{label}"), label.to_owned(), value, tokens).on_click(on_click)
-}
-
-/// One choice of a segmented control.
-fn choice_button(
-    id: &str,
-    label: &str,
-    selected: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    controls::segment(id.to_owned(), label.to_owned(), selected, tokens).on_click(on_click)
 }
 
 /// One Settings page's tab. The page shown draws the selection hug.

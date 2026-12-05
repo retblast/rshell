@@ -284,7 +284,7 @@ impl Dock {
                 Palette {
                     fill,
                     ink,
-                    rim: materials::rim_lines(meniscus.frost.rim, edge, tokens),
+                    rim: materials::panel_rim_lines(meniscus.frost.rim, edge, tokens),
                 }
             }
             _ => {
@@ -293,7 +293,7 @@ impl Dock {
                 Palette {
                     fill,
                     ink,
-                    rim: materials::rim_lines(meniscus.glass.rim, edge, tokens),
+                    rim: materials::panel_rim_lines(meniscus.glass.rim, edge, tokens),
                 }
             }
         }

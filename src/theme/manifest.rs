@@ -20,10 +20,10 @@ use toml::{Table, Value};
 
 use crate::theme::color::{Color, MIN_TEXT_CONTRAST, Opacity};
 use crate::theme::meniscus::{
-    Caustic, Contrast, Controls, DarkFrost, Droplet, DropletFocus, DropletLabel, DropletSizes,
-    Fallbacks, FocusRing, Frost, Glass, Glint, Gradient, InputFocus, Meniscus, Nub, Osd, Palette,
-    Paper, Pressed, Radii, Refraction, Rim, RimLight, Segmented, Selection, Shadow, ShadowLayer,
-    Sheen, Slider, Spacing, Toggle, Tooltip,
+    Caustic, Contrast, ControlLighting, Controls, DarkFrost, Droplet, DropletFocus, DropletLabel,
+    DropletSizes, Fallbacks, FocusRing, Frost, Glass, Glint, Gradient, InputFocus, Meniscus, Nub,
+    Osd, Palette, Paper, Pressed, Radii, Refraction, Rim, RimLight, Segmented, Selection, Shadow,
+    ShadowLayer, Sheen, Slider, Spacing, Toggle, Tooltip,
 };
 use crate::theme::motion::{
     CubicBezier, DockMotion, DragMotion, MarqueeMotion, Motion, Overshoot, PopoverMotion, Spring,
@@ -597,8 +597,26 @@ impl Override for Controls {
                 "toggle" => self.toggle.apply(key, value)?,
                 "segmented" => self.segmented.apply(key, value)?,
                 "slider" => self.slider.apply(key, value)?,
+                "lighting" => self.lighting.apply(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
+            Ok(())
+        })
+    }
+}
+
+impl Override for ControlLighting {
+    fn apply(&mut self, key: &str, value: &Value) -> Result<()> {
+        each(key, value, |name, key, value| {
+            let target = match name {
+                "press_shade" => &mut self.press_shade,
+                "panel_rim" => &mut self.panel_rim,
+                "nested_rim" => &mut self.nested_rim,
+                "button_share" => &mut self.button_share,
+                "bar_button_share" => &mut self.bar_button_share,
+                _ => return Err(Error::UnknownKey(key.to_owned())),
+            };
+            *target = opacity(key, value)?;
             Ok(())
         })
     }
@@ -1233,7 +1251,14 @@ fn validate_controls(controls: &Controls) -> Result<()> {
         toggle,
         segmented,
         slider,
+        lighting,
     } = *controls;
+    if lighting.bar_button_share.percent() < lighting.button_share.percent() {
+        return Err(Error::BrokenRule {
+            key: "controls.lighting.bar_button_share",
+            rule: "the top bar's button highlight must be at least as strong as a panel's",
+        });
+    }
     // Section 8: no target is under 28 px.
     if target < 28. {
         return Err(Error::BrokenRule {

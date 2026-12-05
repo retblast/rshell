@@ -138,7 +138,7 @@ Label and icon sit on top: 13 px bold in the tone’s ink, icon 16 px, 8 px gap.
 | Tones | accent (default), neutral, danger, success; ink is accent-ink #1A5FB4, #2E3436, #C01C28, #1B7D3B |
 | Rest | as in 4.1 |
 | Hover | sheen and body brighter, glint 15% larger, wash +15% |
-| Pressed | squashes to 104.5% wide and 93% tall about its bottom centre; wash ×1.6; glint slides 1.5 px right and 2 px down; shadow shrinks to σ 4, y 2, 10% |
+| Pressed | the side under the pointer dips into its contact shadow. The shade follows the pointer for the duration of the press and fades on release. The control keeps its dimensions and hitbox. |
 | Focus | 2 px accent ring at 65% with a 3.5 px gap, plus a softer 2 px ring at 18% with a 6 px gap |
 | Disabled | 50% opacity, no sheen, glint or caustic |
 | Loading | the label is replaced by a 13 px spinner (arc, 1.8 px) in the tone’s ink; see motion study 6 |
@@ -227,6 +227,7 @@ The numbers below are exactly what the motion sheet does. Studies 1–6 are *(ne
 - Objects passing behind a glass element are blurred (about σ 3) and the glass shows a frosted backing (white 50%) while they do. In rcodE’s mode switch the Outline and Plugins buttons slide behind the status cluster this way before merging into the sidebar switcher.
 - On paper, animate only transform and opacity. Geometry (width, height, radius) animates only on droplets, selections and blobs.
 - **Pointer light.** Every glossy, frosted, blurred or translucent Meniscus surface responds to the pointer. Move the highlight across its rim or sheen. Concentrate the highlight on the hovered control and dim the nearby reflections. When the pointer leaves, ease the highlight back to its resting position. A passive surface uses the shared pointer position for its output without taking input. Under reduced motion, keep the resting light fixed.
+- **Button and panel lighting.** Set the button highlight relative to the rim of its panel. On a thin surface such as the top bar, give the button a stronger share of that light so it reads together with the nearby rim.
 - Budget *(new)*: at most three blobs in a merge at once; run the blur-and-threshold step only while a merge or emerge is moving, at half resolution; if a frame takes longer than about 8 ms, fall back to a plain morph of width, height and radius with no neck.
 
 ### 6.5 Reduced motion
@@ -260,11 +261,12 @@ Replace every study with a 120 ms crossfade between its end states. No squash, s
 
 A desktop shell has surfaces an editor does not: a bar that never closes, a dock, an on-screen display, notifications and a greeter. Each rule below applies the attention rule to one of them.
 
-- **Action buttons.** Use one diffuse shadow under the droplet. At rest it uses σ 3, y 1, black 9%. During a press it uses σ 2.5, y 0.5, black 7%. The sheen and keyboard focus ring still follow sections 4.1 and 4.2. *(new, rshell)*
+- **Action buttons.** Use a softly tinted face and one moving highlight. Give Lock, Log Out, and Apply Wallpaper the same finish, with the danger tone for Log Out. Use one diffuse shadow under the droplet. At rest it uses σ 3, y 1, black 9%. During a press it uses σ 2.5, y 0.5, black 7%. The pressed side darkens toward the contact point. Under reduced motion the pressed fill crossfades in place. *(new, rshell)*
 - **Dock.** The persistent dock is utility glass. It is frost only when it is revealed from the screen edge, because then it exists for seconds. *(new, rshell)*
 - **On-screen display.** The OSD is a single-line frost pill under the bar. An error uses the danger tone, danger ink with an icon, never colour alone. The pill is 40 px tall with a radius of half its height, hugs its line up to 480 px, and hangs 8 px under the bar, centred on the bar’s output. It carries the frost rim. A failure’s pill takes frost raised until the danger ink reads on it, because red has no darker ink to take. It slides out from behind the bar’s glass in small time, 160 ms, and leaves the same way. A new message replaces the old one in place, and under reduced motion the pill crossfades for 120 ms. It takes no keyboard focus and no pointer input. *(new, rshell)*
 - **Notifications.** Notifications stay frost cards, rounded rectangles at r 14 rather than pills, because they carry more than one line. *(new, rshell)*
-- **Level controls.** The system menu sliders and the OSD level meter share one track. Its highlight follows the pointer. A slider thumb and switch knob share the droplet glint. The OSD gets its pointer position without taking input. *(new, rshell)*
+- **Level controls.** The system menu sliders and the OSD level meter share a solid-colour track. The slider track and thumb glint when hovered. A pressed thumb uses the same directional shading as a button and follows the pointer as the value changes. The OSD gets its pointer position without taking input. Its rim and track glint, and the notification rim glint, appear while the pointer is over the surface. *(new, rshell)*
+- **Segmented controls.** One highlight slides between selected segments and fits the new segment’s width. Under reduced motion the old and new highlights crossfade in place. *(new, rshell)*
 - **Panels with fields.** A long-lived panel that holds fields, such as Settings, keeps its frost and uses ghost controls on it. A ghost control has no fill until hover, so its text sits on the frost and glass is never stacked on glass. *(new, rshell)*
 - **Menu pages.** A page of the system menu, such as Settings or Clipboard history, emerges inside the menu’s one frost surface instead of opening a surface of its own. It grows from its control as a blob of that control’s focused fill at 35%, which thins out as the page settles, and its content has faded in by 85% of the emerge. Under reduced motion the page crossfades for the whole 120 ms. *(new, rshell)*
 - **Greeter.** The greeter is a paper card on glass, or on the wallpaper when no glass is drawn. People type into it, so it is paper. *(new, rshell)*

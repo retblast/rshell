@@ -576,6 +576,20 @@ pub struct Controls {
 
     /// The slider. §3, §7
     pub slider: Slider,
+
+    /// Press depth and the balance of light between rims and controls. §6.4, §7.1
+    pub lighting: ControlLighting,
+}
+
+/// The shared lighting of a Meniscus surface and its controls. §6.4, §7.1
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct ControlLighting {
+    pub press_shade: Opacity,
+    pub panel_rim: Opacity,
+    pub nested_rim: Opacity,
+    pub button_share: Opacity,
+    pub bar_button_share: Opacity,
 }
 
 /// A selection: one rounded rectangle at the chip radius, white 82% with an
@@ -650,8 +664,8 @@ pub struct Segmented {
     pub padding: f32,
 }
 
-/// A slider: a pill track and a droplet thumb that stretches while it is
-/// dragged. §3, §7. The document gives the shape and not its size, so the
+/// A slider: a pill track and a droplet thumb. §3, §7. The document gives
+/// the shape and not its size, so the
 /// sizes are rshell's. *(new, rshell)*
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
@@ -665,7 +679,7 @@ pub struct Slider {
     /// The track while it is empty, black 10%.
     pub off: Color,
 
-    /// The thumb's stretch while it is dragged, 1.18.
+    /// Accepted for existing token manifests.
     pub stretch: f32,
 }
 
@@ -989,6 +1003,13 @@ impl Default for Controls {
             },
             segmented: Segmented { padding: 2. },
             slider: Slider::default(),
+            lighting: ControlLighting {
+                press_shade: Opacity::from_percent(22),
+                panel_rim: Opacity::from_percent(41),
+                nested_rim: Opacity::from_percent(100),
+                button_share: Opacity::from_percent(65),
+                bar_button_share: Opacity::from_percent(100),
+            },
         }
     }
 }

@@ -77,7 +77,7 @@ pub fn render(
         });
 
     let (rim_dark, rim_light) =
-        materials::rim_lines(tokens.meniscus().glass.rim, tokens.fallbacks.edge, &tokens);
+        materials::panel_rim_lines(tokens.meniscus().glass.rim, tokens.fallbacks.edge, &tokens);
     let bounds = Bounds::new(
         point(px(0.), px(0.)),
         size(window.viewport_size().width, px(BAR_HEIGHT)),
@@ -223,10 +223,8 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .hover(move |style| style.bg(hover_bg))
         .on_click(on_click)
         .on_key_down(on_key)
-        .when(!chip.focused, |control| {
-            controls::glass_control_light(control, tokens)
-        })
         .child(chip.label.clone());
+    let element = controls::glass_control_light(element, tokens.radii.chip, tokens);
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
     controls::focus_ring(element, tokens.radii.chip, tokens)

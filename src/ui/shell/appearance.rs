@@ -135,7 +135,11 @@ impl ShellApp {
         if moving {
             window.request_animation_frame();
         }
-        tokens
+        if namespace == BAR_NAMESPACE {
+            tokens.with_bar_lighting()
+        } else {
+            tokens
+        }
     }
 
     /// The tokens the bar draws with on its output.

@@ -130,6 +130,7 @@ pub(in crate::ui) fn bar_trigger(
             .border_color(materials::blend_toward(rest_edge, edge, progress))
     };
     let target = if open { 1.0 } else { 0.0 };
+    let control = crate::theme::controls::glass_control_light(control, tokens.radii.button, tokens);
     trigger_with(control, cx, activate, move |control| {
         if reduced {
             colors(control, target).into_any_element()
@@ -453,6 +454,7 @@ impl Emerge {
 
     pub fn with_output_light(mut self) -> Self {
         self.output_light = true;
+        self.depth = FrostDepth::passive();
         self
     }
 
@@ -463,9 +465,7 @@ impl Emerge {
         tokens: &Tokens,
         window: &mut Window,
     ) {
-        self.depth
-            .light
-            .follow_output(card, pointer, tokens, window);
+        self.depth.light.follow_hover(card, pointer, tokens, window);
     }
 
     pub fn settled() -> Self {

@@ -954,7 +954,7 @@ impl SystemMenu {
                     controls::droplet_button(
                         "lock-session",
                         "Lock",
-                        controls::Tone::Neutral,
+                        controls::Tone::Accent,
                         tokens,
                     )
                     .when(!self.quick_pending, |button| {

@@ -18,9 +18,9 @@ use std::{
 };
 
 use gpui_kit::{
-    Background, Bounds, ContentMask, Corners, Div, IntoElement, PathBuilder, Pixels, Point,
-    RenderImage, Rgba, Role, Size, Stateful, Window, WindowBackgroundAppearance, canvas, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px, size,
+    Background, Bounds, Corners, Div, IntoElement, PathBuilder, Pixels, Point, RenderImage, Rgba,
+    Role, Size, Stateful, Window, WindowBackgroundAppearance, canvas, div, linear_color_stop,
+    linear_gradient, point, prelude::*, px,
 };
 
 use crate::theme::depth::{self, Card};
@@ -242,7 +242,7 @@ pub fn control(
                 .active(move |style| style.bg(pressed))
         });
     let control = control.when(state != ControlState::Disabled, |control| {
-        controls::glass_control_light(control, tokens)
+        controls::glass_control_light(control, radius, tokens)
     });
     controls::focus_ring(control, radius, tokens)
 }
@@ -304,6 +304,20 @@ pub fn rim_lines(rim: Rim, edge: Color, tokens: &Tokens) -> (Rgba, Option<Rgba>)
     (to_rgba(rim.dark), Some(to_rgba(rim.light)))
 }
 
+/// The rim of an outer panel. The reflection gain is relative to the
+/// original 22% reflection used by a frost surface.
+pub fn panel_rim_lines(rim: Rim, edge: Color, tokens: &Tokens) -> (Rgba, Option<Rgba>) {
+    let (dark, light) = rim_lines(rim, edge, tokens);
+    let gain = f32::from(tokens.controls.lighting.panel_rim.percent()) / 22.;
+    (
+        dark,
+        light.map(|light| Rgba {
+            a: (light.a * gain).min(1.),
+            ..light
+        }),
+    )
+}
+
 /// The inner rim catches light from the supplied direction (§4.1).
 fn rim_gloss(light: Rgba, dark: Rgba, angle: f32) -> Background {
     linear_gradient(
@@ -330,12 +344,15 @@ fn soften_rim((dark, light): (Rgba, Rgba)) -> (Rgba, Rgba) {
 /// The normalized position of the highlight at the upper-left edge.
 const REST_LIGHT: [f32; 2] = [0.15, 0.];
 
-fn light_angle([x, y]: [f32; 2]) -> f32 {
+pub(super) fn light_angle([x, y]: [f32; 2]) -> f32 {
     (0.5 - y).atan2(0.5 - x).to_degrees() + 90.
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct SurfaceLight(Rc<Cell<Option<LightMove>>>);
+pub(crate) struct SurfaceLight {
+    motion: Rc<Cell<Option<LightMove>>>,
+    visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
+}
 
 #[derive(Clone, Copy)]
 struct LightMove {
@@ -367,12 +384,61 @@ impl SurfaceLight {
         window: &mut Window,
     ) {
         if tokens.preferences().reduced_motion || tokens.preferences().high_contrast {
-            self.0.set(None);
+            self.motion.set(None);
         } else if let Some(pointer) = pointer {
             self.aim_at(card, pointer, tokens.motion.durations.micro, window);
         } else {
             self.aim(REST_LIGHT, tokens.motion.durations.hero, window);
         }
+    }
+
+    /// A passive surface shines only while its output pointer is over it.
+    pub(crate) fn follow_hover(
+        &self,
+        card: Bounds<Pixels>,
+        pointer: Option<Point<Pixels>>,
+        tokens: &Tokens,
+        window: &mut Window,
+    ) {
+        let pointer = pointer.filter(|pointer| card.contains(pointer));
+        let duration = if tokens.preferences().reduced_motion {
+            tokens.motion.reduced
+        } else {
+            tokens.motion.durations.micro
+        };
+        self.set_visible(pointer.is_some(), duration, window);
+        self.follow_output(card, pointer, tokens, window);
+    }
+
+    fn set_visible(&self, visible: bool, duration: Duration, window: &mut Window) {
+        let now = Instant::now();
+        let target = if visible { 1. } else { 0. };
+        if let Some((previous, previous_duration)) = self.visibility.get() {
+            if previous.target() == target {
+                return;
+            }
+            self.visibility.set(Some((
+                controls::HoverFade::new(previous.amount(now, previous_duration), target, now),
+                duration,
+            )));
+            window.refresh();
+        } else {
+            self.visibility.set(Some((
+                controls::HoverFade::new(target, target, now),
+                duration,
+            )));
+        }
+    }
+
+    pub(super) fn opacity(&self, window: &mut Window) -> f32 {
+        let Some((fade, duration)) = self.visibility.get() else {
+            return 1.;
+        };
+        let amount = fade.amount(Instant::now(), duration);
+        if amount != fade.target() {
+            window.request_animation_frame();
+        }
+        amount
     }
 
     fn aim_at(
@@ -390,12 +456,12 @@ impl SurfaceLight {
 
     fn aim(&self, target: [f32; 2], duration: Duration, window: &mut Window) {
         let now = Instant::now();
-        let previous = self.0.get();
+        let previous = self.motion.get();
         if previous.map_or(REST_LIGHT, |motion| motion.to) == target {
             return;
         }
         let from = previous.map_or(REST_LIGHT, |motion| motion.position(now));
-        self.0.set(Some(LightMove {
+        self.motion.set(Some(LightMove {
             from,
             to: target,
             start: now,
@@ -405,7 +471,7 @@ impl SurfaceLight {
     }
 
     pub(super) fn position(&self, window: &mut Window) -> [f32; 2] {
-        let Some(motion) = self.0.get() else {
+        let Some(motion) = self.motion.get() else {
             return REST_LIGHT;
         };
         let now = Instant::now();
@@ -426,7 +492,7 @@ impl SurfaceLight {
         tokens: &Tokens,
     ) -> Stateful<Div> {
         if tokens.preferences().reduced_motion || tokens.preferences().high_contrast {
-            self.0.set(None);
+            self.motion.set(None);
             return element;
         }
         let moving = self.clone();
@@ -456,18 +522,23 @@ pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) ->
     let shade = to_rgba(meniscus.paper.edge);
     let light = to_rgba(meniscus.frost.rim.light);
     let dark = to_rgba(meniscus.frost.rim.dark);
-    lit_edge(field, tokens, false, move |bounds, position, window, _| {
-        let outline = rounded_outline(bounds, radius);
-        let inner = depth::inset(&outline, width * 2.5);
-        let edge = depth::inset(&outline, width * 1.5);
-        let stroke = || PathBuilder::stroke(px(width));
-        if let Ok(path) = outline_path(bounds.origin, &inner, stroke()) {
-            window.paint_path(path, shade);
-        }
-        if let Ok(path) = outline_path(bounds.origin, &edge, stroke()) {
-            window.paint_path(path, rim_gloss(light, dark, light_angle(position)));
-        }
-    })
+    lit_edge(
+        field,
+        tokens,
+        false,
+        move |bounds, position, _, window, _| {
+            let outline = rounded_outline(bounds, radius);
+            let inner = depth::inset(&outline, width * 2.5);
+            let edge = depth::inset(&outline, width * 1.5);
+            let stroke = || PathBuilder::stroke(px(width));
+            if let Ok(path) = outline_path(bounds.origin, &inner, stroke()) {
+                window.paint_path(path, shade);
+            }
+            if let Ok(path) = outline_path(bounds.origin, &edge, stroke()) {
+                window.paint_path(path, rim_gloss(light, dark, light_angle(position)));
+            }
+        },
+    )
 }
 
 /// Keep the bright reflection on the upper bevel and sides of a raised row.
@@ -485,27 +556,33 @@ pub(crate) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
             },
             dark,
         ));
-    lit_edge(row, tokens, true, move |bounds, position, window, cx| {
-        let outline = rounded_outline(bounds, radius);
-        let edge = depth::inset(&outline, 0.5);
-        let light = Rgba {
-            a: light.a * 0.8 * controls::rim_light_scale(window, cx),
-            ..light
-        };
-        if let Ok(path) = outline_path(bounds.origin, &edge, PathBuilder::stroke(px(1.))) {
-            window.paint_path(
-                path,
-                rim_gloss(light, Rgba { a: 0., ..light }, light_angle(position)),
-            );
-        }
-    })
+    let gain = f32::from(tokens.controls.lighting.nested_rim.percent()) / 100.;
+    lit_edge(
+        row,
+        tokens,
+        false,
+        move |bounds, position, _, window, cx| {
+            let outline = rounded_outline(bounds, radius);
+            let edge = depth::inset(&outline, 0.5);
+            let light = Rgba {
+                a: light.a * gain * controls::rim_light_scale(window, cx),
+                ..light
+            };
+            if let Ok(path) = outline_path(bounds.origin, &edge, PathBuilder::stroke(px(1.))) {
+                window.paint_path(
+                    path,
+                    rim_gloss(light, Rgba { a: 0., ..light }, light_angle(position)),
+                );
+            }
+        },
+    )
 }
 
 pub(super) fn lit_edge(
     element: Stateful<Div>,
     tokens: &Tokens,
-    upper_bevel: bool,
-    paint: impl Fn(Bounds<Pixels>, [f32; 2], &mut Window, &mut gpui_kit::App) + 'static,
+    hover_only: bool,
+    paint: impl Fn(Bounds<Pixels>, [f32; 2], f32, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> Stateful<Div> {
     let preferences = tokens.preferences();
     if preferences.high_contrast {
@@ -516,13 +593,18 @@ pub(super) fn lit_edge(
     let leaving = link.clone();
     let follow = tokens.motion.durations.micro;
     let settle = tokens.motion.durations.hero;
+    let fade = if preferences.reduced_motion {
+        tokens.motion.reduced
+    } else {
+        follow
+    };
     let edge = canvas(
         move |bounds, window, _| {
             window.with_global_id("lit-edge".into(), |id, window| {
                 window.with_element_state(id, |state: Option<SurfaceLight>, _| {
                     let state = state.unwrap_or_default();
                     if preferences.reduced_motion {
-                        state.0.set(None);
+                        state.motion.set(None);
                     }
                     link.replace(Some((bounds, state.clone())));
                     (state.clone(), state)
@@ -531,7 +613,10 @@ pub(super) fn lit_edge(
         },
         move |bounds, direction, window, cx| {
             let position = direction.position(window);
-            paint(bounds, position, window, cx);
+            let opacity = direction.opacity(window);
+            if opacity > 0. && (!hover_only || direction.visibility.get().is_some()) {
+                paint(bounds, position, opacity, window, cx);
+            }
         },
     )
     .absolute()
@@ -542,28 +627,21 @@ pub(super) fn lit_edge(
             .absolute()
             .inset_0()
             .when(!preferences.reduced_motion, |target| {
-                target
-                    .on_mouse_move(move |event, window, _| {
-                        if let Some((bounds, light)) = moving.borrow().as_ref() {
-                            let mut position = event.position;
-                            if upper_bevel {
-                                let side =
-                                    (position.x - bounds.left()).min(bounds.right() - position.x);
-                                let end =
-                                    (position.y - bounds.top()).min(bounds.bottom() - position.y);
-                                if end < side {
-                                    position.y =
-                                        position.y.min(bounds.origin.y + bounds.size.height * 0.42);
-                                }
-                            }
-                            light.aim_at(*bounds, position, follow, window);
-                        }
-                    })
-                    .on_hover(move |hovered, window, _| {
-                        if !*hovered && let Some((_, light)) = leaving.borrow().as_ref() {
-                            light.aim(REST_LIGHT, settle, window);
-                        }
-                    })
+                target.on_mouse_move(move |event, window, _| {
+                    if let Some((bounds, light)) = moving.borrow().as_ref() {
+                        light.aim_at(*bounds, event.position, follow, window);
+                    }
+                })
+            })
+            .on_hover(move |hovered, window, _| {
+                if let Some((_, light)) = leaving.borrow().as_ref() {
+                    if hover_only {
+                        light.set_visible(*hovered, fade, window);
+                    }
+                    if !*hovered && !preferences.reduced_motion {
+                        light.aim(REST_LIGHT, settle, window);
+                    }
+                }
             })
             .child(edge),
     )
@@ -631,46 +709,17 @@ fn outline_path(
     path.build()
 }
 
-/// Paint a reflection centred on the closest edge. Two gradients meet at
-/// the glint and fade along that edge in opposite directions.
+/// Sweep one continuous highlight across the curved outline.
 fn paint_edge_glint(
     window: &mut Window,
     path: gpui_kit::Path<Pixels>,
     light: Rgba,
-    [x, y]: [f32; 2],
+    position: [f32; 2],
 ) {
-    let bounds = path.bounds;
-    let near_side = bounds.size.width * x.min(1. - x) < bounds.size.height * y.min(1. - y);
-    let (axis, at, perpendicular) = if near_side { (180., y, x) } else { (90., x, y) };
-    let cross = if perpendicular < 0.5 { 0. } else { 0.5 };
-    let clear = Rgba { a: 0., ..light };
-    for (start, end, first, last) in [
-        ((at - 0.4).max(0.), at, clear, light),
-        (at, (at + 0.4).min(1.), light, clear),
-    ] {
-        if end <= start {
-            continue;
-        }
-        let (x, y, width, height) = if near_side {
-            (cross, start, 0.5, end - start)
-        } else {
-            (start, cross, end - start, 0.5)
-        };
-        let mask = ContentMask {
-            bounds: Bounds::new(
-                bounds.origin + point(bounds.size.width * x, bounds.size.height * y),
-                size(bounds.size.width * width, bounds.size.height * height),
-            ),
-        };
-        let gradient = linear_gradient(
-            axis,
-            linear_color_stop(first, start),
-            linear_color_stop(last, end),
-        );
-        window.with_content_mask(Some(mask), |window| {
-            window.paint_path(path.clone(), gradient)
-        });
-    }
+    window.paint_path(
+        path,
+        rim_gloss(light, Rgba { a: 0., ..light }, light_angle(position)),
+    );
 }
 
 fn paint_tint(
@@ -767,6 +816,16 @@ struct ShadowKey {
 }
 
 impl FrostDepth {
+    /// A passive surface starts dark until it receives an output pointer.
+    pub(crate) fn passive() -> Self {
+        let depth = Self::default();
+        depth.light.visibility.set(Some((
+            controls::HoverFade::new(0., 0., Instant::now()),
+            Duration::ZERO,
+        )));
+        depth
+    }
+
     /// The element that draws `card` on a surface of `surface` px: the
     /// shadow around it and the frost tint with a soft reflection inside
     /// its outline. The element fills its parent, which must be the surface.
@@ -794,6 +853,7 @@ impl FrostDepth {
         let edge = to_rgba(tokens.fallbacks.edge);
         let light = to_rgba(frost.rim.light);
         let direction = self.light.clone();
+        let gain = f32::from(tokens.controls.lighting.panel_rim.percent()) / 100.;
         canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
@@ -810,10 +870,13 @@ impl FrostDepth {
                     ) {
                         window.paint_path(path, edge);
                     }
-                } else {
+                } else if direction.opacity(window) > 0. {
                     let position = direction.position(window);
                     let light = Rgba {
-                        a: light.a * controls::rim_light_scale(window, cx) * 0.22,
+                        a: light.a
+                            * controls::rim_light_scale(window, cx)
+                            * gain
+                            * direction.opacity(window),
                         ..light
                     };
                     let outer = outline_points(bounds.origin, &outline);

@@ -299,7 +299,7 @@ impl ShellApp {
                         presence: Presence::entering(Instant::now()),
                         sized: None,
                         left: false,
-                        depth: FrostDepth::default(),
+                        depth: FrostDepth::passive(),
                         blur: CardBlur::default(),
                         pointer,
                     }
@@ -499,7 +499,7 @@ impl Render for Pill {
                 ),
                 pill.size,
             );
-            self.depth.light.follow_output(
+            self.depth.light.follow_hover(
                 card,
                 source.on_output(shell, window, cx),
                 &tokens,
