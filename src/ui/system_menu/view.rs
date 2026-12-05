@@ -954,7 +954,7 @@ impl SystemMenu {
                     controls::droplet_button(
                         "lock-session",
                         "Lock",
-                        controls::Tone::Accent,
+                        controls::Tone::Neutral,
                         tokens,
                     )
                     .when(!self.quick_pending, |button| {
@@ -973,7 +973,7 @@ impl SystemMenu {
                     controls::droplet_button(
                         "logout-session",
                         "Log Out",
-                        controls::Tone::Accent,
+                        controls::Tone::Danger,
                         tokens,
                     )
                     .when(
@@ -1501,10 +1501,19 @@ impl SystemMenu {
         };
         div()
             .id(name.clone())
+            .relative()
             .p_2()
             .rounded(px(tokens.inset_radius()))
             .bg(resting)
             .hover(move |style| style.bg(hovered))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .rounded(px(tokens.inset_radius()))
+                    .border_t_1()
+                    .border_color(materials::to_rgba(tokens.meniscus().frost.rim.light)),
+            )
             .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
                 view.shell.update(cx, |shell, _| {
                     if let Some(output) = &scroll_output {

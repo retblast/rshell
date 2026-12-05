@@ -955,23 +955,7 @@ fn fade_hover(
     .absolute()
     .inset_0();
     control
-        .relative()
         .bg(transparent_black())
-        .on_hover(move |hovered, window, _| {
-            if let Some(state) = on_hover.borrow().as_ref() {
-                let target = if *hovered { 1. } else { 0. };
-                let fade = state.get();
-                if fade.target != target {
-                    let now = Instant::now();
-                    state.set(HoverFade {
-                        from: fade.amount(now, duration),
-                        target,
-                        started: now,
-                    });
-                    window.refresh();
-                }
-            }
-        })
         .when_some(pressed, |control, pressed| {
             control
                 .group("hover-fade-press")
@@ -982,6 +966,21 @@ fn fade_hover(
                 .absolute()
                 .inset_0()
                 .id("hover-fade-fill")
+                .on_hover(move |hovered, window, _| {
+                    if let Some(state) = on_hover.borrow().as_ref() {
+                        let target = if *hovered { 1. } else { 0. };
+                        let fade = state.get();
+                        if fade.target != target {
+                            let now = Instant::now();
+                            state.set(HoverFade {
+                                from: fade.amount(now, duration),
+                                target,
+                                started: now,
+                            });
+                            window.refresh();
+                        }
+                    }
+                })
                 .when(pressed.is_some(), |layer| {
                     layer.group_active("hover-fade-press", |style| style.opacity(0.))
                 })

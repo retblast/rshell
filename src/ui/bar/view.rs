@@ -76,8 +76,11 @@ pub fn render(
             )
         });
 
+    let (rim_dark, rim_light) =
+        materials::rim_lines(tokens.meniscus().glass.rim, tokens.fallbacks.edge, &tokens);
     div().size_full().font(materials::ui_font(cx)).child(
         div()
+            .relative()
             .h(px(BAR_HEIGHT))
             .w_full()
             .flex()
@@ -87,6 +90,7 @@ pub fn render(
             .bg(materials::bar_background(&tokens))
             .border_b_1()
             .border_color(materials::bar_edge(&tokens))
+            .children(rim_light.map(|light| materials::surface_rim(0., light, rim_dark)))
             .child(render_workspaces(&chips, &tokens, cx))
             .child(render_title(title, app_name, &tokens))
             .children(

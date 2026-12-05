@@ -12,7 +12,7 @@ use gpui_kit::{
     size,
 };
 
-use crate::theme::{ControlState, DockMotion, MaterialType, Tokens, materials};
+use crate::theme::{ControlState, DockMotion, MaterialType, Tokens, controls, materials};
 use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
 use crate::ui::tooltip::{self, Edge};
 use crate::ui::{emerge, system_menu};
@@ -371,7 +371,7 @@ impl Render for Dock {
             } else {
                 name.clone()
             };
-            let tile = materials::control(key.clone(), &tokens, ControlState::Resting)
+            let tile = controls::ghost(key.clone(), &tokens, ControlState::Resting)
                 .size(px(TILE_WIDTH as f32))
                 .relative()
                 .justify_center()
@@ -411,7 +411,7 @@ impl Render for Dock {
         if show_launcher {
             let app = self.shell.clone();
             dock = dock.child(emerge::trigger(
-                materials::control("dock-apps", &tokens, ControlState::Resting)
+                controls::ghost("dock-apps", &tokens, ControlState::Resting)
                     .size(px(TILE_WIDTH as f32))
                     .justify_center()
                     .aria_label("Apps")

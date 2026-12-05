@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rshell Meniscus consistency preview</title>
+<style>
+:root{font:14px system-ui;color:#263239;--frost:#e7eef2c9;--accent:#1769b2;--edge:#ffffffc4}
+*{box-sizing:border-box}
+body{margin:0;padding:30px 20px 100px;background:radial-gradient(at 70% 12%,#9db3c5,transparent 55%),linear-gradient(135deg,#354e65,#21333c);min-height:100vh}
+main{max-width:960px;margin:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:start}
+.frost{position:relative;background:var(--frost);backdrop-filter:blur(14px);border:1px solid #20364050;box-shadow:0 0 0 1px #0002,0 3px 5px #0002,0 14px 28px #0003}
+.frost::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(135deg,#fffffff5,#ffffff14 58%,#26363c63);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
+.card{border-radius:18px;padding:16px}
+h1,h2,p{margin:0}h1,h2{font-size:16px}p{line-height:1.5}section>*+*{margin-top:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.edge{position:relative;border-radius:12px;padding:10px 12px}
+.edge::before{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;background:linear-gradient(140deg,#fffffff0 0%,#ffffff85 18%,#ffffff0a 48%,#20364038 100%);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
+.edge::after{content:"";position:absolute;left:10px;right:44%;top:1px;height:3px;border-radius:100%;pointer-events:none;background:linear-gradient(90deg,#fff0,#fff8 22%,#fff0);filter:blur(1px)}
+input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer;margin:7px 0 0}
+input[type=range]{appearance:none;height:9px;border-radius:999px;background:linear-gradient(180deg,#fff8 0%,#fff2 41%,#0002 50%,#0000 100%),linear-gradient(90deg,#438dce var(--level),#51657855 var(--level));box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border:1px solid #fffe;border-radius:50%;background:radial-gradient(ellipse at 30% 17%,white 0%,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 0 0 1px #263d5655,0 2px 4px #162e4d65,inset 0 -1px 2px #4b7ca552}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;border:1px solid #fffe;border-radius:50%;background:radial-gradient(ellipse at 30% 17%,white 0%,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 0 0 1px #263d5655,0 2px 4px #162e4d65}
+button{font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
+.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid #fffd;background:radial-gradient(ellipse at 32% 7%,var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 0 0 1px #0002,0 2px 4px #0003;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
+.drop:hover{filter:brightness(1.12)}.drop:active{transform:scale(1.045,.93);transition-duration:65ms}
+.accent{--tone:#8cc6f780;--shine:#d5eeff;color:#124f87}
+.danger{--tone:#ef9ca880;--shine:#ffe0e7;color:#90182a}
+.tool{border:0;background:transparent;border-radius:8px;min-width:34px;transition:background 90ms}
+.tool:hover{background:#ffffff80}.tool:active{background:#8eb3d577}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
+.mode{display:flex;gap:4px}.mode button[aria-pressed=true]{background:#fffc;color:var(--accent)}
+.fields{min-height:90px}label{display:block;margin:8px 0 4px}input:not([type=range]){width:100%;padding:7px;border:1px solid #6c849a;border-radius:7px;background:#fffffff0;color:inherit}
+.pill{display:flex;gap:10px;align-items:center;border-radius:999px;padding:8px 14px;margin-bottom:12px}
+.track{flex:1;height:6px;border-radius:999px;background:linear-gradient(180deg,#fffb,#fff4 40%,#244a6b22 52%,#0000),linear-gradient(90deg,#438dce 65%,#51657855 65%);box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
+.dock{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);border-radius:16px;padding:7px;display:flex;gap:6px}
+.dock button{width:40px;height:40px;font-size:20px}
+@media(prefers-reduced-motion:reduce){.drop,.tool{transition:filter 120ms,background 120ms}.drop:active{transform:none}}
+</style>
+</head>
+<body>
+<main>
+<section class="frost card">
+<div class="row"><h1>System menu</h1><div><button class="tool" aria-label="Settings">⚙</button><button class="tool" aria-label="Close">×</button></div></div>
+<div class="edge"><div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">48%</output></div><input id="volume" type="range" value="48" style="--level:48%"></div>
+<div class="edge"><div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">65%</output></div><input id="brightness" type="range" value="65" style="--level:65%"></div>
+<div class="row"><button class="drop">Lock</button><button class="drop danger">Log Out</button></div>
+</section>
+<section class="frost card">
+<h2>Wallpaper</h2>
+<div class="mode" role="group" aria-label="Wallpaper mode"><button class="tool" id="choose-static" aria-pressed="true">Static</button><button class="tool" id="choose-slideshow" aria-pressed="false">Slideshow</button></div>
+<div class="fields">
+<div id="static-fields"><label for="image">Image path</label><input id="image" value="~/Pictures/wallpaper.jpg"></div>
+<div id="slideshow-fields" hidden><label for="folder">Folder</label><input id="folder" value="~/Pictures/Wallpapers"><label for="interval">Interval (seconds)</label><input id="interval" type="number" min="1" value="60"></div>
+</div>
+<button class="drop accent" id="apply">Apply Wallpaper</button>
+<p id="status" role="status"></p>
+</section>
+<div>
+<div class="frost pill" aria-label="Brightness indicator"><span>Brightness</span><span class="track"></span><strong>65%</strong></div>
+<section class="frost card" aria-label="Notification">
+<div class="row"><h2>Download complete</h2><button class="tool" aria-label="Dismiss">×</button></div>
+<p>The report is ready to open.</p>
+</section>
+</div>
+</main>
+<nav class="frost dock" aria-label="Dock"><button class="tool" aria-label="Apps">▦</button><button class="tool" aria-label="Files">▱</button><button class="tool" aria-label="Terminal">›_</button></nav>
+<script>
+const byId = id => document.getElementById(id);
+let mode = 'static';
+function choose(next) {
+  mode = next;
+  for (const item of ['static', 'slideshow']) {
+    byId('choose-' + item).setAttribute('aria-pressed', String(item === mode));
+    byId(item + '-fields').hidden = item !== mode;
+  }
+  byId('status').textContent = '';
+}
+byId('choose-static').onclick = () => choose('static');
+byId('choose-slideshow').onclick = () => choose('slideshow');
+byId('apply').onclick = () => {
+  byId('status').textContent = mode === 'static' ? 'Static image applied in preview.' : 'Slideshow applied in preview.';
+};
+for (const name of ['volume', 'brightness']) {
+  byId(name).oninput = event => {
+    const percent = event.target.value + '%';
+    byId(name + '-value').value = percent;
+    byId(name).style.setProperty('--level', percent);
+  };
+}
+</script>
+</body>
+</html>

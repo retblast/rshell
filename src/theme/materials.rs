@@ -13,8 +13,9 @@
 use std::sync::Arc;
 
 use gpui_kit::{
-    Corners, IntoElement, PathBuilder, Pixels, RenderImage, Rgba, Role, Size, Window,
-    WindowBackgroundAppearance, canvas, div, point, prelude::*, px,
+    Background, Corners, IntoElement, PathBuilder, Pixels, RenderImage, Rgba, Role, Size, Window,
+    WindowBackgroundAppearance, canvas, div, linear_color_stop, linear_gradient, point, prelude::*,
+    px,
 };
 
 use crate::theme::depth::{self, Card};
@@ -317,6 +318,44 @@ pub fn rim_lines(rim: Rim, edge: Color, tokens: &Tokens) -> (Rgba, Option<Rgba>)
     (to_rgba(rim.dark), Some(to_rgba(rim.light)))
 }
 
+/// The inner rim catches light from the upper-left, as the droplet rim does (§4.1).
+fn rim_gloss(light: Rgba, dark: Rgba) -> Background {
+    linear_gradient(
+        135.,
+        linear_color_stop(light, 0.),
+        linear_color_stop(dark, 1.),
+    )
+}
+
+pub(crate) fn surface_rim(radius: f32, light: Rgba, dark: Rgba) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let outline = Card {
+                left: 0.,
+                top: 0.,
+                width: f32::from(bounds.size.width),
+                height: f32::from(bounds.size.height),
+                radius,
+                pointer: None,
+            }
+            .outline();
+            let points: Vec<_> = depth::inset(&outline, 0.5)
+                .into_iter()
+                .map(|[x, y]| bounds.origin + point(px(x), px(y)))
+                .collect();
+            let mut path = PathBuilder::stroke(px(1.));
+            path.add_polygon(&points, true);
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rim_gloss(light, dark));
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
 /// A rounded box of `fill` with a rim along its edge, for a surface that
 /// casts no shadow of its own. The box fills its parent, and `content` sits
 /// inside the rim.
@@ -333,14 +372,7 @@ pub fn rimmed(
         .bg(fill)
         .border_1()
         .border_color(dark)
-        .children(light.map(|light| {
-            div()
-                .absolute()
-                .inset_0()
-                .rounded(px((radius - 1.).max(0.)))
-                .border_1()
-                .border_color(light)
-        }))
+        .children(light.map(|light| surface_rim(radius, light, dark)))
         .child(content)
 }
 
@@ -386,11 +418,17 @@ impl FrostDepth {
         // A rim is a 1 px line: the dark one just outside the outline and
         // the light one just inside it.
         let rims = if tokens.preferences().high_contrast {
-            vec![(depth::inset(&outline, 0.5), to_rgba(tokens.fallbacks.edge))]
+            vec![(
+                depth::inset(&outline, 0.5),
+                to_rgba(tokens.fallbacks.edge).into(),
+            )]
         } else {
             vec![
-                (depth::inset(&outline, -0.5), to_rgba(frost.rim.dark)),
-                (depth::inset(&outline, 0.5), to_rgba(frost.rim.light)),
+                (depth::inset(&outline, -0.5), to_rgba(frost.rim.dark).into()),
+                (
+                    depth::inset(&outline, 0.5),
+                    rim_gloss(to_rgba(frost.rim.light), to_rgba(frost.rim.dark)),
+                ),
             ]
         };
         canvas(

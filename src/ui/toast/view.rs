@@ -10,7 +10,7 @@ use gpui_kit::{
 };
 
 use crate::domain::{Notification, WindowId};
-use crate::theme::{ControlState, Tokens, materials};
+use crate::theme::{ControlState, Tokens, controls, materials};
 use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
 use crate::ui::{bar, emerge, system_menu};
 
@@ -330,7 +330,7 @@ impl ToastView {
                 .h_full(),
         )
         .child(
-            materials::control("notification-toast-close", tokens, ControlState::Resting)
+            controls::ghost("notification-toast-close", tokens, ControlState::Resting)
                 .aria_label("Dismiss notification card")
                 .on_click(cx.listener(move |_, _, _, cx| {
                     let close = close.clone();

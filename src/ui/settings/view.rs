@@ -9,6 +9,7 @@ use super::default_apps_page::DefaultAppsPage;
 use crate::services::file_chooser::{self, Choice};
 use crate::services::night_light;
 use crate::services::shell_config::{AppearanceSettings, Knob, MAX_MIN_CORNER_RADIUS};
+use crate::services::wallpaper::WallpaperMode;
 use crate::theme::{ControlState, Tokens, controls, materials};
 use crate::ui::osd::Mishap;
 use crate::ui::shell::ShellApp;
@@ -43,6 +44,7 @@ pub(in crate::ui) struct SettingsPanel {
 
     /// The pending wallpaper fit.
     wallpaper_fit: crate::services::wallpaper::WallpaperFit,
+    wallpaper_mode: WallpaperMode,
 
     /// The pending slideshow shuffle setting.
     wallpaper_shuffle: bool,
@@ -156,6 +158,7 @@ impl SettingsPanel {
             dock_limit_state,
             bar_output_state,
             wallpaper_fit: settings.fit,
+            wallpaper_mode: settings.mode,
             wallpaper_shuffle: settings.shuffle,
             appearance: config.appearance,
             shell_settings: config.shell,
@@ -634,45 +637,44 @@ impl SettingsPanel {
 
         let on_browse = cx.listener(|panel, _, _, cx| panel.browse_slideshow_folder(cx));
 
-        let on_apply_static = {
-            let shell = self.shell.clone();
-            let state = self.static_path_state.clone();
-            cx.listener(move |panel, _, _, cx| {
-                let path = state.read(cx).value().to_string();
-                let fit = panel.wallpaper_fit;
-                let _generation =
-                    shell.update(cx, |app, _| app.apply_wallpaper_static_user_with(path, fit));
-                panel.pending = true;
-                panel.status = Some("Applying...".to_owned());
-                cx.notify();
-            })
-        };
-
-        let on_apply_slideshow = {
-            let shell = self.shell.clone();
-            let folder_state = self.slideshow_folder_state.clone();
-            let interval_state = self.interval_state.clone();
-            cx.listener(move |panel, _, _, cx| {
-                let folder = folder_state.read(cx).value().to_string();
-                let interval_str = interval_state.read(cx).value().to_string();
-                let interval: u64 = interval_str.parse().unwrap_or(0);
-                let fit = panel.wallpaper_fit;
-                let shuffle = panel.wallpaper_shuffle;
-                match shell.update(cx, |app, _| {
-                    app.apply_wallpaper_slideshow_user_with(folder.clone(), interval, fit, shuffle)
-                }) {
-                    Ok(_) => {
-                        panel.pending = true;
-                        panel.status = Some("Applying...".to_owned());
-                        cx.notify();
-                    }
-                    Err(error) => {
-                        panel.status = Some(format!("Error: {error}"));
-                        cx.notify();
-                    }
+        let apply = cx.listener(|panel, _, _, cx| {
+            if panel.pending {
+                return;
+            }
+            let fit = panel.wallpaper_fit;
+            let result = match panel.wallpaper_mode {
+                WallpaperMode::Static => {
+                    let path = panel.static_path_state.read(cx).value().to_string();
+                    panel
+                        .shell
+                        .update(cx, |app, _| app.apply_wallpaper_static_user_with(path, fit));
+                    Ok(())
                 }
-            })
-        };
+                WallpaperMode::Slideshow => {
+                    let folder = panel.slideshow_folder_state.read(cx).value().to_string();
+                    let interval = panel.interval_state.read(cx).value().parse().unwrap_or(0);
+                    panel
+                        .shell
+                        .update(cx, |app, _| {
+                            app.apply_wallpaper_slideshow_user_with(
+                                folder,
+                                interval,
+                                fit,
+                                panel.wallpaper_shuffle,
+                            )
+                        })
+                        .map(|_| ())
+                }
+            };
+            panel.status = Some(match result {
+                Ok(()) => {
+                    panel.pending = true;
+                    "Applying...".to_owned()
+                }
+                Err(error) => format!("Error: {error}"),
+            });
+            cx.notify();
+        });
 
         let on_fit_fill = cx.listener(|panel, _, _, cx| {
             panel.wallpaper_fit = crate::services::wallpaper::WallpaperFit::Fill;
@@ -721,6 +723,27 @@ impl SettingsPanel {
             .flex()
             .flex_col()
             .gap_3()
+            .child(
+                controls::segmented("wallpaper-mode", tokens)
+                    .self_start()
+                    .children(
+                        [
+                            ("wallpaper-mode-static", "Static", WallpaperMode::Static),
+                            (
+                                "wallpaper-mode-slideshow",
+                                "Slideshow",
+                                WallpaperMode::Slideshow,
+                            ),
+                        ]
+                        .map(|(id, label, mode)| {
+                            controls::segment(id, label, self.wallpaper_mode == mode, tokens)
+                                .on_click(cx.listener(move |panel, _, _, cx| {
+                                    panel.wallpaper_mode = mode.clone();
+                                    cx.notify();
+                                }))
+                        }),
+                    ),
+            )
             .child(div().text_color(ink).text_size(px(12.0)).child("Fit:"))
             .child(
                 controls::segmented("wallpaper-fit", tokens)
@@ -754,85 +777,88 @@ impl SettingsPanel {
                         tokens,
                     )),
             )
-            .child(
-                div()
-                    .text_color(secondary)
-                    .text_size(px(11.0))
-                    .child("Fit and shuffle apply with the wallpaper action."),
-            )
-            .child(toggle_row(
-                "Shuffle slideshow",
-                self.wallpaper_shuffle,
-                on_toggle_shuffle,
-                tokens,
-            ))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_color(ink)
-                            .text_size(px(12.0))
-                            .child("Static path:"),
-                    )
-                    .child(text_field(&self.static_path_state, tokens, window, cx))
-                    .child(
-                        materials::primary_control("apply-static", tokens)
+            .when(self.wallpaper_mode == WallpaperMode::Static, |page| {
+                page.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(ink)
+                                .text_size(px(12.0))
+                                .child("Static path:"),
+                        )
+                        .child(text_field(&self.static_path_state, tokens, window, cx)),
+                )
+            })
+            .when(self.wallpaper_mode == WallpaperMode::Slideshow, |page| {
+                page.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(ink)
+                                .text_size(px(12.0))
+                                .child("Slideshow folder:"),
+                        )
+                        .child(text_field(&self.slideshow_folder_state, tokens, window, cx))
+                        .child(
+                            controls::droplet_button(
+                                "browse-slideshow",
+                                "Browse",
+                                controls::Tone::Neutral,
+                                tokens,
+                            )
                             .self_start()
-                            .on_click(on_apply_static)
-                            .child("Apply Static"),
-                    ),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_color(ink)
-                            .text_size(px(12.0))
-                            .child("Slideshow folder:"),
-                    )
-                    .child(text_field(&self.slideshow_folder_state, tokens, window, cx))
-                    .child(
-                        controls::ghost("browse-slideshow", tokens, ControlState::Resting)
-                            .self_start()
-                            .on_click(on_browse)
-                            .child("Browse"),
-                    )
-                    .child(
-                        div()
-                            .text_color(ink)
-                            .text_size(px(12.0))
-                            .child("Interval (seconds):"),
-                    )
-                    .child(text_field(&self.interval_state, tokens, window, cx))
-                    .child(
-                        materials::primary_control("apply-slideshow", tokens)
-                            .debug_selector(|| "apply-slideshow".to_owned())
-                            .self_start()
-                            .on_click(on_apply_slideshow)
-                            .child("Apply Slideshow"),
-                    )
-                    .child(if slideshow_active {
-                        controls::ghost("toggle-slideshow-pause", tokens, ControlState::Resting)
+                            .on_click(on_browse),
+                        )
+                        .child(
+                            div()
+                                .text_color(ink)
+                                .text_size(px(12.0))
+                                .child("Interval (seconds):"),
+                        )
+                        .child(text_field(&self.interval_state, tokens, window, cx))
+                        .child(toggle_row(
+                            "Shuffle slideshow",
+                            self.wallpaper_shuffle,
+                            on_toggle_shuffle,
+                            tokens,
+                        ))
+                        .child(if slideshow_active {
+                            controls::droplet_button(
+                                "toggle-slideshow-pause",
+                                if slideshow_paused {
+                                    "Resume Slideshow"
+                                } else {
+                                    "Pause Slideshow"
+                                },
+                                controls::Tone::Neutral,
+                                tokens,
+                            )
                             .self_start()
                             .on_click(on_toggle_pause)
-                            .child(if slideshow_paused {
-                                "Resume Slideshow"
-                            } else {
-                                "Pause Slideshow"
-                            })
-                    } else {
-                        div()
-                            .id("slideshow-pause-unavailable")
-                            .text_color(secondary)
-                            .text_size(px(12.0))
-                            .child("Start a slideshow to enable pause and resume.")
-                    }),
+                        } else {
+                            div()
+                                .id("slideshow-pause-unavailable")
+                                .text_color(secondary)
+                                .text_size(px(12.0))
+                                .child("Start a slideshow to enable pause and resume.")
+                        }),
+                )
+            })
+            .child(
+                controls::droplet_button(
+                    "apply-wallpaper",
+                    "Apply Wallpaper",
+                    controls::Tone::Accent,
+                    tokens,
+                )
+                .self_start()
+                .on_click(apply),
             )
     }
 
@@ -924,10 +950,14 @@ impl SettingsPanel {
             .child(self.tuning_row(Tuning::FrostOpacity, tokens, ink, secondary, cx))
             .child(self.tuning_row(Tuning::MinCornerRadius, tokens, ink, secondary, cx))
             .child(
-                materials::primary_control("apply-appearance", tokens)
-                    .self_start()
-                    .on_click(on_apply)
-                    .child("Apply Appearance"),
+                controls::droplet_button(
+                    "apply-appearance",
+                    "Apply Appearance",
+                    controls::Tone::Accent,
+                    tokens,
+                )
+                .self_start()
+                .on_click(on_apply),
             )
     }
 
@@ -1401,9 +1431,8 @@ impl SettingsPanel {
             ))
             .child(self.night_light_row(tokens, cx))
             .child(
-                materials::primary_control("apply-shell", tokens).self_start()
-                    .on_click(on_apply)
-                    .child("Apply Shell"),
+                controls::droplet_button("apply-shell", "Apply Shell", controls::Tone::Accent, tokens).self_start()
+                    .on_click(on_apply),
             )
     }
 }
