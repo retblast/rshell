@@ -21,7 +21,7 @@ main{max-width:960px;margin:auto;display:grid;grid-template-columns:repeat(auto-
   content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
   mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude
 }
-.frost::before{inset:-1px;padding:2px;background:radial-gradient(circle min(125px, 36vw) at var(--light-x) var(--light-y),var(--rim-core,#ffffff8a),var(--rim-falloff,#ffffff39) 38%,transparent 100%);transition:opacity 90ms}
+.frost::before{inset:-1px;padding:2px;background:radial-gradient(circle min(125px, 36vw) at var(--press-light-x,var(--light-x)) var(--press-light-y,var(--light-y)),var(--rim-core,#ffffff8a),var(--rim-falloff,#ffffff39) 38%,transparent 100%);transition:opacity 90ms}
 .frost::after{content:"";position:absolute;inset:-1px;border-radius:inherit;background:var(--frost);opacity:.56;pointer-events:none;z-index:-1}
 .defined-edges .frost::before{inset:0;padding:1px}
 .defined-edges .frost::after{inset:0;mask:linear-gradient(90deg,#000d,#000 2px,#000 calc(100% - 2px),#000d),linear-gradient(#000d,#000 2px,#000 calc(100% - 2px),#000d);mask-composite:intersect}
@@ -124,7 +124,7 @@ main{max-width:880px;display:block}
 .modern .drop{--tone:#bfd9eb;--shine:#ffffff56;color:#173e59;border:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 70%),var(--tone);box-shadow:0 1px 5px #20364017;padding:5px 14px}
 .modern .danger{--tone:#ebccd1;color:#781c2d}
 .modern .drop:hover{filter:none}
-.modern :is(button,input[type=range]){
+.modern :is(button,input[type=range],.card){
   --pressure-transform:perspective(180px) translateZ(-4px) rotateX(var(--press-tilt-x,0deg)) rotateY(var(--press-tilt-y,0deg));
   --pressure-shade:radial-gradient(ellipse at var(--press-x,50%) var(--press-y,50%),#253b4b46,transparent 80%)
 }
@@ -137,15 +137,15 @@ main{max-width:880px;display:block}
   background:var(--pressure-shade);
   transition:opacity 90ms
 }
-.modern button::after{background:radial-gradient(ellipse at var(--button-light-x,var(--light-x)) var(--button-light-y,var(--light-y)),var(--button-glint),transparent 60%)}
+.modern button::after{background:radial-gradient(ellipse at var(--press-light-x,var(--light-x)) var(--press-light-y,var(--light-y)),var(--button-glint),transparent 60%)}
 @property --sweep-progress {
   syntax:"<number>";
   inherits:true;
   initial-value:0;
 }
-.modern :is(button,input[type=range])[data-light-sweep]{
-  --button-light-x:calc(var(--sweep-from-x) + (var(--sweep-to-x) - var(--sweep-from-x)) * var(--sweep-progress));
-  --button-light-y:calc(var(--sweep-from-y) + (var(--sweep-to-y) - var(--sweep-from-y)) * var(--sweep-progress))
+.modern :is(button,input[type=range],.card)[data-light-sweep]{
+  --press-light-x:calc(var(--sweep-from-x) + (var(--sweep-to-x) - var(--sweep-from-x)) * var(--sweep-progress));
+  --press-light-y:calc(var(--sweep-from-y) + (var(--sweep-to-y) - var(--sweep-from-y)) * var(--sweep-progress))
 }
 .modern button:is(:active,[data-pressing]):not(:disabled){
   transform:var(--pressure-transform)
@@ -161,7 +161,7 @@ main{max-width:880px;display:block}
 .modern .mode:has(>button:last-child[aria-pressed=true])::before{transform:translateX(calc(100% + 2px))}
 .modern .mode button[aria-pressed=true]{background:transparent;color:#173e59;box-shadow:none}
 @media(prefers-reduced-motion:reduce){
-  .modern :is(button,input[type=range]){--pressure-transform:none}
+  .modern :is(button,input[type=range],.card){--pressure-transform:none}
   .modern button{transform:none;transition:background-color 120ms}
   .modern button::before,.modern button::after{transition:opacity 120ms}
   .modern .mode::before{content:none}
@@ -180,7 +180,7 @@ main{max-width:880px;display:block}
 .modern input[type=range]{
   --track-glint:transparent;--thumb-glint:transparent;
   --slider-paint:var(--level-paint);
-  --thumb-face:radial-gradient(circle 5px at var(--button-light-x,var(--thumb-x)) var(--button-light-y,var(--thumb-y)),var(--thumb-glint),transparent),var(--thumb-body);
+  --thumb-face:radial-gradient(circle 5px at var(--press-light-x,var(--thumb-x)) var(--press-light-y,var(--thumb-y)),var(--thumb-glint),transparent),var(--thumb-body);
   --thumb-rim:transparent;--thumb-shadow:0 1px 3px #0002;
   background:none;box-shadow:none
 }
@@ -195,7 +195,7 @@ main{max-width:880px;display:block}
   --thumb-transform:var(--pressure-transform);
   --thumb-shadow:0 .5px 2px #0002;
   --thumb-face:
-    radial-gradient(circle 5px at var(--button-light-x,var(--thumb-x)) var(--button-light-y,var(--thumb-y)),var(--thumb-glint),transparent),
+    radial-gradient(circle 5px at var(--press-light-x,var(--thumb-x)) var(--press-light-y,var(--thumb-y)),var(--thumb-glint),transparent),
     linear-gradient(var(--press-angle,90deg),#00000038,transparent 85%),var(--thumb-body)
 }
 @media(prefers-reduced-motion:reduce){
@@ -214,15 +214,23 @@ main{max-width:880px;display:block}
 .frost{--halo:transparent}
 .cursor-halo .modern .frost:is(:hover,[data-output-hover]){--halo:#ffffff24}
 .cursor-halo .modern .frost[data-output-light]:not([data-output-hover]){--halo:transparent}
-.modern .frost::after{background:radial-gradient(circle 85px at var(--light-x) var(--light-y),var(--halo),transparent),var(--frost)}
-.modern .card{transition:box-shadow 90ms cubic-bezier(.33,1,.68,1)}
+.modern .frost::after{background:
+  var(--panel-press-fill,linear-gradient(transparent,transparent)),
+  radial-gradient(circle 85px at var(--press-light-x,var(--light-x)) var(--press-light-y,var(--light-y)),var(--halo),transparent),
+  var(--frost)}
+.modern .card{
+  transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1)
+}
 .modern .card[data-pressing]{
+  --panel-press-fill:var(--pressure-shade);
+  transform:var(--pressure-transform);
   box-shadow:0 0 3px #12292c24,0 9px 23px #0a26293d,
     inset 0 1px 3px #17313b23
 }
 @media(prefers-reduced-motion:reduce){
   .cursor-halo .modern .frost:is(:hover,[data-output-hover]){--halo:transparent}
-  .modern .card{transition:box-shadow 120ms linear}
+  .modern .card{transform:none;transition:box-shadow 120ms linear}
   .modern .card[data-pressing]{box-shadow:0 1px 3px #12292c24,0 10px 23px #0a26293d,inset 0 1px 3px #17313b23}
 }
 </style>
@@ -503,32 +511,32 @@ for (const {id} of specimens) {
   }
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const buttonSweeps = new WeakMap();
+const lightSweeps = new WeakMap();
 let press;
 
-function sweepButtonLight(button, clientX, clientY, bounds) {
+function sweepPressLight(surface, clientX, clientY, bounds) {
   if (reducedMotion.matches) return;
-  buttonSweeps.get(button)?.cancel();
-  const light = getComputedStyle(button);
+  lightSweeps.get(surface)?.cancel();
+  const light = getComputedStyle(surface);
   const axes = [
     ['x', clamp((clientX - bounds.left) / bounds.width, 0, 1)],
     ['y', clamp((clientY - bounds.top) / bounds.height, 0, 1)],
   ];
   for (const [axis, pressed] of axes) {
-    const from = parseFloat(light.getPropertyValue((button.type === 'range' ? '--thumb-' : '--light-') + axis));
-    button.style.setProperty('--sweep-from-' + axis, from + '%');
-    button.style.setProperty('--sweep-to-' + axis, clamp(from + (0.5 - pressed) * 70, 8, 92) + '%');
+    const from = parseFloat(light.getPropertyValue((surface.type === 'range' ? '--thumb-' : '--light-') + axis));
+    surface.style.setProperty('--sweep-from-' + axis, from + '%');
+    surface.style.setProperty('--sweep-to-' + axis, clamp(from + (0.5 - pressed) * 70, 8, 92) + '%');
   }
-  button.setAttribute('data-light-sweep', '');
-  const sweep = button.animate(
+  surface.setAttribute('data-light-sweep', '');
+  const sweep = surface.animate(
     [{'--sweep-progress': 0}, {'--sweep-progress': 1, offset: .58}, {'--sweep-progress': 0}],
     {duration: 260, easing: 'cubic-bezier(.33,1,.68,1)'},
   );
-  buttonSweeps.set(button, sweep);
+  lightSweeps.set(surface, sweep);
   sweep.finished.then(() => {
-    if (buttonSweeps.get(button) !== sweep) return;
-    button.removeAttribute('data-light-sweep');
-    buttonSweeps.delete(button);
+    if (lightSweeps.get(surface) !== sweep) return;
+    surface.removeAttribute('data-light-sweep');
+    lightSweeps.delete(surface);
   }, () => {});
 }
 
@@ -569,16 +577,14 @@ function releasePress() {
 
 const proposedControls = document.querySelector('.modern');
 proposedControls.addEventListener('pointerdown', event => {
-  const control = event.target.closest(':is(button,input[type=range]):not(:disabled)') ??
+  const control = event.target.closest(':is(button,input[type=range],.card):not(:disabled)') ??
     (event.target.matches('.card') ? event.target : null);
   if (!control || event.button !== 0 || !event.isPrimary || press) return;
   const thumbSize = control.type === 'range' ? parseFloat(getComputedStyle(control).getPropertyValue('--thumb-size')) : 0;
   press = {control, bounds: control.getBoundingClientRect(), thumbSize, id: event.pointerId};
   updatePress(event);
   control.setAttribute('data-pressing', '');
-  if (control.matches('button,input[type=range]')) {
-    sweepButtonLight(control, event.clientX, event.clientY, pressedFace(press));
-  }
+  sweepPressLight(control, event.clientX, event.clientY, pressedFace(press));
 });
 proposedControls.addEventListener('input', event => {
   if (press?.control === event.target) updatePress(press.pointer);
