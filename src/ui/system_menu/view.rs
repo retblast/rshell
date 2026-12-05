@@ -1506,14 +1506,31 @@ impl SystemMenu {
             .rounded(px(tokens.inset_radius()))
             .bg(resting)
             .hover(move |style| style.bg(hovered))
-            .children((!tokens.preferences().high_contrast).then(|| {
+            .when(!tokens.preferences().high_contrast, |row| {
                 let rim = tokens.meniscus().frost.rim;
-                self.motion.surface_light().rim(
-                    tokens.inset_radius(),
-                    materials::to_rgba(rim.light),
-                    materials::to_rgba(rim.dark),
-                )
-            }))
+                let radius = tokens.inset_radius();
+                let light = materials::to_rgba(rim.light);
+                let dark = materials::to_rgba(rim.dark);
+                // Keep the direction of the relief fixed. The moving reflection
+                // stays weaker than the top bevel, even when it hits the underside.
+                row.shadow(controls::contact_shadow(tokens))
+                    .child(materials::surface_rim(
+                        radius,
+                        gpui_kit::Rgba {
+                            a: light.a * 0.65,
+                            ..light
+                        },
+                        dark,
+                    ))
+                    .child(self.motion.surface_light().rim(
+                        radius,
+                        gpui_kit::Rgba {
+                            a: light.a * 0.45,
+                            ..light
+                        },
+                        gpui_kit::Rgba { a: 0., ..light },
+                    ))
+            })
             .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
                 view.shell.update(cx, |shell, _| {
                     if let Some(output) = &scroll_output {

@@ -34,7 +34,7 @@ use gpui_kit::{
 
 use crate::theme::color::Opacity;
 use crate::theme::materials::{
-    bar_edge, blend_toward, radius, resolve_style, surface_rim, to_rgba,
+    bar_edge, blend_toward, paper_bevel, radius, resolve_style, surface_rim, to_rgba,
 };
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Pressed, Segmented, ShadowLayer, Slider, Toggle,
@@ -462,10 +462,10 @@ pub fn droplet_focus(control: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
 /// input's ring, which starts at the field's edge (sections 7 and 8).
 ///
 /// The caller adds the input, without an appearance of its own, as a child.
-pub fn field(focused: bool, tokens: &Tokens) -> Div {
+pub fn field(id: ElementId, focused: bool, tokens: &Tokens) -> Stateful<Div> {
     let radius = tokens.radii.field;
-    let rim = tokens.meniscus().frost.rim;
-    div()
+    let field = div()
+        .id(id)
         .relative()
         .flex_shrink_0()
         .rounded(px(radius))
@@ -483,14 +483,8 @@ pub fn field(focused: bool, tokens: &Tokens) -> Div {
                 radius,
                 |_| true,
             ))
-        })
-        .when(!focused && !tokens.preferences().high_contrast, |field| {
-            field.child(surface_rim(
-                radius,
-                to_rgba(rim.light),
-                transparent_black().into(),
-            ))
-        })
+        });
+    paper_bevel(field, radius, tokens)
 }
 
 /// A ghost control: a tool or secondary action on frost, with no fill until
@@ -1431,7 +1425,7 @@ fn scroll_shift(top: f32, bottom: f32, view_top: f32, view_bottom: f32) -> Optio
 
 /// The droplet's contact shadow, the tight one that seats a knob or a mini
 /// droplet on its track. A Gaussian of σ spreads about 2σ.
-fn contact_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+pub(crate) fn contact_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
     let layer = tokens.meniscus().droplet.shadow.contact;
     vec![BoxShadow {
         color: to_rgba(layer.color).into(),

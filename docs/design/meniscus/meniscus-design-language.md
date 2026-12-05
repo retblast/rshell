@@ -249,7 +249,7 @@ Replace every study with a 120 ms crossfade between its end states. No squash, s
 | Toggle | pill track with a droplet knob | pill | stretch (study 4) |
 | Checkbox, radio | r 5 square; circle with a droplet dot | — | the dot grows from the centre *(new)* |
 | Slider, progress | pill track, droplet thumb or flowing highlight | pill | the thumb stretches while dragged; the highlight flows *(new)* |
-| Text input | paper | r 10 | the focus ring grows in from the edge |
+| Text input | opaque paper set inside a shallow glass bevel | r 10 | pointer light moves on the bevel. The focus ring stays distinct from the bevel |
 | List and tree rows | utility glass | selection hugs; folder hover is full width | selection flows (study 5) |
 | Menu, popover | frost | r 14, nub when anchored to an edge | emerges from its control (study 3) |
 | Tooltip | dark frost | r 8 | 90 ms fade with a 4 px rise *(new)* |

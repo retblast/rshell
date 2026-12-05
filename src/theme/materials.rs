@@ -11,15 +11,15 @@
 //! keeping the same layout.
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 use gpui_kit::{
-    Background, Bounds, Corners, Div, IntoElement, PathBuilder, Pixels, RenderImage, Rgba, Role,
-    Size, Stateful, Window, WindowBackgroundAppearance, canvas, div, linear_color_stop,
+    Background, Bounds, Corners, Div, IntoElement, PathBuilder, Pixels, Point, RenderImage, Rgba,
+    Role, Size, Stateful, Window, WindowBackgroundAppearance, canvas, div, linear_color_stop,
     linear_gradient, point, prelude::*, px,
 };
 
@@ -372,6 +372,21 @@ impl LightMove {
 }
 
 impl SurfaceLight {
+    fn aim_at(
+        &self,
+        bounds: Bounds<Pixels>,
+        position: Point<Pixels>,
+        duration: Duration,
+        window: &mut Window,
+    ) {
+        let offset = bounds.center() - position;
+        let x = f32::from(offset.x) / f32::from(bounds.size.width.max(px(1.)));
+        let y = f32::from(offset.y) / f32::from(bounds.size.height.max(px(1.)));
+        if x != 0. || y != 0. {
+            self.aim(y.atan2(x).to_degrees() + 90., duration, window);
+        }
+    }
+
     fn aim(&self, target: f32, duration: Duration, window: &mut Window) {
         let now = Instant::now();
         let previous = self.0.get();
@@ -422,14 +437,7 @@ impl SurfaceLight {
         let settle = tokens.motion.durations.hero;
         element
             .on_mouse_move(move |event, window, _| {
-                let center = bounds.center();
-                let x = f32::from(center.x - event.position.x)
-                    / f32::from(bounds.size.width.max(px(1.)));
-                let y = f32::from(center.y - event.position.y)
-                    / f32::from(bounds.size.height.max(px(1.)));
-                if x != 0. || y != 0. {
-                    moving.aim(y.atan2(x).to_degrees() + 90., follow, window);
-                }
+                moving.aim_at(bounds, event.position, follow, window);
             })
             .on_hover(move |hovered, window, _| {
                 if !*hovered {
@@ -441,6 +449,80 @@ impl SurfaceLight {
 
 pub(crate) fn surface_rim(radius: f32, light: Rgba, dark: Rgba) -> impl IntoElement {
     drawn_surface_rim(radius, light, dark, SurfaceLight::default())
+}
+
+/// Seat an opaque paper field inside a shallow glass bevel (§2.2).
+pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) -> Stateful<Div> {
+    let preferences = tokens.preferences();
+    if preferences.high_contrast {
+        return field;
+    }
+    let link = Rc::new(RefCell::new(None::<(Bounds<Pixels>, SurfaceLight)>));
+    let moving = link.clone();
+    let leaving = link.clone();
+    let follow = tokens.motion.durations.micro;
+    let settle = tokens.motion.durations.hero;
+    let meniscus = tokens.meniscus();
+    let width = meniscus.droplet.rim_light.width;
+    let shade = to_rgba(meniscus.paper.edge);
+    let light = to_rgba(meniscus.frost.rim.light);
+    let dark = to_rgba(meniscus.frost.rim.dark);
+    let bevel = canvas(
+        move |bounds, window, _| {
+            window.with_global_id("paper-bevel".into(), |id, window| {
+                window.with_element_state(id, |state: Option<SurfaceLight>, _| {
+                    let state = state.unwrap_or_default();
+                    if preferences.reduced_motion {
+                        state.0.set(None);
+                    }
+                    link.replace(Some((bounds, state.clone())));
+                    (state.clone(), state)
+                })
+            })
+        },
+        move |bounds, direction, window, _| {
+            let outline = rounded_outline(bounds, radius);
+            let inner = depth::inset(&outline, width * 2.5);
+            let edge = depth::inset(&outline, width * 1.5);
+            let stroke = || PathBuilder::stroke(px(width));
+            if let Ok(path) = outline_path(bounds.origin, &inner, stroke()) {
+                window.paint_path(path, shade);
+            }
+            if let Ok(path) = outline_path(bounds.origin, &edge, stroke()) {
+                let angle = direction.angle(window);
+                window.paint_path(path, rim_gloss(light, dark, angle));
+            }
+        },
+    )
+    .absolute()
+    .inset_0();
+    field
+        .child(bevel)
+        .when(!preferences.reduced_motion, |field| {
+            field
+                .on_mouse_move(move |event, window, _| {
+                    if let Some((bounds, light)) = moving.borrow().as_ref() {
+                        light.aim_at(*bounds, event.position, follow, window);
+                    }
+                })
+                .on_hover(move |hovered, window, _| {
+                    if !*hovered && let Some((_, light)) = leaving.borrow().as_ref() {
+                        light.aim(REST_LIGHT, settle, window);
+                    }
+                })
+        })
+}
+
+fn rounded_outline(bounds: Bounds<Pixels>, radius: f32) -> depth::Outline {
+    Card {
+        left: 0.,
+        top: 0.,
+        width: f32::from(bounds.size.width),
+        height: f32::from(bounds.size.height),
+        radius,
+        pointer: None,
+    }
+    .outline()
 }
 
 fn drawn_surface_rim(
@@ -457,15 +539,7 @@ fn drawn_surface_rim(
                 a: light.a * controls::rim_light_scale(window, cx),
                 ..light
             };
-            let outline = Card {
-                left: 0.,
-                top: 0.,
-                width: f32::from(bounds.size.width),
-                height: f32::from(bounds.size.height),
-                radius,
-                pointer: None,
-            }
-            .outline();
+            let outline = rounded_outline(bounds, radius);
             let points: Vec<_> = depth::inset(&outline, 0.5)
                 .into_iter()
                 .map(|[x, y]| bounds.origin + point(px(x), px(y)))

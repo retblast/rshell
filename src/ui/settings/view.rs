@@ -474,9 +474,10 @@ fn text_field(
     tokens: &Tokens,
     window: &Window,
     cx: &gpui_kit::App,
-) -> gpui_kit::Div {
+) -> gpui_kit::Stateful<gpui_kit::Div> {
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
-    controls::field(focused, tokens).w_full().child(
+    let id = gpui_kit::ElementId::View(state.entity_id());
+    controls::field(id, focused, tokens).w_full().child(
         gpui_kit::component::input::Input::new(state)
             .appearance(false)
             .w_full(),

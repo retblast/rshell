@@ -493,6 +493,7 @@ impl gpui_kit::Render for LauncherView {
         .min_h(px(0.))
         .p(px(room));
 
+        let field_id = gpui_kit::ElementId::View(self.search.entity_id());
         let content = div()
             .size_full()
             .font(materials::ui_font(cx))
@@ -501,7 +502,7 @@ impl gpui_kit::Render for LauncherView {
             .flex_col()
             .gap_3()
             .child(
-                controls::field(search_focused, &tokens)
+                controls::field(field_id, search_focused, &tokens)
                     .min_h(px(34.))
                     .shadow_sm()
                     .child(
