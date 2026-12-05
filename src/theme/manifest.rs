@@ -610,6 +610,19 @@ impl Override for ControlLighting {
         each(key, value, |name, key, value| {
             let target = match name {
                 "press_shade" => &mut self.press_shade,
+                "panel_press_shade" => &mut self.panel_press_shade,
+                "panel_wash" => &mut self.panel_wash,
+                "cursor_halo" => &mut self.cursor_halo,
+                "level_well" => &mut self.level_well,
+                "press_light_travel" => &mut self.press_light_travel,
+                "panel_press_offset" => {
+                    self.panel_press_offset = length(key, value)?;
+                    return Ok(());
+                }
+                "cursor_halo_radius" => {
+                    self.cursor_halo_radius = length(key, value)?;
+                    return Ok(());
+                }
                 "panel_rim" => &mut self.panel_rim,
                 "nested_rim" => &mut self.nested_rim,
                 "button_share" => &mut self.button_share,

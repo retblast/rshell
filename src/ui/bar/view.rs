@@ -95,6 +95,7 @@ pub fn render(
             .bg(materials::bar_background(&tokens))
             .border_b_1()
             .border_color(materials::bar_edge(&tokens))
+            .children(shell.bar_light.halo(0., &tokens))
             .children(rim_light.map(|light| shell.bar_light.rim(0., light, rim_dark)))
             .child(render_workspaces(&chips, &tokens, cx))
             .child(render_title(title, app_name, &tokens))

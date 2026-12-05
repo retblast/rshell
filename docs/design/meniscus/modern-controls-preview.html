@@ -83,8 +83,14 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 .mode .tool{padding:4px 12px;border:1px solid transparent;border-radius:7px}
 .mode button[aria-pressed=true]{background:linear-gradient(155deg,#f8fbfe,#d3e5f4);color:#124f87;box-shadow:0 1px 3px #263d5640}
 .fields{min-height:90px}label{display:block;margin:8px 0 4px}
-.paper-field{--light-x:15%;--light-y:0%;width:100%;padding:6px;border:2px solid transparent;border-radius:8px;background:linear-gradient(#fffefc,#fffefc) padding-box,radial-gradient(ellipse at var(--light-x) var(--light-y),#fff,#e8edf2 42%,#8fa2ae 92%) border-box;box-shadow:inset 0 1px 2px #2632392b;color:inherit}
-.paper-field:focus-visible{outline:1px solid var(--accent);outline-offset:0;box-shadow:inset 0 1px 2px #2632392b,0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
+.paper-field{
+  width:100%;padding:7px 10px;border:1px solid #82909c73;border-radius:8px;
+  background:#f5f7faf0;color:inherit;box-shadow:inset 0 1px 2px #1c243014;
+  transition:border-color 150ms ease,box-shadow 150ms ease
+}
+.paper-field:focus{
+  outline:none;border-color:#3b82f6;box-shadow:0 0 0 2px #3b82f638
+}
 .top-bar{grid-column:1/-1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:4px 10px;border-radius:3px;border-color:#20364038;color:#1b303d}
 .top-bar .tool{min-height:26px;padding:0 7px;white-space:nowrap}
 .top-bar .active-workspace{background:#edf6fcaa;color:#124f87}
@@ -137,9 +143,9 @@ main{max-width:880px;display:block}
   inherits:true;
   initial-value:0;
 }
-.modern button[data-light-sweep]{
+.modern :is(button,input[type=range])[data-light-sweep]{
   --button-light-x:calc(var(--sweep-from-x) + (var(--sweep-to-x) - var(--sweep-from-x)) * var(--sweep-progress));
-  --button-light-y:var(--sweep-y)
+  --button-light-y:calc(var(--sweep-from-y) + (var(--sweep-to-y) - var(--sweep-from-y)) * var(--sweep-progress))
 }
 .modern button:is(:active,[data-pressing]):not(:disabled){
   transform:var(--pressure-transform)
@@ -162,7 +168,7 @@ main{max-width:880px;display:block}
   .modern .mode button{transition:background-color 120ms,box-shadow 120ms}
   .modern .mode button[aria-pressed=true]{background:#f0f6f8d9;box-shadow:0 1px 3px #263d5626}
 }
-.modern .edge{--rim-core:#fffffff2;--rim-falloff:#ffffff45;box-shadow:0 2px 5px #253b4b1c}
+.modern .edge{background:#e8f2f63d;--rim-core:#fffffff2;--rim-falloff:#ffffff45;box-shadow:0 2px 5px #253b4b1c}
 .modern .edge::before{background:linear-gradient(145deg,#ffffff38,#ffffff12 52%,#253b4b20)}
 /* Installed GPUI slider. Its fill is flat and the hover shine is narrow. */
 .modern .level-track{
@@ -174,13 +180,23 @@ main{max-width:880px;display:block}
 .modern input[type=range]{
   --track-glint:transparent;--thumb-glint:transparent;
   --slider-paint:var(--level-paint);
-  --thumb-face:radial-gradient(circle 5px at var(--thumb-x) var(--thumb-y),var(--thumb-glint),transparent),var(--thumb-body);
+  --thumb-face:radial-gradient(circle 5px at var(--button-light-x,var(--thumb-x)) var(--button-light-y,var(--thumb-y)),var(--thumb-glint),transparent),var(--thumb-body);
   --thumb-rim:transparent;--thumb-shadow:0 1px 3px #0002;
   background:none;box-shadow:none
 }
 .modern input[type=range]:hover{--track-glint:#90bbed73;--thumb-glint:#ffffff65}
+.modern input[type=range]::-moz-range-thumb{
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1)
+}
+.modern input[type=range]::-webkit-slider-thumb{
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1)
+}
 .modern input[type=range]:is(:active,[data-pressing]):not(:disabled){
-  --thumb-face:linear-gradient(var(--press-angle,90deg),#00000038,transparent 85%),var(--thumb-body)
+  --thumb-transform:var(--pressure-transform);
+  --thumb-shadow:0 .5px 2px #0002;
+  --thumb-face:
+    radial-gradient(circle 5px at var(--button-light-x,var(--thumb-x)) var(--button-light-y,var(--thumb-y)),var(--thumb-glint),transparent),
+    linear-gradient(var(--press-angle,90deg),#00000038,transparent 85%),var(--thumb-body)
 }
 @media(prefers-reduced-motion:reduce){
   .current input[type=range]:active{--thumb-transform:none}
@@ -194,6 +210,21 @@ main{max-width:880px;display:block}
 [data-output-light]:not([data-output-hover]) [data-osd-track]{--track-glint:transparent}
 @media(max-width:690px){.comparison{grid-template-columns:minmax(0,1fr);gap:24px}.specimen{min-width:0}}
 @media(max-width:360px){body{padding-inline:10px}.top-bar .tool,.top-bar time{font-size:12px}}
+.modern .frost{background:linear-gradient(135deg,#e4faf776,#c8e5e331 62%,#7aadad32)}
+.frost{--halo:transparent}
+.cursor-halo .modern .frost:is(:hover,[data-output-hover]){--halo:#ffffff24}
+.cursor-halo .modern .frost[data-output-light]:not([data-output-hover]){--halo:transparent}
+.modern .frost::after{background:radial-gradient(circle 85px at var(--light-x) var(--light-y),var(--halo),transparent),var(--frost)}
+.modern .card{transition:box-shadow 90ms cubic-bezier(.33,1,.68,1)}
+.modern .card[data-pressing]{
+  box-shadow:0 0 3px #12292c24,0 9px 23px #0a26293d,
+    inset 0 1px 3px #17313b23
+}
+@media(prefers-reduced-motion:reduce){
+  .cursor-halo .modern .frost:is(:hover,[data-output-hover]){--halo:transparent}
+  .modern .card{transition:box-shadow 120ms linear}
+  .modern .card[data-pressing]{box-shadow:0 1px 3px #12292c24,0 10px 23px #0a26293d,inset 0 1px 3px #17313b23}
+}
 </style>
 </head>
 <body>
@@ -204,6 +235,7 @@ main{max-width:880px;display:block}
     <span>Drag panel titles · Sliders stay in sync · Surrounding panels are illustrative</span>
     <button id="gradient-bars" type="button" aria-pressed="false">Gradient bars</button>
     <button id="track-shadow" type="button" aria-pressed="false">Preview track shadow</button>
+    <button id="cursor-halo" type="button" aria-pressed="false">Cursor halo</button>
     <button id="defined-edges" type="button" aria-pressed="false">Defined edges</button>
   </header>
   <div class="comparison" id="comparison"></div>
@@ -268,6 +300,10 @@ byId('track-shadow').onclick = event => {
 };
 byId('gradient-bars').onclick = event => {
   const enabled = document.body.classList.toggle('gradient-bars');
+  event.currentTarget.setAttribute('aria-pressed', String(enabled));
+};
+byId('cursor-halo').onclick = event => {
+  const enabled = document.body.classList.toggle('cursor-halo');
   event.currentTarget.setAttribute('aria-pressed', String(enabled));
 };
 const wallpaper = byId('wallpaper');
@@ -470,14 +506,19 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const buttonSweeps = new WeakMap();
 let press;
 
-function sweepButtonLight(button) {
+function sweepButtonLight(button, clientX, clientY, bounds) {
   if (reducedMotion.matches) return;
   buttonSweeps.get(button)?.cancel();
   const light = getComputedStyle(button);
-  const x = parseFloat(light.getPropertyValue('--light-x'));
-  button.style.setProperty('--sweep-from-x', `${x}%`);
-  button.style.setProperty('--sweep-to-x', x < 50 ? '88%' : '12%');
-  button.style.setProperty('--sweep-y', light.getPropertyValue('--light-y').trim());
+  const axes = [
+    ['x', clamp((clientX - bounds.left) / bounds.width, 0, 1)],
+    ['y', clamp((clientY - bounds.top) / bounds.height, 0, 1)],
+  ];
+  for (const [axis, pressed] of axes) {
+    const from = parseFloat(light.getPropertyValue((button.type === 'range' ? '--thumb-' : '--light-') + axis));
+    button.style.setProperty('--sweep-from-' + axis, from + '%');
+    button.style.setProperty('--sweep-to-' + axis, clamp(from + (0.5 - pressed) * 70, 8, 92) + '%');
+  }
   button.setAttribute('data-light-sweep', '');
   const sweep = button.animate(
     [{'--sweep-progress': 0}, {'--sweep-progress': 1, offset: .58}, {'--sweep-progress': 0}],
@@ -491,9 +532,7 @@ function sweepButtonLight(button) {
   }, () => {});
 }
 
-function updatePress({clientX, clientY}) {
-  const {control, bounds, thumbSize} = press;
-  press.pointer = {clientX, clientY};
+function pressedFace({control, bounds, thumbSize}) {
   let {left, top, width, height} = bounds;
   if (thumbSize) {
     const ratio = (control.valueAsNumber - Number(control.min || 0)) / (Number(control.max || 100) - Number(control.min || 0));
@@ -501,6 +540,13 @@ function updatePress({clientX, clientY}) {
     top += (height - thumbSize) / 2;
     width = height = thumbSize;
   }
+  return {left, top, width, height};
+}
+
+function updatePress({clientX, clientY}) {
+  const {control} = press;
+  press.pointer = {clientX, clientY};
+  const {left, top, width, height} = pressedFace(press);
   const x = reducedMotion.matches ? .5 : clamp((clientX - left) / width, 0, 1);
   const y = reducedMotion.matches ? .5 : clamp((clientY - top) / height, 0, 1);
   const angle = 90 + Math.atan2(.5 - y, .5 - x) * 180 / Math.PI;
@@ -523,13 +569,16 @@ function releasePress() {
 
 const proposedControls = document.querySelector('.modern');
 proposedControls.addEventListener('pointerdown', event => {
-  const control = event.target.closest(':is(button,input[type=range]):not(:disabled)');
+  const control = event.target.closest(':is(button,input[type=range]):not(:disabled)') ??
+    (event.target.matches('.card') ? event.target : null);
   if (!control || event.button !== 0 || !event.isPrimary || press) return;
   const thumbSize = control.type === 'range' ? parseFloat(getComputedStyle(control).getPropertyValue('--thumb-size')) : 0;
   press = {control, bounds: control.getBoundingClientRect(), thumbSize, id: event.pointerId};
   updatePress(event);
   control.setAttribute('data-pressing', '');
-  if (control.matches('button')) sweepButtonLight(control);
+  if (control.matches('button,input[type=range]')) {
+    sweepButtonLight(control, event.clientX, event.clientY, pressedFace(press));
+  }
 });
 proposedControls.addEventListener('input', event => {
   if (press?.control === event.target) updatePress(press.pointer);
@@ -544,7 +593,7 @@ for (const type of ['pointerup', 'pointercancel']) {
 }
 addEventListener('blur', releasePress);
 
-for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], [data-osd-track], button, .paper-field, .modern input[type=range]')) {
+for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], [data-osd-track], button, .modern input[type=range]')) {
   const rest = surface.matches('button') ? [32, 7] : [15, 0];
   const output = surface.closest('[data-output-light]');
   const pointerTarget = output ? document.documentElement : surface;

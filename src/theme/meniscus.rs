@@ -586,6 +586,13 @@ pub struct Controls {
 #[cfg_attr(test, derive(PartialEq))]
 pub struct ControlLighting {
     pub press_shade: Opacity,
+    pub panel_press_shade: Opacity,
+    pub panel_press_offset: f32,
+    pub panel_wash: Opacity,
+    pub cursor_halo: Opacity,
+    pub level_well: Opacity,
+    pub cursor_halo_radius: f32,
+    pub press_light_travel: Opacity,
     pub panel_rim: Opacity,
     pub nested_rim: Opacity,
     pub button_share: Opacity,
@@ -1014,6 +1021,13 @@ impl Default for Controls {
             slider: Slider::default(),
             lighting: ControlLighting {
                 press_shade: Opacity::from_percent(22),
+                panel_press_shade: Opacity::from_percent(12),
+                panel_press_offset: 1.,
+                panel_wash: Opacity::from_percent(12),
+                cursor_halo: Opacity::from_percent(10),
+                level_well: Opacity::from_percent(24),
+                cursor_halo_radius: 85.,
+                press_light_travel: Opacity::from_percent(70),
                 panel_rim: Opacity::from_percent(41),
                 nested_rim: Opacity::from_percent(100),
                 button_share: Opacity::from_percent(65),

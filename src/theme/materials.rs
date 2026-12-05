@@ -26,7 +26,7 @@ use gpui_kit::{
 use crate::theme::depth::{self, Card};
 use crate::theme::meniscus::{Rim, Shadow};
 use crate::theme::tokens::{SelectionToken, Shape};
-use crate::theme::{Color, ControlState, MaterialType, Tokens, controls};
+use crate::theme::{Color, ControlState, MaterialType, Opacity, Tokens, controls};
 
 /// The colour emoji family that UI text falls back to.
 pub const EMOJI_FONT_FAMILY: &str = "Noto Color Emoji";
@@ -352,6 +352,7 @@ pub(super) fn light_angle([x, y]: [f32; 2]) -> f32 {
 pub(crate) struct SurfaceLight {
     motion: Rc<Cell<Option<LightMove>>>,
     visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
+    hovered: Rc<Cell<bool>>,
 }
 
 #[derive(Clone, Copy)]
@@ -485,6 +486,29 @@ impl SurfaceLight {
         drawn_surface_rim(radius, light, dark, self.clone())
     }
 
+    pub(crate) fn halo(&self, radius: f32, tokens: &Tokens) -> Option<impl IntoElement + use<>> {
+        let halo = CursorHalo::from_tokens(tokens)?;
+        let direction = self.clone();
+        Some(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let card = Card {
+                        left: 0.,
+                        top: 0.,
+                        width: f32::from(bounds.size.width),
+                        height: f32::from(bounds.size.height),
+                        radius,
+                        pointer: None,
+                    };
+                    halo.paint(card, bounds.origin, &direction, window);
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
+    }
+
     pub(crate) fn track(
         &self,
         element: Stateful<Div>,
@@ -504,9 +528,11 @@ impl SurfaceLight {
                 moving.aim_at(bounds, event.position, follow, window);
             })
             .on_hover(move |hovered, window, _| {
+                leaving.hovered.set(*hovered);
                 if !*hovered {
                     leaving.aim(REST_LIGHT, settle, window);
                 }
+                window.refresh();
             })
     }
 }
@@ -520,8 +546,10 @@ pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) ->
     let meniscus = tokens.meniscus();
     let width = meniscus.droplet.rim_light.width;
     let shade = to_rgba(meniscus.paper.edge);
-    let light = to_rgba(meniscus.frost.rim.light);
-    let dark = to_rgba(meniscus.frost.rim.dark);
+    let (dark, light) = soften_rim((
+        to_rgba(meniscus.frost.rim.dark),
+        to_rgba(meniscus.frost.rim.light),
+    ));
     lit_edge(
         field,
         tokens,
@@ -532,7 +560,12 @@ pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) ->
             let edge = depth::inset(&outline, width * 1.5);
             let stroke = || PathBuilder::stroke(px(width));
             if let Ok(path) = outline_path(bounds.origin, &inner, stroke()) {
-                window.paint_path(path, shade);
+                let recess = linear_gradient(
+                    light_angle(REST_LIGHT),
+                    linear_color_stop(shade, 0.),
+                    linear_color_stop(Rgba { a: 0., ..shade }, 0.65),
+                );
+                window.paint_path(path, recess);
             }
             if let Ok(path) = outline_path(bounds.origin, &edge, stroke()) {
                 window.paint_path(path, rim_gloss(light, dark, light_angle(position)));
@@ -546,7 +579,13 @@ pub(crate) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
     let rim = tokens.meniscus().frost.rim;
     let light = to_rgba(rim.light);
     let dark = to_rgba(rim.dark);
+    let well = tokens
+        .meniscus()
+        .glass
+        .tint
+        .with_opacity(tokens.controls.lighting.level_well);
     let row = row
+        .bg(to_rgba(well))
         .shadow(controls::contact_shadow(tokens))
         .child(surface_rim(
             radius,
@@ -722,6 +761,24 @@ fn paint_edge_glint(
     );
 }
 
+pub(super) fn paint_inset_shade(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    radius: f32,
+    inset: f32,
+    fill: Background,
+) {
+    let outline = rounded_outline(bounds, radius);
+    let mut inner = outline_points(bounds.origin, &depth::inset(&outline, inset));
+    inner.reverse();
+    let mut path = PathBuilder::fill();
+    path.add_polygon(&outline_points(bounds.origin, &outline), true);
+    path.add_polygon(&inner, true);
+    if let Ok(path) = path.build() {
+        window.paint_path(path, fill);
+    }
+}
+
 fn paint_tint(
     window: &mut Window,
     origin: gpui_kit::Point<Pixels>,
@@ -794,6 +851,84 @@ pub fn rimmed(
         .child(content)
 }
 
+#[derive(Clone, Copy)]
+struct CursorHalo {
+    opacity: Opacity,
+    radius: f32,
+}
+
+impl CursorHalo {
+    fn from_tokens(tokens: &Tokens) -> Option<Self> {
+        let preferences = tokens.preferences();
+        let lighting = tokens.controls.lighting;
+        (preferences.cursor_halo
+            && !preferences.reduced_motion
+            && !preferences.high_contrast
+            && !preferences.reduced_transparency
+            && lighting.cursor_halo_radius > 0.)
+            .then_some(Self {
+                opacity: lighting.cursor_halo,
+                radius: lighting.cursor_halo_radius,
+            })
+    }
+
+    fn paint(
+        self,
+        card: Card,
+        origin: Point<Pixels>,
+        direction: &SurfaceLight,
+        window: &mut Window,
+    ) {
+        let strength = if direction.visibility.get().is_some() {
+            direction.opacity(window)
+        } else {
+            f32::from(u8::from(direction.hovered.get()))
+        };
+        if strength == 0. || card.width <= 0. || card.height <= 0. {
+            return;
+        }
+        let [x, y] = direction.position(window);
+        let center = [x * card.width, y * card.height];
+        let corner = card.radius.min(card.width.min(card.height) / 2.);
+        let core = f32::from(self.opacity.percent()) / 100. * strength;
+        // Draw nested bands and project their vertices into the rounded card.
+        // This clips the light at the silhouette without a separate blur surface.
+        let mut clear = 1.;
+        for ring in (1_u8..=12).rev() {
+            let share = f32::from(ring) / 12.;
+            let radius = self.radius * share;
+            let target = 1. - core * (1. - share * 0.94).powi(2);
+            let alpha = 1. - target / clear;
+            clear = target;
+            let points: Vec<_> = (0..48)
+                .map(|step| {
+                    let theta = std::f32::consts::TAU * step as f32 / 48.;
+                    let (sin, cos) = theta.sin_cos();
+                    let mut x = (center[0] + cos * radius).clamp(0., card.width);
+                    let mut y = (center[1] + sin * radius).clamp(0., card.height);
+                    let cx = x.clamp(corner, card.width - corner);
+                    let cy = y.clamp(corner, card.height - corner);
+                    let distance = (x - cx).hypot(y - cy);
+                    if distance > corner {
+                        x = cx + (x - cx) * corner / distance;
+                        y = cy + (y - cy) * corner / distance;
+                    }
+                    [x + card.left, y + card.top]
+                })
+                .collect();
+            if let Ok(path) = outline_path(origin, &points, PathBuilder::fill()) {
+                window.paint_path(
+                    path,
+                    Rgba {
+                        a: alpha,
+                        ..to_rgba(Color::white())
+                    },
+                );
+            }
+        }
+    }
+}
+
 /// The depth of one frost card: its two-stage shadow, its tint, its inner
 /// and outer rims, and its nub. §2.3
 ///
@@ -838,6 +973,7 @@ impl FrostDepth {
         surface: Size<Pixels>,
         tokens: &Tokens,
         window: &mut Window,
+        press: Option<Rc<Cell<f32>>>,
     ) -> impl IntoElement + use<> {
         let frost = tokens.meniscus().frost;
         let outline = card.outline();
@@ -854,12 +990,29 @@ impl FrostDepth {
         let light = to_rgba(frost.rim.light);
         let direction = self.light.clone();
         let gain = f32::from(tokens.controls.lighting.panel_rim.percent()) / 100.;
+        let wash = to_rgba(Color::white().with_opacity(tokens.controls.lighting.panel_wash));
+        let halo = CursorHalo::from_tokens(tokens);
+        let sink = if tokens.preferences().reduced_motion {
+            0.
+        } else {
+            tokens.controls.lighting.panel_press_offset
+        };
         canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
                 if let Some(shadow) = shadow {
-                    let _ =
-                        window.paint_image(bounds, bounds, Corners::default(), shadow, 0, false);
+                    let mut shadow_bounds = bounds;
+                    if let Some(press) = &press {
+                        shadow_bounds.origin.y -= px(sink * press.get());
+                    }
+                    let _ = window.paint_image(
+                        shadow_bounds,
+                        bounds,
+                        Corners::default(),
+                        shadow,
+                        0,
+                        false,
+                    );
                 }
                 paint_tint(window, bounds.origin, &outline, tint, None);
                 if high_contrast {
@@ -870,13 +1023,20 @@ impl FrostDepth {
                     ) {
                         window.paint_path(path, edge);
                     }
-                } else if direction.opacity(window) > 0. {
+                } else {
+                    if let Ok(path) = outline_path(bounds.origin, &outline, PathBuilder::fill()) {
+                        paint_edge_glint(window, path, wash, REST_LIGHT);
+                    }
+                    if let Some(halo) = halo {
+                        halo.paint(card, bounds.origin, &direction, window);
+                    }
+                    let opacity = direction.opacity(window);
+                    if opacity == 0. {
+                        return;
+                    }
                     let position = direction.position(window);
                     let light = Rgba {
-                        a: light.a
-                            * controls::rim_light_scale(window, cx)
-                            * gain
-                            * direction.opacity(window),
+                        a: light.a * controls::rim_light_scale(window, cx) * gain * opacity,
                         ..light
                     };
                     let outer = outline_points(bounds.origin, &outline);

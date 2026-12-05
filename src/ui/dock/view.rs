@@ -453,7 +453,11 @@ impl Render for Dock {
                 self.light.clone(),
                 (rim.1.is_some() && fill.a < 1.)
                     .then_some(tokens.meniscus().droplet.rim_light.width),
-                dock,
+                div()
+                    .relative()
+                    .size_full()
+                    .children(self.light.halo(radius, &tokens))
+                    .child(dock),
             ))
             .into_any_element()
     }

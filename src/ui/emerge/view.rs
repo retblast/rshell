@@ -714,7 +714,6 @@ impl Emerge {
                 window.set_background_appearance(gpui_kit::WindowBackgroundAppearance::Transparent);
             }
         }
-        let depth = self.depth.element(shape, surface, tokens, window);
         // The content stays inside the inner rim, the card's outermost px.
         let content = div()
             .id("frost-light-input")
@@ -726,6 +725,14 @@ impl Emerge {
             .p(px(1.))
             .occlude()
             .child(content);
+        let (content, press) = if blob.is_none() && !tokens.preferences().high_contrast {
+            let (content, press) =
+                crate::theme::controls::press_panel(content, card, shape.radius, tokens);
+            (content, Some(press))
+        } else {
+            (content, None)
+        };
+        let depth = self.depth.element(shape, surface, tokens, window, press);
         let content = content.when(!self.output_light, |content| {
             self.depth.light.track(content, card, tokens)
         });

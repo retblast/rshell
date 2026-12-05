@@ -941,6 +941,15 @@ impl SettingsPanel {
                 }),
                 tokens,
             ))
+            .child(toggle_row(
+                "Cursor halo",
+                self.appearance.cursor_halo,
+                cx.listener(|panel, _, _, cx| {
+                    panel.appearance.cursor_halo = !panel.appearance.cursor_halo;
+                    cx.notify();
+                }),
+                tokens,
+            ))
             .child(
                 div()
                     .text_color(secondary)

@@ -525,7 +525,7 @@ impl Render for Pill {
         };
         let depth = self
             .depth
-            .element(layout.card(), surface, pill_tokens, window);
+            .element(layout.card(), surface, pill_tokens, window, None);
         let content = match &self.notice {
             Notice::Level { label, percent } => div()
                 .flex()

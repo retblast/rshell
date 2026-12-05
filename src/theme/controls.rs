@@ -34,13 +34,14 @@ use gpui_kit::{
 
 use crate::theme::color::Opacity;
 use crate::theme::materials::{
-    bar_edge, blend_toward, light_angle, lit_edge, paper_bevel, radius, resolve_style, to_rgba,
+    bar_edge, blend_toward, light_angle, lit_edge, paint_inset_shade, paper_bevel, radius,
+    resolve_style, to_rgba,
 };
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Segmented, ShadowLayer, Slider, Toggle,
 };
 use crate::theme::tokens::FocusToken;
-use crate::theme::{Color, ControlState, MaterialType, Tokens};
+use crate::theme::{Color, ControlState, CubicBezier, MaterialType, Tokens};
 
 /// The width of the edge every control keeps, drawn or not, so a control
 /// does not move when a state gives it a border.
@@ -937,9 +938,18 @@ impl HoverFade {
         if self.from == self.target || duration.is_zero() {
             return self.target;
         }
-        let progress =
-            (now.duration_since(self.started).as_secs_f32() / duration.as_secs_f32()).min(1.);
-        self.from + (self.target - self.from) * progress
+        self.from + (self.target - self.from) * self.progress(now, duration)
+    }
+
+    fn progress(self, now: Instant, duration: Duration) -> f32 {
+        if duration.is_zero() {
+            return 1.;
+        }
+        (now.duration_since(self.started).as_secs_f32() / duration.as_secs_f32()).min(1.)
+    }
+
+    fn eased(self, now: Instant, duration: Duration, ease: CubicBezier) -> f32 {
+        self.from + (self.target - self.from) * ease.ease(self.progress(now, duration))
     }
 }
 
@@ -1060,6 +1070,7 @@ fn selection_slide(
 struct Pressure {
     state: Rc<RefCell<Option<Rc<Cell<PressureState>>>>>,
     duration: Duration,
+    ease: CubicBezier,
 }
 
 #[derive(Clone, Copy)]
@@ -1069,10 +1080,10 @@ struct PressureState {
 }
 
 impl PressureState {
-    fn target(&mut self, target: f32, duration: Duration) {
+    fn target(&mut self, target: f32, duration: Duration, ease: CubicBezier) {
         let now = Instant::now();
         self.fade = HoverFade {
-            from: self.fade.amount(now, duration),
+            from: self.fade.eased(now, duration, ease),
             target,
             started: now,
         };
@@ -1089,17 +1100,34 @@ impl Pressure {
         Self {
             state: Rc::default(),
             duration,
+            ease: tokens.motion.ease_out,
         }
     }
 
     fn track(&self, control: Stateful<Div>) -> Stateful<Div> {
+        self.track_where(control, true, |_| true)
+    }
+
+    fn track_where(
+        &self,
+        control: Stateful<Div>,
+        sweep: bool,
+        accepts: impl Fn(Point<Pixels>) -> bool + 'static,
+    ) -> Stateful<Div> {
         let link = self.state.clone();
         let duration = self.duration;
-        control.on_mouse_down(MouseButton::Left, move |event, window, _| {
-            if let Some(state) = link.borrow().as_ref() {
+        let ease = self.ease;
+        control.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+            if accepts(event.position)
+                && let Some(state) = link.borrow().as_ref()
+            {
+                if sweep {
+                    cx.default_global::<ButtonLightFocus>().press =
+                        Some((window.window_handle(), event.position, Instant::now()));
+                }
                 let mut press = state.get();
                 press.position = event.position;
-                press.target(1., duration);
+                press.target(1., duration, ease);
                 state.set(press);
                 window.refresh();
             }
@@ -1107,10 +1135,27 @@ impl Pressure {
     }
 
     fn layer(&self, radius: f32, tokens: &Tokens) -> impl IntoElement + use<> {
+        self.shade(radius, tokens, None)
+    }
+
+    fn shade(
+        &self,
+        radius: f32,
+        tokens: &Tokens,
+        panel: Option<(f32, Rc<Cell<f32>>)>,
+    ) -> impl IntoElement + use<> {
         let link = self.state.clone();
         let reduced = tokens.preferences().reduced_motion;
         let duration = self.duration;
-        let shade = to_rgba(Color::black().with_opacity(tokens.controls.lighting.press_shade));
+        let lighting = tokens.controls.lighting;
+        let opacity = if panel.is_some() {
+            lighting.panel_press_shade
+        } else {
+            lighting.press_shade
+        };
+        let shade = to_rgba(Color::black().with_opacity(opacity));
+        let ease = self.ease;
+        let visual = panel.as_ref().map(|(_, progress)| progress.clone());
         canvas(
             move |_, window, _| {
                 window.with_global_id("press-depth".into(), |id, window| {
@@ -1125,14 +1170,17 @@ impl Pressure {
                                 position: Point::default(),
                             }))
                         });
+                        let amount = state.get().fade.eased(Instant::now(), duration, ease);
+                        if let Some(visual) = &visual {
+                            visual.set(amount);
+                        }
                         link.replace(Some(state.clone()));
-                        (state.clone(), state)
+                        ((state.clone(), amount), state)
                     })
                 })
             },
-            move |bounds, state, window, _| {
+            move |bounds, (state, amount), window, _| {
                 let press = state.get();
-                let amount = press.fade.amount(Instant::now(), duration);
                 if press.fade.target == 1. {
                     let moving = state.clone();
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
@@ -1140,7 +1188,7 @@ impl Pressure {
                             let mut press = moving.get();
                             press.position = event.position;
                             if event.pressed_button != Some(MouseButton::Left) {
-                                press.target(0., duration);
+                                press.target(0., duration, ease);
                             }
                             moving.set(press);
                             window.refresh();
@@ -1149,7 +1197,7 @@ impl Pressure {
                     window.on_mouse_event(move |event: &MouseUpEvent, phase, window, _| {
                         if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
                             let mut press = state.get();
-                            press.target(0., duration);
+                            press.target(0., duration, ease);
                             state.set(press);
                             window.refresh();
                         }
@@ -1172,6 +1220,10 @@ impl Pressure {
                             linear_color_stop(Rgba { a: 0., ..depth }, 0.85),
                         )
                     };
+                    if let Some((inset, _)) = &panel {
+                        paint_inset_shade(window, bounds, radius, *inset, fill);
+                        return;
+                    }
                     let corner = px(radius).min(bounds.size.height / 2.);
                     window.paint_quad(quad(
                         bounds,
@@ -1204,14 +1256,45 @@ pub(crate) fn press_button(control: Stateful<Div>, radius: f32, tokens: &Tokens)
         .child(pressure.layer(radius, tokens))
 }
 
+/// Panel padding takes a shallow press. The content and its hitboxes stay fixed.
+pub(crate) fn press_panel(
+    control: Stateful<Div>,
+    card: Bounds<Pixels>,
+    radius: f32,
+    tokens: &Tokens,
+) -> (Stateful<Div>, Rc<Cell<f32>>) {
+    let pressure = Pressure::new(tokens);
+    let progress = Rc::new(Cell::new(0.));
+    // The tightest frost view has 12 px of padding (the notification card).
+    // Leave room for focus rings beside its content.
+    let padding = tokens.meniscus().spacing.scale[2].min(8.);
+    let inset = px(padding);
+    let inside = Bounds::new(
+        card.origin + point(inset, inset),
+        size(
+            (card.size.width - inset * 2.).max(px(0.)),
+            (card.size.height - inset * 2.).max(px(0.)),
+        ),
+    );
+    let control = pressure
+        .track_where(control, false, move |at| {
+            card.contains(&at) && !inside.contains(&at)
+        })
+        .child(pressure.shade(radius, tokens, Some((padding / 2., progress.clone()))));
+    (control, progress)
+}
+
 #[derive(Default)]
-struct ButtonLightFocus(Option<(AnyWindowHandle, Weak<Cell<HoverFade>>, Duration)>);
+struct ButtonLightFocus {
+    hover: Option<(AnyWindowHandle, Weak<Cell<HoverFade>>, Duration)>,
+    press: Option<(AnyWindowHandle, Point<Pixels>, Instant)>,
+}
 
 impl Global for ButtonLightFocus {}
 
 pub(super) fn rim_light_scale(window: &Window, cx: &mut App) -> f32 {
     let focus = cx.default_global::<ButtonLightFocus>();
-    let Some((owner, hover, duration)) = &focus.0 else {
+    let Some((owner, hover, duration)) = &focus.hover else {
         return 1.;
     };
     if *owner != window.window_handle() {
@@ -1221,6 +1304,33 @@ pub(super) fn rim_light_scale(window: &Window, cx: &mut App) -> f32 {
         let amount = hover.get().amount(Instant::now(), *duration);
         1. - 0.4 * amount
     })
+}
+
+fn swept_light(
+    window: &mut Window,
+    cx: &mut App,
+    bounds: Bounds<Pixels>,
+    aim: [f32; 2],
+    motion: (Duration, CubicBezier),
+    travel: f32,
+) -> [f32; 2] {
+    let Some((owner, at, start)) = cx.default_global::<ButtonLightFocus>().press else {
+        return aim;
+    };
+    let (duration, curve) = motion;
+    let elapsed = start.elapsed();
+    if owner != window.window_handle() || !bounds.contains(&at) || elapsed >= duration {
+        return aim;
+    }
+    window.request_animation_frame();
+    let progress = elapsed.as_secs_f32() / duration.as_secs_f32();
+    let sweep = if progress < 0.5 {
+        curve.ease(progress * 2.)
+    } else {
+        1. - curve.ease(progress * 2. - 1.)
+    };
+    let pressed = press_position(bounds, at);
+    std::array::from_fn(|axis| (aim[axis] + (0.5 - pressed[axis]) * sweep * travel).clamp(0., 1.))
 }
 
 fn fade_hover(
@@ -1242,6 +1352,8 @@ fn fade_hover(
     let pointer_light = !high_contrast && !tokens.preferences().reduced_motion;
     let glint = to_rgba(Color::white());
     let light = tokens.control_light();
+    let sweep_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+    let sweep_travel = f32::from(tokens.controls.lighting.press_light_travel.percent()) / 100.;
     let fill = canvas(
         move |_, window, _| {
             window.with_global_id("hover-fade".into(), |id, window| {
@@ -1264,7 +1376,7 @@ fn fade_hover(
                 })
             })
         },
-        move |bounds, amount, window, _| {
+        move |bounds, amount, window, cx| {
             let corner = px(radius).min(bounds.size.width.min(bounds.size.height) / 2.);
             window.paint_quad(quad(
                 bounds,
@@ -1295,6 +1407,12 @@ fn fade_hover(
                     } else {
                         light * amount
                     };
+                    let aim = [x + (aim_x - x) * travel, y + (aim_y - y) * travel];
+                    let [x, y] = if pointer_light {
+                        swept_light(window, cx, bounds, aim, sweep_motion, sweep_travel)
+                    } else {
+                        aim
+                    };
                     paint_glint(
                         window,
                         bounds,
@@ -1302,8 +1420,8 @@ fn fade_hover(
                             a: color.a * opacity,
                             ..color
                         },
-                        x + (aim_x - x) * travel,
-                        y + (aim_y - y) * travel,
+                        x,
+                        y,
                     );
                 }
             }
@@ -1337,15 +1455,12 @@ fn fade_hover(
                                 started: now,
                             });
                             if *hovered && !high_contrast {
-                                cx.default_global::<ButtonLightFocus>().0 =
+                                cx.default_global::<ButtonLightFocus>().hover =
                                     Some((window.window_handle(), Rc::downgrade(state), duration));
                             }
                             window.refresh();
                         }
                     }
-                })
-                .when(pressed.is_some(), |layer| {
-                    layer.group_active("hover-fade-press", |style| style.opacity(0.))
                 })
                 .child(fill),
         )
@@ -1487,11 +1602,20 @@ fn droplet_glint(
     hover_only: bool,
 ) -> Stateful<Div> {
     let light = tokens.control_light();
+    let sweep_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+    let sweep_travel = f32::from(tokens.controls.lighting.press_light_travel.percent()) / 100.;
+    let follow = !tokens.preferences().reduced_motion;
     lit_edge(
         knob,
         tokens,
         hover_only,
-        move |bounds, [x, y], opacity, window, _| {
+        move |bounds, [x, y], opacity, window, cx| {
+            let aim = [x.clamp(0.28, 0.72), y.clamp(0.28, 0.72)];
+            let [x, y] = if follow {
+                swept_light(window, cx, bounds, aim, sweep_motion, sweep_travel)
+            } else {
+                aim
+            };
             paint_glint(
                 window,
                 bounds,

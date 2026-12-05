@@ -67,6 +67,9 @@ pub struct AppearanceSettings {
     pub reduced_motion: bool,
     pub wallpaper_accent: bool,
 
+    /// Add a soft halo under the pointer on translucent surfaces.
+    pub cursor_halo: bool,
+
     /// The least glass tint opacity in percent. Text contrast may raise it.
     pub glass_opacity: Knob,
 
@@ -138,6 +141,7 @@ impl AppearanceSettings {
             power_saver: preferences.power_saver,
             reduced_motion: preferences.reduced_motion,
             wallpaper_accent: false,
+            cursor_halo: preferences.cursor_halo,
             glass_opacity: knob(preferences.glass_opacity.map(u8::from)),
             frost_opacity: knob(preferences.frost_opacity.map(u8::from)),
             min_corner_radius: knob(preferences.min_corner_radius),
@@ -151,6 +155,7 @@ impl AppearanceSettings {
             high_contrast: self.high_contrast,
             power_saver: self.power_saver,
             reduced_motion: self.reduced_motion,
+            cursor_halo: self.cursor_halo,
             glass_opacity: self.glass_opacity.value().map(Opacity::from_percent),
             frost_opacity: self.frost_opacity.value().map(Opacity::from_percent),
             min_corner_radius: self.min_corner_radius.value(),
@@ -633,6 +638,7 @@ mod tests {
             high_contrast: false,
             power_saver: true,
             reduced_motion: false,
+            cursor_halo: true,
             glass_opacity: Some(Opacity::from_percent(70)),
             frost_opacity: None,
             min_corner_radius: Some(4),
@@ -750,8 +756,7 @@ mod tests {
     #[test]
     fn test_services_shell_config_appearance_knobs_round_trip_through_json() -> Result<()> {
         // -- Setup & Fixtures
-        let body =
-            r#"{"appearance":{"glass_opacity":70,"frost_opacity":"auto","min_corner_radius":4}}"#;
+        let body = r#"{"appearance":{"glass_opacity":70,"frost_opacity":"auto","min_corner_radius":4,"cursor_halo":true}}"#;
 
         // -- Exec
         let config: ShellConfig = serde_json::from_str(body)?;
@@ -766,6 +771,7 @@ mod tests {
         assert_eq!(preferences.glass_opacity, Some(Opacity::from_percent(70)));
         assert_eq!(preferences.frost_opacity, None);
         assert_eq!(preferences.min_corner_radius, Some(4));
+        assert!(preferences.cursor_halo);
 
         Ok(())
     }
