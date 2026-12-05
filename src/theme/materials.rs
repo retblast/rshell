@@ -18,9 +18,9 @@ use std::{
 };
 
 use gpui_kit::{
-    Background, Bounds, Corners, Div, IntoElement, PathBuilder, Pixels, Point, RenderImage, Rgba,
-    Role, Size, Stateful, Window, WindowBackgroundAppearance, canvas, div, linear_color_stop,
-    linear_gradient, point, prelude::*, px,
+    Background, Bounds, ContentMask, Corners, Div, IntoElement, PathBuilder, Pixels, Point,
+    RenderImage, Rgba, Role, Size, Stateful, Window, WindowBackgroundAppearance, canvas, div,
+    linear_color_stop, linear_gradient, point, prelude::*, px, size,
 };
 
 use crate::theme::depth::{self, Card};
@@ -237,6 +237,7 @@ fn interactive_control(
     let control = div()
         .id(id)
         .role(Role::Button)
+        .relative()
         .h(px(tokens.controls.target))
         .px_2()
         .flex()
@@ -259,6 +260,9 @@ fn interactive_control(
                 .hover(move |style| style.bg(hovered))
                 .active(move |style| style.bg(pressed))
         });
+    let control = control.when(state != ControlState::Disabled, |control| {
+        controls::glass_control_light(control, tokens)
+    });
     if kind == MaterialType::Droplet {
         controls::droplet_focus(control, radius, tokens)
     } else {
@@ -346,28 +350,33 @@ fn soften_rim((dark, light): (Rgba, Rgba)) -> (Rgba, Rgba) {
     )
 }
 
-/// The direction of the light across a surface, from the upper-left at rest.
-const REST_LIGHT: f32 = 135.;
+/// The normalized position of the highlight at the upper-left edge.
+const REST_LIGHT: [f32; 2] = [0.15, 0.];
+
+fn light_angle([x, y]: [f32; 2]) -> f32 {
+    (0.5 - y).atan2(0.5 - x).to_degrees() + 90.
+}
 
 #[derive(Clone, Default)]
 pub(crate) struct SurfaceLight(Rc<Cell<Option<LightMove>>>);
 
 #[derive(Clone, Copy)]
 struct LightMove {
-    from: f32,
-    to: f32,
+    from: [f32; 2],
+    to: [f32; 2],
     start: Instant,
     duration: Duration,
 }
 
 impl LightMove {
-    fn angle(self, now: Instant) -> f32 {
+    fn position(self, now: Instant) -> [f32; 2] {
         if self.duration.is_zero() {
             return self.to;
         }
         let t =
             (now.duration_since(self.start).as_secs_f32() / self.duration.as_secs_f32()).min(1.);
-        self.from + (self.to - self.from) * (1. - (1. - t).powi(3))
+        let eased = 1. - (1. - t).powi(3);
+        std::array::from_fn(|axis| self.from[axis] + (self.to[axis] - self.from[axis]) * eased)
     }
 }
 
@@ -396,34 +405,29 @@ impl SurfaceLight {
         duration: Duration,
         window: &mut Window,
     ) {
-        let offset = bounds.center() - position;
+        let offset = position - bounds.origin;
         let x = f32::from(offset.x) / f32::from(bounds.size.width.max(px(1.)));
         let y = f32::from(offset.y) / f32::from(bounds.size.height.max(px(1.)));
-        if x != 0. || y != 0. {
-            self.aim(y.atan2(x).to_degrees() + 90., duration, window);
-        }
+        self.aim([x.clamp(0., 1.), y.clamp(0., 1.)], duration, window);
     }
 
-    fn aim(&self, target: f32, duration: Duration, window: &mut Window) {
+    fn aim(&self, target: [f32; 2], duration: Duration, window: &mut Window) {
         let now = Instant::now();
         let previous = self.0.get();
-        if previous.is_some_and(|motion| (motion.to - target).rem_euclid(360.) == 0.) {
+        if previous.map_or(REST_LIGHT, |motion| motion.to) == target {
             return;
         }
-        let from = previous.map_or(REST_LIGHT, |motion| motion.angle(now));
-        let offset = (target - from + 180.).rem_euclid(360.) - 180.;
-        if offset != 0. {
-            self.0.set(Some(LightMove {
-                from,
-                to: from + offset,
-                start: now,
-                duration,
-            }));
-            window.refresh();
-        }
+        let from = previous.map_or(REST_LIGHT, |motion| motion.position(now));
+        self.0.set(Some(LightMove {
+            from,
+            to: target,
+            start: now,
+            duration,
+        }));
+        window.refresh();
     }
 
-    fn angle(&self, window: &mut Window) -> f32 {
+    pub(super) fn position(&self, window: &mut Window) -> [f32; 2] {
         let Some(motion) = self.0.get() else {
             return REST_LIGHT;
         };
@@ -431,7 +435,7 @@ impl SurfaceLight {
         if now.duration_since(motion.start) < motion.duration {
             window.request_animation_frame();
         }
-        motion.angle(now).rem_euclid(360.)
+        motion.position(now)
     }
 
     pub(crate) fn rim(&self, radius: f32, light: Rgba, dark: Rgba) -> impl IntoElement + use<> {
@@ -475,7 +479,7 @@ pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) ->
     let shade = to_rgba(meniscus.paper.edge);
     let light = to_rgba(meniscus.frost.rim.light);
     let dark = to_rgba(meniscus.frost.rim.dark);
-    lit_edge(field, tokens, false, move |bounds, angle, window, _| {
+    lit_edge(field, tokens, false, move |bounds, position, window, _| {
         let outline = rounded_outline(bounds, radius);
         let inner = depth::inset(&outline, width * 2.5);
         let edge = depth::inset(&outline, width * 1.5);
@@ -484,7 +488,7 @@ pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) ->
             window.paint_path(path, shade);
         }
         if let Ok(path) = outline_path(bounds.origin, &edge, stroke()) {
-            window.paint_path(path, rim_gloss(light, dark, angle));
+            window.paint_path(path, rim_gloss(light, dark, light_angle(position)));
         }
     })
 }
@@ -504,7 +508,7 @@ pub(crate) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
             },
             dark,
         ));
-    lit_edge(row, tokens, true, move |bounds, angle, window, cx| {
+    lit_edge(row, tokens, true, move |bounds, position, window, cx| {
         let outline = rounded_outline(bounds, radius);
         let edge = depth::inset(&outline, 0.5);
         let light = Rgba {
@@ -512,16 +516,19 @@ pub(crate) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
             ..light
         };
         if let Ok(path) = outline_path(bounds.origin, &edge, PathBuilder::stroke(px(1.))) {
-            window.paint_path(path, rim_gloss(light, Rgba { a: 0., ..light }, angle));
+            window.paint_path(
+                path,
+                rim_gloss(light, Rgba { a: 0., ..light }, light_angle(position)),
+            );
         }
     })
 }
 
-fn lit_edge(
+pub(super) fn lit_edge(
     element: Stateful<Div>,
     tokens: &Tokens,
     upper_bevel: bool,
-    paint: impl Fn(Bounds<Pixels>, f32, &mut Window, &mut gpui_kit::App) + 'static,
+    paint: impl Fn(Bounds<Pixels>, [f32; 2], &mut Window, &mut gpui_kit::App) + 'static,
 ) -> Stateful<Div> {
     let preferences = tokens.preferences();
     if preferences.high_contrast {
@@ -546,32 +553,43 @@ fn lit_edge(
             })
         },
         move |bounds, direction, window, cx| {
-            let angle = direction.angle(window);
-            paint(bounds, angle, window, cx);
+            let position = direction.position(window);
+            paint(bounds, position, window, cx);
         },
     )
     .absolute()
     .inset_0();
-    element
-        .child(edge)
-        .when(!preferences.reduced_motion, |element| {
-            element
-                .on_mouse_move(move |event, window, _| {
-                    if let Some((bounds, light)) = moving.borrow().as_ref() {
-                        let mut position = event.position;
-                        if upper_bevel {
-                            position.y =
-                                position.y.min(bounds.origin.y + bounds.size.height * 0.42);
+    element.child(
+        div()
+            .id("reflection-target")
+            .absolute()
+            .inset_0()
+            .when(!preferences.reduced_motion, |target| {
+                target
+                    .on_mouse_move(move |event, window, _| {
+                        if let Some((bounds, light)) = moving.borrow().as_ref() {
+                            let mut position = event.position;
+                            if upper_bevel {
+                                let side =
+                                    (position.x - bounds.left()).min(bounds.right() - position.x);
+                                let end =
+                                    (position.y - bounds.top()).min(bounds.bottom() - position.y);
+                                if end < side {
+                                    position.y =
+                                        position.y.min(bounds.origin.y + bounds.size.height * 0.42);
+                                }
+                            }
+                            light.aim_at(*bounds, position, follow, window);
                         }
-                        light.aim_at(*bounds, position, follow, window);
-                    }
-                })
-                .on_hover(move |hovered, window, _| {
-                    if !*hovered && let Some((_, light)) = leaving.borrow().as_ref() {
-                        light.aim(REST_LIGHT, settle, window);
-                    }
-                })
-        })
+                    })
+                    .on_hover(move |hovered, window, _| {
+                        if !*hovered && let Some((_, light)) = leaving.borrow().as_ref() {
+                            light.aim(REST_LIGHT, settle, window);
+                        }
+                    })
+            })
+            .child(edge),
+    )
 }
 
 fn rounded_outline(bounds: Bounds<Pixels>, radius: f32) -> depth::Outline {
@@ -595,7 +613,7 @@ fn drawn_surface_rim(
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
-            let angle = direction.angle(window);
+            let angle = light_angle(direction.position(window));
             let light = Rgba {
                 a: light.a * controls::rim_light_scale(window, cx),
                 ..light
@@ -634,6 +652,48 @@ fn outline_path(
 ) -> gpui_kit::Result<gpui_kit::Path<Pixels>> {
     path.add_polygon(&outline_points(origin, outline), true);
     path.build()
+}
+
+/// Paint a reflection centred on the closest edge. Two gradients meet at
+/// the glint and fade along that edge in opposite directions.
+fn paint_edge_glint(
+    window: &mut Window,
+    path: gpui_kit::Path<Pixels>,
+    light: Rgba,
+    [x, y]: [f32; 2],
+) {
+    let bounds = path.bounds;
+    let near_side = bounds.size.width * x.min(1. - x) < bounds.size.height * y.min(1. - y);
+    let (axis, at, perpendicular) = if near_side { (180., y, x) } else { (90., x, y) };
+    let cross = if perpendicular < 0.5 { 0. } else { 0.5 };
+    let clear = Rgba { a: 0., ..light };
+    for (start, end, first, last) in [
+        ((at - 0.4).max(0.), at, clear, light),
+        (at, (at + 0.4).min(1.), light, clear),
+    ] {
+        if end <= start {
+            continue;
+        }
+        let (x, y, width, height) = if near_side {
+            (cross, start, 0.5, end - start)
+        } else {
+            (start, cross, end - start, 0.5)
+        };
+        let mask = ContentMask {
+            bounds: Bounds::new(
+                bounds.origin + point(bounds.size.width * x, bounds.size.height * y),
+                size(bounds.size.width * width, bounds.size.height * height),
+            ),
+        };
+        let gradient = linear_gradient(
+            axis,
+            linear_color_stop(first, start),
+            linear_color_stop(last, end),
+        );
+        window.with_content_mask(Some(mask), |window| {
+            window.paint_path(path.clone(), gradient)
+        });
+    }
 }
 
 fn paint_tint(
@@ -774,12 +834,11 @@ impl FrostDepth {
                         window.paint_path(path, edge);
                     }
                 } else {
-                    let angle = direction.angle(window);
+                    let position = direction.position(window);
                     let light = Rgba {
                         a: light.a * controls::rim_light_scale(window, cx) * 0.22,
                         ..light
                     };
-                    let gloss = rim_gloss(light, Rgba { a: 0., ..light }, angle);
                     let outer = outline_points(bounds.origin, &outline);
                     // The bands overlap at the silhouette. Fewer layers reach
                     // the interior, so the light fades into the same frost.
@@ -793,7 +852,7 @@ impl FrostDepth {
                         brush.add_polygon(&outer, true);
                         brush.add_polygon(&inner, true);
                         if let Ok(path) = brush.build() {
-                            window.paint_path(path, gloss);
+                            paint_edge_glint(window, path, light, position);
                         }
                     }
                 }

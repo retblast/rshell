@@ -1003,7 +1003,7 @@ impl ShellApp {
                                         .brightness_level
                                         .is_some_and(|previous| previous != pct)
                                     {
-                                        shell.osd.show(format!("Brightness {pct}%"));
+                                        shell.osd.show_level("Brightness", pct);
                                     }
                                     shell.brightness_level = Some(pct);
                                     cx.notify();
@@ -1015,7 +1015,7 @@ impl ShellApp {
                                     if shell.brightness_request == Some(pct) {
                                         shell.brightness_request = None;
                                     }
-                                    shell.osd.show(format!("Brightness {pct}%"));
+                                    shell.osd.show_level("Brightness", pct);
                                     shell.brightness_level = Some(pct);
                                     cx.notify();
                                 }
@@ -1029,10 +1029,18 @@ impl ShellApp {
                                     shell.osd.fail(Mishap::Brightness, &e, &mut shell.failure_history);
                                     cx.notify();
                                 }
-                                crate::services::backlight_worker::BacklightResult::Output { name, value } => {
+                                crate::services::backlight_worker::BacklightResult::Output {
+                                    name, value, adjusted,
+                                } => {
                                     if shell.output_router.outputs().any(|output| output.name() == name) {
                                         if value.is_err() {
                                             shell.display_brightness_request.remove(&name);
+                                        }
+                                        if adjusted && let Ok(reading) = &value {
+                                            if shell.display_brightness_request.get(&name) == Some(&reading.percent) {
+                                                shell.display_brightness_request.remove(&name);
+                                            }
+                                            shell.osd.show_level("Brightness", reading.percent);
                                         }
                                         shell.display_brightness.insert(name, value);
                                         cx.notify();

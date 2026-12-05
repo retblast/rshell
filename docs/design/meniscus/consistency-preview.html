@@ -32,10 +32,10 @@ h1,h2,p{margin:0}h1,h2{font-size:16px}p{line-height:1.5}section>*+*{margin-top:1
 .edge::before,.edge::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
 .edge::before{background:linear-gradient(145deg,#ffffff52,#ffffff18 45%,#253b4b24)}
 .edge::after{background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffffb0,#ffffff32 28%,transparent 62%);transition:opacity 90ms}
-input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer;margin:7px 0 0}
-input[type=range]{appearance:none;height:9px;border-radius:999px;background:linear-gradient(180deg,#fff8 0%,#fff2 41%,#0002 50%,#0000 100%),linear-gradient(90deg,#438dce var(--level),#51657855 var(--level));box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
-input[type=range]::-moz-range-thumb{width:18px;height:18px;border:1px solid #fffe;border-radius:50%;background:radial-gradient(ellipse at 30% 17%,white 0%,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 0 0 1px #263d5655,0 2px 4px #162e4d65,inset 0 -1px 2px #4b7ca552}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;border:1px solid #fffe;border-radius:50%;background:radial-gradient(ellipse at 30% 17%,white 0%,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 0 0 1px #263d5655,0 2px 4px #162e4d65}
+.level-track{border-radius:999px;background:radial-gradient(ellipse 21px 4px at var(--light-x) var(--light-y),#b6e0fb9c,transparent),linear-gradient(180deg,#fffb,#fff4 40%,#244a6b22 52%,#0000),linear-gradient(90deg,#438dce var(--level),#51657855 var(--level));box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
+input[type=range]{appearance:none;--light-x:15%;--light-y:0%;--thumb-x:28%;--thumb-y:28%;width:100%;height:9px;accent-color:var(--accent);cursor:pointer;margin:7px 0 0}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:radial-gradient(ellipse at var(--thumb-x) var(--thumb-y),white,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 1px 3px #162e4d50}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:18px;height:18px;border:0;border-radius:50%;background:radial-gradient(ellipse at var(--thumb-x) var(--thumb-y),white,#fff8 26%,transparent 53%),linear-gradient(145deg,#f9fcff,#b5ccdb);box-shadow:0 1px 3px #162e4d50}
 .frost:has(button:hover:not(:disabled))::before,.frost:has(button:hover:not(:disabled)) .edge::after{opacity:.6}
 button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
 button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff5c,transparent 45%);transition:opacity 90ms}
@@ -60,7 +60,7 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 .top-bar .status-tools{justify-self:end;display:flex;gap:3px}
 .top-bar time{font-variant-numeric:tabular-nums;white-space:nowrap}
 .pill{display:flex;gap:10px;align-items:center;border-radius:999px;padding:8px 14px;margin-bottom:12px}
-.track{flex:1;height:6px;border-radius:999px;background:linear-gradient(180deg,#fffb,#fff4 40%,#244a6b22 52%,#0000),linear-gradient(90deg,#438dce 65%,#51657855 65%);box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
+.track{flex:1;height:6px;--level:65%}
 .dock{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);border-radius:16px;padding:7px;display:flex;gap:6px}
 .dock button{width:40px;height:40px;font-size:20px}
 @media(prefers-reduced-motion:reduce){.drop,.tool{transition:filter 120ms,background 120ms}.drop:active{transform:none}}
@@ -77,8 +77,8 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 </header>
 <section class="frost card" data-pointer-light data-draggable>
 <div class="row"><h1 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">System menu</h1><div><button class="tool" aria-label="Settings">⚙</button><button class="tool" aria-label="Close">×</button></div></div>
-<div class="edge" data-pointer-light><div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">48%</output></div><input id="volume" type="range" value="48" style="--level:48%"></div>
-<div class="edge" data-pointer-light><div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">65%</output></div><input id="brightness" type="range" value="65" style="--level:65%"></div>
+<div class="edge" data-pointer-light><div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">48%</output></div><input class="level-track" id="volume" type="range" value="48" style="--level:48%"></div>
+<div class="edge" data-pointer-light><div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">65%</output></div><input class="level-track" id="brightness" type="range" value="65" style="--level:65%"></div>
 <div class="row"><button class="drop">Lock</button><button class="drop danger">Log Out</button></div>
 </section>
 <section class="frost card" data-pointer-light data-draggable>
@@ -92,7 +92,7 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 <p id="status" role="status"></p>
 </section>
 <div>
-<div class="frost pill" data-output-light data-draggable data-drag-handle tabindex="0" aria-label="Brightness indicator" aria-description="Drag or use arrow keys to move this panel"><span>Brightness</span><span class="track"></span><strong>65%</strong></div>
+<div class="frost pill" data-output-light data-draggable data-drag-handle tabindex="0" aria-label="Brightness indicator" aria-description="Drag or use arrow keys to move this panel"><span>Brightness</span><span class="level-track track"></span><strong>65%</strong></div>
 <section class="frost card" data-output-light data-draggable aria-label="Notification">
 <div class="row"><h2 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">Download complete</h2><button class="tool" aria-label="Dismiss">×</button></div>
 <p>The report is ready to open.</p>
@@ -289,12 +289,13 @@ for (const name of ['volume', 'brightness']) {
   };
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], button, .paper-field')) {
+for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], button, .paper-field, input[type=range]')) {
   const rest = surface.matches('button') ? [32, 7] : [15, 0];
   const outputLight = surface.hasAttribute('data-output-light');
   const pointerTarget = outputLight ? document.documentElement : surface;
   const maxY = surface.matches('.edge') ? 42 : 100;
   const frost = surface.matches('.frost');
+  const slider = surface.matches('input[type=range]');
   let current = rest;
   let from = rest;
   let target = rest;
@@ -313,6 +314,12 @@ for (const surface of document.querySelectorAll('[data-pointer-light], [data-out
     current = sample(now);
     surface.style.setProperty('--light-x', current[0] + '%');
     surface.style.setProperty('--light-y', current[1] + '%');
+    if (slider) {
+      const offset = (current[0] - surface.valueAsNumber) / 100 * surface.clientWidth;
+      const influence = 1 - clamp(Math.abs(offset) / 18, 0, 1);
+      surface.style.setProperty('--thumb-x', (28 + (clamp(50 + offset * 4, 28, 72) - 28) * influence) + '%');
+      surface.style.setProperty('--thumb-y', (28 + (clamp(current[1], 28, 72) - 28) * influence) + '%');
+    }
     frame = now - started < duration ? requestAnimationFrame(draw) : 0;
   }
 

@@ -199,11 +199,11 @@ impl ShellApp {
         self.device_state
             .set_muted("@DEFAULT_AUDIO_SINK@", reading.muted);
         if adjusted || changed {
-            self.osd.show(if reading.muted {
-                "Volume muted".to_owned()
+            if reading.muted {
+                self.osd.show("Volume muted");
             } else {
-                format!("Volume {pct}%")
-            });
+                self.osd.show_level("Volume", pct);
+            }
         }
         self.volume_error = None;
         cx.notify();

@@ -141,6 +141,7 @@ struct Inline {
     label: SharedString,
     card: Size<Pixels>,
     tokens: Box<Tokens>,
+    light: materials::SurfaceLight,
 }
 
 // region:    --- Attach
@@ -247,6 +248,7 @@ pub(in crate::ui) fn inline(label: String, tokens: &Tokens, cx: &mut App) -> gpu
         label,
         card,
         tokens: Box::new(tokens.clone()),
+        light: materials::SurfaceLight::default(),
     })
     .into()
 }
@@ -631,12 +633,29 @@ impl Render for Tooltip {
 
 impl Render for Inline {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(self.card.width).h(self.card.height).child(card(
-            self.label.clone(),
-            &self.tokens,
-            materials::SurfaceLight::default(),
-            cx,
-        ))
+        let source = self.light.clone();
+        let tokens = self.tokens.clone();
+        div()
+            .relative()
+            .w(self.card.width)
+            .h(self.card.height)
+            .child(
+                canvas(
+                    move |bounds, window, _| {
+                        let pointer = window.mouse_position();
+                        source.follow_output(bounds, Some(pointer), &tokens, window);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .child(card(
+                self.label.clone(),
+                &self.tokens,
+                self.light.clone(),
+                cx,
+            ))
     }
 }
 

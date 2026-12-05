@@ -32,7 +32,7 @@ use super::mishap::Mishap;
 use crate::services::diagnostics::FailureHistory;
 use crate::services::popup_blur::{CardBlur, Mask as BlurMask, Placement as BlurPlacement};
 use crate::theme::materials::FrostDepth;
-use crate::theme::{Card, CubicBezier, Margin, Tokens, materials};
+use crate::theme::{Card, CubicBezier, Margin, Tokens, controls, materials};
 use crate::ui::shell::{DeferredWindowRequest, PassivePointer, ShellApp, defer_window_open};
 use crate::ui::{bar, system_menu};
 
@@ -50,6 +50,11 @@ const ICON_SIZE: f32 = 15.;
 pub(in crate::ui) enum Notice {
     /// The result of an action, or a level, in ink.
     Message(String),
+
+    Level {
+        label: &'static str,
+        percent: u8,
+    },
 
     /// A failed action, as its sentence in danger ink with an icon.
     Failure(Mishap),
@@ -139,6 +144,7 @@ impl Notice {
     pub(in crate::ui) fn text(&self) -> String {
         match self {
             Self::Message(message) => message.clone(),
+            Self::Level { label, percent } => format!("{label} {percent}%"),
             Self::Failure(mishap) => mishap.sentence(),
         }
     }
@@ -146,7 +152,7 @@ impl Notice {
     /// The failed action, when the notice is a failure.
     pub(in crate::ui) fn failure(&self) -> Option<&Mishap> {
         match self {
-            Self::Message(_) => None,
+            Self::Message(_) | Self::Level { .. } => None,
             Self::Failure(mishap) => Some(mishap),
         }
     }
@@ -160,6 +166,13 @@ impl Osd {
     /// Show a message in the pill.
     pub(in crate::ui) fn show(&mut self, message: impl Into<String>) {
         self.publish(Notice::Message(message.into()));
+    }
+
+    pub(in crate::ui) fn show_level(&mut self, label: &'static str, percent: u8) {
+        self.publish(Notice::Level {
+            label,
+            percent: percent.min(100),
+        });
     }
 
     /// Show a failure in the pill, as its sentence in the danger tone. The
@@ -513,6 +526,26 @@ impl Render for Pill {
         let depth = self
             .depth
             .element(layout.card(), surface, pill_tokens, window);
+        let content = match &self.notice {
+            Notice::Level { label, percent } => div()
+                .flex()
+                .items_center()
+                .gap(px(osd.icon_gap))
+                .w_full()
+                .child(div().flex_shrink_0().child(*label))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(controls::level_indicator(
+                            *percent,
+                            pill_tokens,
+                            self.depth.light.clone(),
+                        )),
+                )
+                .child(div().flex_shrink_0().child(format!("{percent}%"))),
+            _ => div().min_w(px(0.)).truncate().child(text.clone()),
+        };
 
         div()
             .size_full()
@@ -546,7 +579,7 @@ impl Render for Pill {
                             .children(failure.then(|| {
                                 system_menu::icon(IconName::CircleAlert, ink).flex_shrink_0()
                             }))
-                            .child(div().min_w(px(0.)).truncate().child(text)),
+                            .child(content),
                     ),
             )
     }
@@ -581,7 +614,12 @@ impl Layout {
         } else {
             0.
         };
-        Self::for_line(f32::from(line), icon, tokens, bar_width)
+        let meter = if matches!(notice, Notice::Level { .. }) {
+            osd.height * 2. + 2. * osd.icon_gap
+        } else {
+            0.
+        };
+        Self::for_line(f32::from(line) + meter, icon, tokens, bar_width)
     }
 
     /// The layout for a line `line` px wide after an icon and its gap of

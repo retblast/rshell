@@ -34,7 +34,7 @@ use gpui_kit::{
 
 use crate::theme::color::Opacity;
 use crate::theme::materials::{
-    bar_edge, blend_toward, paper_bevel, radius, resolve_style, to_rgba,
+    SurfaceLight, bar_edge, blend_toward, lit_edge, paper_bevel, radius, resolve_style, to_rgba,
 };
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Pressed, Segmented, ShadowLayer, Slider, Toggle,
@@ -383,7 +383,6 @@ pub struct DropletStyle {
     pub glint_y: f32,
 
     /// The rim light along the droplet's edge.
-    pub rim: Rgba,
 
     /// The label's ink.
     pub ink: Rgba,
@@ -428,7 +427,6 @@ pub fn droplet_style(tone: Tone, state: ControlState, tokens: &Tokens) -> Drople
         glint: to_rgba(glint.with_opacity(droplet.glint.opacity)),
         glint_x: droplet.glint.x,
         glint_y: droplet.glint.y,
-        rim: to_rgba(Color::white().with_opacity(droplet.rim_light.top)),
         ink: to_rgba(tone.ink(tokens)),
     }
 }
@@ -559,6 +557,17 @@ pub fn switch(on: bool, tokens: &Tokens) -> Div {
         knob_size,
         knob_offset,
     } = switch_style(on, tokens);
+    let knob = div()
+        .id("switch-knob")
+        .relative()
+        .size(px(knob_size))
+        .ml(px(knob_offset - EDGE))
+        .rounded(px(knob_size / 2.))
+        .bg(knob)
+        .border_1()
+        .border_color(knob_edge)
+        .shadow(contact_shadow(tokens));
+    let style = droplet_style(Tone::Neutral, ControlState::Resting, tokens);
     div()
         .flex_shrink_0()
         .w(px(width))
@@ -569,16 +578,7 @@ pub fn switch(on: bool, tokens: &Tokens) -> Div {
         .border_color(edge)
         .flex()
         .items_center()
-        .child(
-            div()
-                .size(px(knob_size))
-                .ml(px(knob_offset - EDGE))
-                .rounded(px(knob_size / 2.))
-                .bg(knob)
-                .border_1()
-                .border_color(knob_edge)
-                .shadow(contact_shadow(tokens)),
-        )
+        .child(droplet_glint(knob, style, tokens))
 }
 
 /// A toggle: one on/off setting as a ghost row that holds its label and its
@@ -756,8 +756,8 @@ pub fn slider(
     let Slider {
         track,
         thumb: thumb_size,
-        off,
         stretch,
+        ..
     } = tokens.controls.slider;
     let fraction = value.map(|value| f32::from(value) / 100.);
     let on_change = Rc::new(on_change);
@@ -807,27 +807,6 @@ pub fn slider(
         }
     };
 
-    let fill = div()
-        .absolute()
-        .left_0()
-        .top_0()
-        .bottom_0()
-        .w(relative(fraction.unwrap_or(0.)))
-        .rounded_full()
-        .bg(accent_fill(tokens))
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .rounded_full()
-                .bg(sheen_gradient(to_rgba(
-                    tokens
-                        .accent
-                        .mix(Color::white(), 0.45)
-                        .with_opacity(Opacity::from_percent(45)),
-                ))),
-        );
-
     let style = droplet_style(Tone::Neutral, ControlState::Resting, tokens);
     let thumb = div()
         .id(ElementId::from(format!("{id}-thumb")))
@@ -846,8 +825,12 @@ pub fn slider(
         .rounded_full()
         .bg(droplet_gradient(style))
         .border_1()
-        .border_color(style.rim)
-        .shadow(thumb_shadow(tokens))
+        .border_color(if tokens.preferences().high_contrast {
+            bar_edge(tokens)
+        } else {
+            transparent_black().into()
+        })
+        .shadow(contact_shadow(tokens))
         .cursor_pointer()
         .active(move |style| {
             // The thumb stretches about its centre while it is pressed.
@@ -863,8 +846,8 @@ pub fn slider(
                 .inset(px(tokens.meniscus().droplet.sheen.inset))
                 .rounded_full()
                 .bg(sheen_gradient(style.sheen)),
-        )
-        .child(glint_spot(style));
+        );
+    let thumb = droplet_glint(thumb, style, tokens);
 
     let thumb = thumb.when(value.is_some(), |thumb| {
         thumb
@@ -874,15 +857,19 @@ pub fn slider(
     });
     let thumb = droplet_focus(thumb, radius(MaterialType::Droplet, tokens), tokens);
 
-    let track = div()
-        .relative()
-        .w_full()
-        .h(px(track))
-        .rounded_full()
-        .bg(to_rgba(off))
-        .child(track_bounds)
-        .child(fill)
-        .child(thumb);
+    let track_body = level_body(value, tokens)
+        .id("slider-track")
+        .child(track_bounds);
+    let shine = level_shine(tokens);
+    let track = lit_edge(
+        track_body,
+        tokens,
+        false,
+        move |bounds, position, window, _| {
+            paint_level_shine(window, bounds, shine, position);
+        },
+    )
+    .child(thumb);
 
     // The pointer takes the whole slider, not only its track: a press on the
     // thumb or beside it sets the value, and a drag keeps setting it.
@@ -1135,17 +1122,6 @@ fn droplet_pressed_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
     vec![shadow_layer(tokens.meniscus().droplet.pressed.shadow)]
 }
 
-/// The hairline that rings a droplet or a knob, just outside its rim.
-fn hairline_layer(color: Color) -> BoxShadow {
-    BoxShadow {
-        color: to_rgba(color).into(),
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(1.),
-        inset: false,
-    }
-}
-
 /// One layer of a shadow.
 fn shadow_layer(layer: ShadowLayer) -> BoxShadow {
     BoxShadow {
@@ -1196,16 +1172,117 @@ fn accent_fill(tokens: &Tokens) -> Background {
     )
 }
 
-/// The glint: a soft spot in the droplet's upper left. §4.1
-fn glint_spot(style: DropletStyle) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, _| {
-            paint_glint(window, bounds, style.glint, style.glint_x, style.glint_y);
-        },
+/// The same track is used by an interactive slider and an output's level pill.
+fn level_body(value: Option<u8>, tokens: &Tokens) -> Div {
+    let fraction = value.map_or(0., |value| f32::from(value.min(100)) / 100.);
+    let high_contrast = tokens.preferences().high_contrast;
+    div()
+        .relative()
+        .w_full()
+        .h(px(tokens.controls.slider.track))
+        .rounded_full()
+        .bg(to_rgba(tokens.controls.slider.off))
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                .w(relative(fraction))
+                .rounded_full()
+                .bg(accent_fill(tokens))
+                .when(!high_contrast, |fill| {
+                    fill.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded_full()
+                            .bg(sheen_gradient(level_shine(tokens))),
+                    )
+                }),
+        )
+}
+
+fn level_shine(tokens: &Tokens) -> Rgba {
+    to_rgba(
+        tokens
+            .accent
+            .mix(Color::white(), 0.45)
+            .with_opacity(Opacity::from_percent(45)),
     )
-    .absolute()
-    .inset_0()
+}
+
+fn paint_level_shine(window: &mut Window, bounds: Bounds<Pixels>, light: Rgba, [x, y]: [f32; 2]) {
+    let radius = bounds.size.height / 2.;
+    if bounds.size.width <= radius * 2. {
+        return;
+    }
+    let height = radius * 0.7;
+    let available = bounds.size.width - radius * 2.;
+    let centre = bounds.left() + radius + available * x;
+    let top = bounds.top() + (bounds.size.height - height) * y;
+    for step in (1..=5).rev() {
+        let spread = radius * step as f32;
+        let left = (centre - spread).max(bounds.left() + radius / 2.);
+        let right = (centre + spread).min(bounds.right() - radius / 2.);
+        window.paint_quad(quad(
+            Bounds::new(point(left, top), size(right - left, height)),
+            Corners::all(height / 2.),
+            Rgba {
+                a: light.a * 0.2,
+                ..light
+            },
+            px(0.),
+            transparent_black(),
+            BorderStyle::default(),
+        ));
+    }
+}
+
+/// A read-only level track. The host supplies its light from the same
+/// output pointer that lights the rest of the pill.
+pub(crate) fn level_indicator(percent: u8, tokens: &Tokens, light: SurfaceLight) -> Div {
+    let shine = level_shine(tokens);
+    level_body(Some(percent), tokens)
+        .debug_selector(|| "osd-level-track".to_owned())
+        .when(!tokens.preferences().high_contrast, |track| {
+            track.child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let position = light.position(window);
+                        paint_level_shine(window, bounds, shine, position);
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
+        })
+}
+
+fn droplet_glint(knob: Stateful<Div>, style: DropletStyle, tokens: &Tokens) -> Stateful<Div> {
+    lit_edge(knob, tokens, false, move |bounds, [x, y], window, _| {
+        paint_glint(
+            window,
+            bounds,
+            style.glint,
+            x.clamp(0.28, 0.72),
+            y.clamp(0.28, 0.72),
+        );
+    })
+}
+
+pub(crate) fn glass_control_light(control: Stateful<Div>, tokens: &Tokens) -> Stateful<Div> {
+    let light = to_rgba(Color::white().with_opacity(tokens.meniscus().droplet.sheen.opacity));
+    lit_edge(control, tokens, false, move |bounds, [x, y], window, _| {
+        paint_glint(
+            window,
+            bounds,
+            light,
+            x.clamp(0.2, 0.8),
+            y.clamp(0.28, 0.72),
+        );
+    })
 }
 
 /// Paint the glint: concentric circles whose alpha falls off toward the
@@ -1425,15 +1502,6 @@ pub(crate) fn contact_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
         spread_radius: px(0.),
         inset: false,
     }]
-}
-
-/// A slider thumb's shadow: the hairline around it and the tight contact
-/// shadow that seats it on the track.
-fn thumb_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
-    let hairline = tokens.meniscus().droplet.rim_light.hairline;
-    let mut shadows = vec![hairline_layer(hairline)];
-    shadows.extend(contact_shadow(tokens));
-    shadows
 }
 
 // endregion: --- Support

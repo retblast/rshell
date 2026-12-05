@@ -201,6 +201,7 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
 
     let element = div()
         .id(("workspace", id.value()))
+        .relative()
         .h(px(CHIP_HEIGHT))
         .px_2()
         .rounded(px(tokens.radii.chip))
@@ -222,6 +223,9 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .hover(move |style| style.bg(hover_bg))
         .on_click(on_click)
         .on_key_down(on_key)
+        .when(!chip.focused, |control| {
+            controls::glass_control_light(control, tokens)
+        })
         .child(chip.label.clone());
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
