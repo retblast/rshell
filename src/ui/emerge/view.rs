@@ -130,7 +130,6 @@ pub(in crate::ui) fn bar_trigger(
             .border_color(materials::blend_toward(rest_edge, edge, progress))
     };
     let target = if open { 1.0 } else { 0.0 };
-    let control = crate::theme::controls::glass_control_light(control, tokens.radii.button, tokens);
     trigger_with(control, cx, activate, move |control| {
         if reduced {
             colors(control, target).into_any_element()

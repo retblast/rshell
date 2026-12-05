@@ -21,6 +21,8 @@ pub(in crate::ui) enum Mishap {
     Media,
     TrayItem,
     KeepAwake,
+    LockSession,
+    LogOut,
 
     /// Night Light did not turn on, or off when `on` is false.
     NightLight {
@@ -64,6 +66,8 @@ impl Mishap {
             Self::Media => "Couldn't control playback",
             Self::TrayItem => "The tray item didn't respond",
             Self::KeepAwake => "Couldn't turn on Keep Awake",
+            Self::LockSession => "Couldn't lock the session",
+            Self::LogOut => "Couldn't log out",
             Self::NightLight { on: true } => "Couldn't turn on Night Light",
             Self::NightLight { on: false } => "Couldn't turn off Night Light",
             Self::NightLightUnavailable => {
@@ -94,6 +98,8 @@ impl Mishap {
             Self::Media => "Control media playback",
             Self::TrayItem => "Activate system tray item",
             Self::KeepAwake => "Keep Awake",
+            Self::LockSession => "Lock the session",
+            Self::LogOut => "Log out",
             Self::NightLight { on: true } => "Turn on Night Light",
             Self::NightLight { on: false } => "Turn off Night Light",
             Self::NightLightUnavailable => "Read Night Light status",
@@ -145,6 +151,8 @@ mod tests {
             Mishap::Media,
             Mishap::TrayItem,
             Mishap::KeepAwake,
+            Mishap::LockSession,
+            Mishap::LogOut,
             Mishap::NightLight { on: true },
             Mishap::NightLight { on: false },
             Mishap::NightLightUnavailable,

@@ -179,6 +179,7 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
     };
     let (bg, border, text) = materials::resolve_style(ControlState::Resting, kind, tokens);
     let (hover_bg, _, _) = materials::resolve_style(ControlState::Hovered, kind, tokens);
+    let (pressed_bg, _, _) = materials::resolve_style(ControlState::Pressed, kind, tokens);
     // A failed request marks the chip's edge in the danger tone. The OSD
     // pill carries the sentence, so the chip keeps its width.
     let border = if chip.failed {
@@ -208,7 +209,6 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .rounded(px(tokens.radii.chip))
         .flex()
         .items_center()
-        .bg(bg)
         .text_color(text)
         .text_size(px(BODY_SIZE))
         .font_weight(if chip.focused {
@@ -221,11 +221,15 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .border_1()
         .border_color(border.unwrap_or(bg))
         .cursor_pointer()
-        .hover(move |style| style.bg(hover_bg))
         .on_click(on_click)
         .on_key_down(on_key)
         .child(chip.label.clone());
-    let element = controls::glass_control_light(element, tokens.radii.chip, tokens);
+    let element = controls::control_face(
+        element,
+        tokens.radii.chip,
+        tokens,
+        [bg, hover_bg, pressed_bg],
+    );
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
     controls::focus_ring(element, tokens.radii.chip, tokens)

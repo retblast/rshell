@@ -208,6 +208,9 @@ impl Override for Paper {
         each(key, value, |name, key, value| {
             match name {
                 "edge" => self.edge = color(key, value)?,
+                "field_fill" => self.field_fill = solid_color(key, value)?,
+                "field_edge" => self.field_edge = color(key, value)?,
+                "field_inset" => self.field_inset.apply(key, value)?,
                 "shadow" => self.shadow.apply(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
@@ -615,6 +618,11 @@ impl Override for ControlLighting {
                 "cursor_halo" => &mut self.cursor_halo,
                 "level_well" => &mut self.level_well,
                 "press_light_travel" => &mut self.press_light_travel,
+                "button_glow_white" => &mut self.button_glow_white,
+                "press_offset" => {
+                    self.press_offset = length(key, value)?;
+                    return Ok(());
+                }
                 "panel_press_offset" => {
                     self.panel_press_offset = length(key, value)?;
                     return Ok(());
@@ -863,6 +871,7 @@ fn validate_colors(tokens: &Meniscus) -> Result<()> {
         (ink, paper),
         (ink, ("colors.paper_tab", colors.paper_tab)),
         (ink, ("colors.paper_empty", colors.paper_empty)),
+        (ink, ("paper.field_fill", tokens.paper.field_fill)),
         (ink, ("colors.current_line", colors.current_line)),
         (ink_2, paper),
         (accent_ink, paper),

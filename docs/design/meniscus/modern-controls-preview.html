@@ -213,7 +213,9 @@ main{max-width:880px;display:block}
 @media(max-width:690px){.comparison{grid-template-columns:minmax(0,1fr);gap:24px}.specimen{min-width:0}}
 @media(max-width:360px){body{padding-inline:10px}.top-bar .tool,.top-bar time{font-size:12px}}
 .modern .frost{background:linear-gradient(135deg,#e4faf776,#c8e5e331 62%,#7aadad32)}
-.frost{--halo:transparent}
+@property --halo {syntax:"<color>";inherits:true;initial-value:transparent}
+.modern .frost{transition:--halo 600ms ease-out}
+.cursor-halo .modern .frost:is(:hover,[data-output-hover]){transition:--halo 90ms ease-out}
 .cursor-halo .modern .frost:is(:hover,[data-output-hover]){--halo:#ffffff24}
 .cursor-halo .modern .frost[data-output-light]:not([data-output-hover]){--halo:transparent}
 .modern .frost::after{background:
@@ -223,7 +225,10 @@ main{max-width:880px;display:block}
 .modern .frost.card{
   --press-strength:.3;
   transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
-  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1)
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1),--halo 600ms ease-out
+}
+.cursor-halo .modern .frost.card:is(:hover,[data-output-hover]){
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1),--halo 90ms ease-out
 }
 .modern .card[data-pressing]{
   --panel-press-fill:var(--pressure-shade);
@@ -238,14 +243,14 @@ main{max-width:880px;display:block}
 }
 </style>
 </head>
-<body>
+<body class="gradient-bars track-shadow-study">
 <canvas id="wallpaper" aria-hidden="true"></canvas>
 <main>
   <header class="demo-controls">
     <h1>Meniscus control comparison</h1>
     <span>Drag panel titles · Sliders stay in sync · Surrounding panels are illustrative</span>
-    <button id="gradient-bars" type="button" aria-pressed="false">Gradient bars</button>
-    <button id="track-shadow" type="button" aria-pressed="false">Preview track shadow</button>
+    <button id="gradient-bars" type="button" aria-pressed="true">Gradient bars</button>
+    <button id="track-shadow" type="button" aria-pressed="true">Preview track shadow</button>
     <button id="cursor-halo" type="button" aria-pressed="false">Cursor halo</button>
     <button id="defined-edges" type="button" aria-pressed="false">Defined edges</button>
   </header>
@@ -286,8 +291,8 @@ main{max-width:880px;display:block}
 <script>
 const byId = id => document.getElementById(id);
 const specimens = [
-  {id: 'current', title: 'Running slider · 56d684f'},
-  {id: 'modern', title: 'Installed slider · 6b6c526'},
+  {id: 'current', title: 'Previous Meniscus'},
+  {id: 'modern', title: 'Meniscus'},
 ];
 for (const {id, title} of specimens) {
   const clone = byId('specimen').content.cloneNode(true);
