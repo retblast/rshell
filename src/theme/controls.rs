@@ -34,8 +34,7 @@ use gpui_kit::{
 
 use crate::theme::color::Opacity;
 use crate::theme::materials::{
-    SurfaceLight, bar_edge, blend_toward, light_angle, lit_edge, paper_bevel, radius,
-    resolve_style, to_rgba,
+    bar_edge, blend_toward, light_angle, lit_edge, paper_bevel, radius, resolve_style, to_rgba,
 };
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Segmented, ShadowLayer, Slider, Toggle,
@@ -883,27 +882,10 @@ pub fn slider(
     });
     let thumb = droplet_focus(thumb, radius(MaterialType::Droplet, tokens), tokens);
 
-    let track_body = level_body(value, tokens)
+    let track = level_body(value, tokens)
         .id("slider-track")
-        .child(track_bounds);
-    let shine = level_shine(tokens);
-    let track = lit_edge(
-        track_body,
-        tokens,
-        true,
-        move |bounds, position, opacity, window, _| {
-            paint_level_shine(
-                window,
-                bounds,
-                Rgba {
-                    a: shine.a * opacity,
-                    ..shine
-                },
-                position,
-            );
-        },
-    )
-    .child(thumb);
+        .child(track_bounds)
+        .child(thumb);
 
     // The pointer takes the whole slider, not only its track: a press on the
     // thumb or beside it sets the value, and a drag keeps setting it.
@@ -1440,15 +1422,30 @@ fn vertical_gradient(bottom: Rgba, top: Rgba) -> Background {
     )
 }
 
-/// The same track is used by an interactive slider and an output's level pill.
+/// The slider and OSD share the same track, including its fill and shadow.
 fn level_body(value: Option<u8>, tokens: &Tokens) -> Div {
     let fraction = value.map_or(0., |value| f32::from(value.min(100)) / 100.);
+    let Slider {
+        track,
+        off,
+        fill_shade,
+        fill_sheen,
+        shadow,
+        ..
+    } = tokens.controls.slider;
+    let high_contrast = tokens.preferences().high_contrast;
+    let accent = to_rgba(tokens.accent);
+    let dark = to_rgba(Color::black().with_opacity(fill_shade).over(tokens.accent));
+    let sheen = to_rgba(Color::white().with_opacity(fill_sheen));
     div()
         .relative()
         .w_full()
-        .h(px(tokens.controls.slider.track))
+        .h(px(track))
         .rounded_full()
-        .bg(to_rgba(tokens.controls.slider.off))
+        .bg(to_rgba(off))
+        .when(!high_contrast, |body| {
+            body.shadow(vec![shadow_layer(shadow)])
+        })
         .child(
             div()
                 .absolute()
@@ -1457,76 +1454,30 @@ fn level_body(value: Option<u8>, tokens: &Tokens) -> Div {
                 .bottom_0()
                 .w(relative(fraction))
                 .rounded_full()
-                .bg(to_rgba(tokens.accent)),
+                .bg(if high_contrast {
+                    accent.into()
+                } else {
+                    vertical_gradient(dark, accent)
+                })
+                .when(!high_contrast, |fill| {
+                    fill.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded_full()
+                            .bg(linear_gradient(
+                                0.,
+                                linear_color_stop(Rgba { a: 0., ..sheen }, 0.5),
+                                linear_color_stop(sheen, 1.),
+                            )),
+                    )
+                }),
         )
 }
 
-fn level_shine(tokens: &Tokens) -> Rgba {
-    to_rgba(
-        tokens
-            .accent
-            .mix(Color::white(), 0.45)
-            .with_opacity(Opacity::from_percent(45)),
-    )
-}
-
-fn paint_level_shine(window: &mut Window, bounds: Bounds<Pixels>, light: Rgba, [x, y]: [f32; 2]) {
-    let radius = bounds.size.height / 2.;
-    if bounds.size.width <= radius * 2. {
-        return;
-    }
-    let height = radius * 0.7;
-    let available = bounds.size.width - radius * 2.;
-    let centre = bounds.left() + radius + available * x;
-    let top = bounds.top() + (bounds.size.height - height) * y;
-    for step in (1..=5).rev() {
-        let spread = radius * step as f32;
-        let left = (centre - spread).max(bounds.left() + radius / 2.);
-        let right = (centre + spread).min(bounds.right() - radius / 2.);
-        window.paint_quad(quad(
-            Bounds::new(point(left, top), size(right - left, height)),
-            Corners::all(height / 2.),
-            Rgba {
-                a: light.a * 0.2,
-                ..light
-            },
-            px(0.),
-            transparent_black(),
-            BorderStyle::default(),
-        ));
-    }
-}
-
-/// A read-only level track. The host supplies its light from the same
-/// output pointer that lights the rest of the pill.
-pub(crate) fn level_indicator(percent: u8, tokens: &Tokens, light: SurfaceLight) -> Div {
-    let shine = level_shine(tokens);
-    level_body(Some(percent), tokens)
-        .debug_selector(|| "osd-level-track".to_owned())
-        .when(!tokens.preferences().high_contrast, |track| {
-            track.child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        let position = light.position(window);
-                        let opacity = light.opacity(window);
-                        if opacity > 0. {
-                            paint_level_shine(
-                                window,
-                                bounds,
-                                Rgba {
-                                    a: shine.a * opacity,
-                                    ..shine
-                                },
-                                position,
-                            );
-                        }
-                    },
-                )
-                .absolute()
-                .inset_0(),
-            )
-        })
+/// A read-only level track.
+pub(crate) fn level_indicator(percent: u8, tokens: &Tokens) -> Div {
+    level_body(Some(percent), tokens).debug_selector(|| "osd-level-track".to_owned())
 }
 
 fn droplet_glint(

@@ -679,6 +679,15 @@ pub struct Slider {
     /// The track while it is empty, black 10%.
     pub off: Color,
 
+    /// How much black the bottom of the accent fill takes. §7.1
+    pub fill_shade: Opacity,
+
+    /// The white sheen along the top of the accent fill. §7.1
+    pub fill_sheen: Opacity,
+
+    /// The contact shadow under the entire level track. §7.1
+    pub shadow: ShadowLayer,
+
     /// Accepted for existing token manifests.
     pub stretch: f32,
 }
@@ -1020,6 +1029,13 @@ impl Default for Slider {
             track: 6.,
             thumb: 18.,
             off: black(10),
+            fill_shade: Opacity::from_percent(15),
+            fill_sheen: Opacity::from_percent(45),
+            shadow: ShadowLayer {
+                sigma: 1.,
+                y: 1.,
+                color: Color::new(0x20, 0x36, 0x40, 0x3A),
+            },
             stretch: 1.18,
         }
     }

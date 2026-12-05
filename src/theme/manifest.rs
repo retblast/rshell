@@ -697,6 +697,9 @@ impl Override for Slider {
                 "track" => self.track = length(key, value)?,
                 "thumb" => self.thumb = length(key, value)?,
                 "off" => self.off = color(key, value)?,
+                "fill_shade" => self.fill_shade = opacity(key, value)?,
+                "fill_sheen" => self.fill_sheen = opacity(key, value)?,
+                "shadow" => self.shadow.apply(key, value)?,
                 "stretch" => self.stretch = length(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
@@ -1324,11 +1327,17 @@ fn validate_controls(controls: &Controls) -> Result<()> {
         ("controls.slider.thumb", slider.thumb),
         ("controls.target", target),
     ])?;
-    // The thumb stretches while it is dragged, so the stretch must be over 1.
+    if slider.shadow.color.alpha == 255 {
+        return Err(Error::BrokenRule {
+            key: "controls.slider.shadow.color",
+            rule: "the track shadow must be translucent",
+        });
+    }
+    // Keep validating the legacy stretch value in existing manifests.
     if slider.stretch <= 1. {
         return Err(Error::BrokenRule {
             key: "controls.slider.stretch",
-            rule: "the thumb must stretch while it is dragged, so the stretch must be over 1",
+            rule: "the legacy stretch value must be over 1",
         });
     }
     Ok(())

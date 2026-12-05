@@ -537,11 +537,7 @@ impl Render for Pill {
                     div()
                         .flex_1()
                         .min_w(px(0.))
-                        .child(controls::level_indicator(
-                            *percent,
-                            pill_tokens,
-                            self.depth.light.clone(),
-                        )),
+                        .child(controls::level_indicator(*percent, pill_tokens)),
                 )
                 .child(div().flex_shrink_0().child(format!("{percent}%"))),
             _ => div().min_w(px(0.)).truncate().child(text.clone()),
