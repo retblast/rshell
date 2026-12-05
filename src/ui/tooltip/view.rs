@@ -638,6 +638,8 @@ fn card(label: SharedString, tokens: &Tokens, cx: &App) -> Div {
         tint,
         corner_radius(tokens),
         rim,
+        materials::SurfaceLight::default(),
+        None,
         div()
             .id("tooltip")
             .aria_label(label.clone())

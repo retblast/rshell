@@ -159,6 +159,7 @@ impl ShellApp {
                 cx.new(|cx| {
                     let subscription = cx.observe(&shell, |_, _, cx| cx.notify());
                     Dock {
+                        light: materials::SurfaceLight::default(),
                         shell,
                         surface,
                         edge_reveal,
@@ -200,6 +201,7 @@ impl ShellApp {
 }
 
 struct Dock {
+    light: materials::SurfaceLight,
     shell: Entity<ShellApp>,
     surface: Surface,
 
@@ -436,11 +438,23 @@ impl Render for Dock {
                 },
             ));
         }
+        let bounds = Bounds::new(gpui_kit::point(px(0.), px(0.)), window.viewport_size());
+        let dock = self
+            .light
+            .track(dock.id("dock-light-input"), bounds, &tokens);
         div()
             .id("dock")
             .size_full()
             .when(edge_reveal, |dock| Self::watch_pointer(dock, cx))
-            .child(materials::rimmed(fill, radius, rim, dock))
+            .child(materials::rimmed(
+                fill,
+                radius,
+                rim,
+                self.light.clone(),
+                (rim.1.is_some() && fill.a < 1.)
+                    .then_some(tokens.meniscus().droplet.rim_light.width),
+                dock,
+            ))
             .into_any_element()
     }
 }

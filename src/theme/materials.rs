@@ -10,12 +10,17 @@
 //! high-contrast, and power-saving preferences resolve to solid colors while
 //! keeping the same layout.
 
-use std::sync::Arc;
+use std::{
+    cell::Cell,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use gpui_kit::{
-    Background, Corners, IntoElement, PathBuilder, Pixels, RenderImage, Rgba, Role, Size, Window,
-    WindowBackgroundAppearance, canvas, div, linear_color_stop, linear_gradient, point, prelude::*,
-    px,
+    Background, Bounds, Corners, Div, IntoElement, PathBuilder, Pixels, RenderImage, Rgba, Role,
+    Size, Stateful, Window, WindowBackgroundAppearance, canvas, div, linear_color_stop,
+    linear_gradient, point, prelude::*, px,
 };
 
 use crate::theme::depth::{self, Card};
@@ -319,18 +324,121 @@ pub fn rim_lines(rim: Rim, edge: Color, tokens: &Tokens) -> (Rgba, Option<Rgba>)
 }
 
 /// The inner rim catches light from the upper-left, as the droplet rim does (§4.1).
-fn rim_gloss(light: Rgba, dark: Rgba) -> Background {
+fn rim_gloss(light: Rgba, dark: Rgba, angle: f32) -> Background {
     linear_gradient(
-        135.,
+        angle,
         linear_color_stop(light, 0.),
         linear_color_stop(dark, 1.),
     )
 }
 
+/// The direction of the light across a surface, from the upper-left at rest.
+const REST_LIGHT: f32 = 135.;
+
+#[derive(Clone, Default)]
+pub(crate) struct SurfaceLight(Rc<Cell<Option<LightMove>>>);
+
+#[derive(Clone, Copy)]
+struct LightMove {
+    from: f32,
+    to: f32,
+    start: Instant,
+    duration: Duration,
+}
+
+impl LightMove {
+    fn angle(self, now: Instant) -> f32 {
+        if self.duration.is_zero() {
+            return self.to;
+        }
+        let t =
+            (now.duration_since(self.start).as_secs_f32() / self.duration.as_secs_f32()).min(1.);
+        self.from + (self.to - self.from) * (1. - (1. - t).powi(3))
+    }
+}
+
+impl SurfaceLight {
+    fn aim(&self, target: f32, duration: Duration, window: &mut Window) {
+        let now = Instant::now();
+        let previous = self.0.get();
+        if previous.is_some_and(|motion| (motion.to - target).rem_euclid(360.) == 0.) {
+            return;
+        }
+        let from = previous.map_or(REST_LIGHT, |motion| motion.angle(now));
+        let offset = (target - from + 180.).rem_euclid(360.) - 180.;
+        if offset != 0. {
+            self.0.set(Some(LightMove {
+                from,
+                to: from + offset,
+                start: now,
+                duration,
+            }));
+            window.refresh();
+        }
+    }
+
+    fn angle(&self, window: &mut Window) -> f32 {
+        let Some(motion) = self.0.get() else {
+            return REST_LIGHT;
+        };
+        let now = Instant::now();
+        if now.duration_since(motion.start) < motion.duration {
+            window.request_animation_frame();
+        }
+        motion.angle(now).rem_euclid(360.)
+    }
+
+    pub(crate) fn rim(&self, radius: f32, light: Rgba, dark: Rgba) -> impl IntoElement + use<> {
+        drawn_surface_rim(radius, light, dark, self.clone())
+    }
+
+    pub(crate) fn track(
+        &self,
+        element: Stateful<Div>,
+        bounds: Bounds<Pixels>,
+        tokens: &Tokens,
+    ) -> Stateful<Div> {
+        if tokens.preferences().reduced_motion || tokens.preferences().high_contrast {
+            self.0.set(None);
+            return element;
+        }
+        let moving = self.clone();
+        let leaving = self.clone();
+        let follow = tokens.motion.durations.micro;
+        let settle = tokens.motion.durations.hero;
+        element
+            .on_mouse_move(move |event, window, _| {
+                let center = bounds.center();
+                let x = f32::from(center.x - event.position.x)
+                    / f32::from(bounds.size.width.max(px(1.)));
+                let y = f32::from(center.y - event.position.y)
+                    / f32::from(bounds.size.height.max(px(1.)));
+                if x != 0. || y != 0. {
+                    moving.aim(y.atan2(x).to_degrees() + 90., follow, window);
+                }
+            })
+            .on_hover(move |hovered, window, _| {
+                if !*hovered {
+                    leaving.aim(REST_LIGHT, settle, window);
+                }
+            })
+    }
+}
+
 pub(crate) fn surface_rim(radius: f32, light: Rgba, dark: Rgba) -> impl IntoElement {
+    drawn_surface_rim(radius, light, dark, SurfaceLight::default())
+}
+
+fn drawn_surface_rim(
+    radius: f32,
+    light: Rgba,
+    dark: Rgba,
+    direction: SurfaceLight,
+) -> impl IntoElement {
     canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
+            let angle = direction.angle(window);
             let outline = Card {
                 left: 0.,
                 top: 0.,
@@ -347,13 +455,59 @@ pub(crate) fn surface_rim(radius: f32, light: Rgba, dark: Rgba) -> impl IntoElem
             let mut path = PathBuilder::stroke(px(1.));
             path.add_polygon(&points, true);
             if let Ok(path) = path.build() {
-                window.paint_path(path, rim_gloss(light, dark));
+                window.paint_path(path, rim_gloss(light, dark, angle));
             }
         },
     )
     .absolute()
     .inset_0()
     .size_full()
+}
+
+fn outline_points(
+    origin: gpui_kit::Point<Pixels>,
+    outline: &[[f32; 2]],
+) -> Vec<gpui_kit::Point<Pixels>> {
+    outline
+        .iter()
+        .map(|&[x, y]| origin + point(px(x), px(y)))
+        .collect()
+}
+
+fn outline_path(
+    origin: gpui_kit::Point<Pixels>,
+    outline: &[[f32; 2]],
+    mut path: PathBuilder,
+) -> gpui_kit::Result<gpui_kit::Path<Pixels>> {
+    path.add_polygon(&outline_points(origin, outline), true);
+    path.build()
+}
+
+fn paint_tint(
+    window: &mut Window,
+    origin: gpui_kit::Point<Pixels>,
+    outline: &[[f32; 2]],
+    tint: Rgba,
+    band: Option<f32>,
+) {
+    let mut inner = outline.to_vec();
+    if let Some(band) = band {
+        for step in 1..=3 {
+            let next = depth::inset(outline, band * step as f32);
+            let mut ring = PathBuilder::fill();
+            ring.add_polygon(&outline_points(origin, &inner), true);
+            let mut cutout = outline_points(origin, &next);
+            cutout.reverse();
+            ring.add_polygon(&cutout, true);
+            if let Ok(path) = ring.build() {
+                window.paint_path(path, gpui_kit::Hsla::from(tint).opacity(step as f32 / 4.));
+            }
+            inner = next;
+        }
+    }
+    if let Ok(path) = outline_path(origin, &inner, PathBuilder::fill()) {
+        window.paint_path(path, tint);
+    }
 }
 
 /// A rounded box of `fill` with a rim along its edge, for a surface that
@@ -363,16 +517,37 @@ pub fn rimmed(
     fill: Rgba,
     radius: f32,
     (dark, light): (Rgba, Option<Rgba>),
+    direction: SurfaceLight,
+    edge_band: Option<f32>,
     content: impl IntoElement,
 ) -> gpui_kit::Div {
     div()
         .size_full()
         .relative()
         .rounded(px(radius))
-        .bg(fill)
+        .when(edge_band.is_none(), |surface| surface.bg(fill))
         .border_1()
         .border_color(dark)
-        .children(light.map(|light| surface_rim(radius, light, dark)))
+        .children(edge_band.map(|band| {
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let card = Card {
+                        left: 0.,
+                        top: 0.,
+                        width: f32::from(bounds.size.width),
+                        height: f32::from(bounds.size.height),
+                        radius,
+                        pointer: None,
+                    };
+                    paint_tint(window, bounds.origin, &card.outline(), fill, Some(band));
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full()
+        }))
+        .children(light.map(|light| drawn_surface_rim(radius, light, dark, direction)))
         .child(content)
 }
 
@@ -384,6 +559,7 @@ pub fn rimmed(
 /// [`depth::Margin`]. It holds the image of the shadow between frames.
 #[derive(Default)]
 pub struct FrostDepth {
+    pub(crate) light: SurfaceLight,
     shadow: Option<(ShadowKey, Arc<RenderImage>)>,
 }
 
@@ -415,22 +591,15 @@ impl FrostDepth {
         let outline = card.outline();
         let shadow = self.shadow(card, &outline, surface, &frost.shadow, window);
         let (tint, _, _) = frost_palette(tokens);
-        // A rim is a 1 px line: the dark one just outside the outline and
-        // the light one just inside it.
-        let rims = if tokens.preferences().high_contrast {
-            vec![(
-                depth::inset(&outline, 0.5),
-                to_rgba(tokens.fallbacks.edge).into(),
-            )]
-        } else {
-            vec![
-                (depth::inset(&outline, -0.5), to_rgba(frost.rim.dark).into()),
-                (
-                    depth::inset(&outline, 0.5),
-                    rim_gloss(to_rgba(frost.rim.light), to_rgba(frost.rim.dark)),
-                ),
-            ]
-        };
+        let high_contrast = tokens.preferences().high_contrast;
+        let softened = !high_contrast && tint.a < 1.;
+        // Three narrow bands use the droplet rim's width to taper down the
+        // tint. The card's text and the compositor's blur keep their bounds.
+        let band = tokens.meniscus().droplet.rim_light.width;
+        let edge = to_rgba(tokens.fallbacks.edge);
+        let dark = to_rgba(frost.rim.dark);
+        let light = to_rgba(frost.rim.light);
+        let direction = self.light.clone();
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -438,20 +607,29 @@ impl FrostDepth {
                     let _ =
                         window.paint_image(bounds, bounds, Corners::default(), shadow, 0, false);
                 }
-                let polygon = |mut path: PathBuilder, outline: &[[f32; 2]]| {
-                    let points: Vec<_> = outline
-                        .iter()
-                        .map(|&[x, y]| bounds.origin + point(px(x), px(y)))
-                        .collect();
-                    path.add_polygon(&points, true);
-                    path.build()
+                paint_tint(
+                    window,
+                    bounds.origin,
+                    &outline,
+                    tint,
+                    softened.then_some(band),
+                );
+                let angle = direction.angle(window);
+                let rims = if high_contrast {
+                    [
+                        (0.5, edge.into()),
+                        (-0.5, gpui_kit::transparent_black().into()),
+                    ]
+                } else {
+                    [(0.5, rim_gloss(light, dark, angle)), (-0.5, dark.into())]
                 };
-                if let Ok(path) = polygon(PathBuilder::fill(), &outline) {
-                    window.paint_path(path, tint);
-                }
-                for (rim, color) in &rims {
-                    if let Ok(path) = polygon(PathBuilder::stroke(px(1.)), rim) {
-                        window.paint_path(path, *color);
+                for (inset, color) in rims {
+                    if let Ok(path) = outline_path(
+                        bounds.origin,
+                        &depth::inset(&outline, inset),
+                        PathBuilder::stroke(px(1.)),
+                    ) {
+                        window.paint_path(path, color);
                     }
                 }
             },

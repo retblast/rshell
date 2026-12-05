@@ -141,6 +141,7 @@ impl ShellApp {
             }
             None => emerge::Emerge::settled(),
         };
+        let motion = motion.with_static_light();
         self.set_surface_card(NAMESPACE, &motion);
         defer_window_open(
             cx,

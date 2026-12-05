@@ -1506,14 +1506,14 @@ impl SystemMenu {
             .rounded(px(tokens.inset_radius()))
             .bg(resting)
             .hover(move |style| style.bg(hovered))
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(tokens.inset_radius()))
-                    .border_t_1()
-                    .border_color(materials::to_rgba(tokens.meniscus().frost.rim.light)),
-            )
+            .children((!tokens.preferences().high_contrast).then(|| {
+                let rim = tokens.meniscus().frost.rim;
+                self.motion.surface_light().rim(
+                    tokens.inset_radius(),
+                    materials::to_rgba(rim.light),
+                    materials::to_rgba(rim.dark),
+                )
+            }))
             .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
                 view.shell.update(cx, |shell, _| {
                     if let Some(output) = &scroll_output {

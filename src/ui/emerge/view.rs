@@ -291,6 +291,7 @@ pub(in crate::ui) struct Emerge {
     blur_origin: Option<(DisplaySocket, uuid::Uuid, Point<Pixels>)>,
     blur: Option<(BlurPlacement, PopupBlur, BlurMask)>,
     depth: FrostDepth,
+    static_light: bool,
 }
 
 /// Where a frost card and the layer surface that carries it sit on their
@@ -446,7 +447,17 @@ impl Emerge {
             blur_origin: None,
             blur: None,
             depth: FrostDepth::default(),
+            static_light: false,
         }
+    }
+
+    pub fn surface_light(&self) -> &crate::theme::materials::SurfaceLight {
+        &self.depth.light
+    }
+
+    pub fn with_static_light(mut self) -> Self {
+        self.static_light = true;
+        self
     }
 
     pub fn settled() -> Self {
@@ -698,6 +709,7 @@ impl Emerge {
         let depth = self.depth.element(shape, surface, tokens, window);
         // The content stays inside the inner rim, the card's outermost px.
         let content = div()
+            .id("frost-light-input")
             .absolute()
             .left(card.left())
             .top(card.top())
@@ -706,6 +718,9 @@ impl Emerge {
             .p(px(1.))
             .occlude()
             .child(content);
+        let content = content.when(!self.static_light, |content| {
+            self.depth.light.track(content, card, tokens)
+        });
         let pressed_outside = self.pressed_outside.clone();
         let body = match blob {
             Some(blob) => {
