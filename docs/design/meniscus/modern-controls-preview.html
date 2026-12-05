@@ -131,7 +131,16 @@ main{max-width:880px;display:block}
   background:var(--pressure-shade);
   transition:opacity 90ms
 }
-.modern button::after{background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--button-glint),transparent 60%)}
+.modern button::after{background:radial-gradient(ellipse at var(--button-light-x,var(--light-x)) var(--button-light-y,var(--light-y)),var(--button-glint),transparent 60%)}
+@property --sweep-progress {
+  syntax:"<number>";
+  inherits:true;
+  initial-value:0;
+}
+.modern button[data-light-sweep]{
+  --button-light-x:calc(var(--sweep-from-x) + (var(--sweep-to-x) - var(--sweep-from-x)) * var(--sweep-progress));
+  --button-light-y:var(--sweep-y)
+}
 .modern button:is(:active,[data-pressing]):not(:disabled){
   transform:var(--pressure-transform)
 }
@@ -458,7 +467,29 @@ for (const {id} of specimens) {
   }
 }
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const buttonSweeps = new WeakMap();
 let press;
+
+function sweepButtonLight(button) {
+  if (reducedMotion.matches) return;
+  buttonSweeps.get(button)?.cancel();
+  const light = getComputedStyle(button);
+  const x = parseFloat(light.getPropertyValue('--light-x'));
+  button.style.setProperty('--sweep-from-x', `${x}%`);
+  button.style.setProperty('--sweep-to-x', x < 50 ? '88%' : '12%');
+  button.style.setProperty('--sweep-y', light.getPropertyValue('--light-y').trim());
+  button.setAttribute('data-light-sweep', '');
+  const sweep = button.animate(
+    [{'--sweep-progress': 0}, {'--sweep-progress': 1, offset: .58}, {'--sweep-progress': 0}],
+    {duration: 260, easing: 'cubic-bezier(.33,1,.68,1)'},
+  );
+  buttonSweeps.set(button, sweep);
+  sweep.finished.then(() => {
+    if (buttonSweeps.get(button) !== sweep) return;
+    button.removeAttribute('data-light-sweep');
+    buttonSweeps.delete(button);
+  }, () => {});
+}
 
 function updatePress({clientX, clientY}) {
   const {control, bounds, thumbSize} = press;
@@ -498,6 +529,7 @@ proposedControls.addEventListener('pointerdown', event => {
   press = {control, bounds: control.getBoundingClientRect(), thumbSize, id: event.pointerId};
   updatePress(event);
   control.setAttribute('data-pressing', '');
+  if (control.matches('button')) sweepButtonLight(control);
 });
 proposedControls.addEventListener('input', event => {
   if (press?.control === event.target) updatePress(press.pointer);
