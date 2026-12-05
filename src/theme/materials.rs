@@ -731,11 +731,10 @@ struct ShadowKey {
 
 impl FrostDepth {
     /// The element that draws `card` on a surface of `surface` px: the
-    /// shadow around it, the frost tint inside its outline, and the rims
-    /// along it. The element fills its parent, which must be the surface.
+    /// shadow around it and the frost tint with a soft reflection inside
+    /// its outline. The element fills its parent, which must be the surface.
     ///
-    /// The shadow and the rims stay under every preference. Reduced
-    /// transparency keeps the rim and shadow on its solid fill, and high
+    /// The shadow and reflection stay under reduced transparency. High
     /// contrast uses a solid 1 px edge (§2.4).
     pub fn element(
         &mut self,
@@ -749,12 +748,14 @@ impl FrostDepth {
         let shadow = self.shadow(card, &outline, surface, &frost.shadow, window);
         let (tint, _, _) = frost_palette(tokens);
         let high_contrast = tokens.preferences().high_contrast;
-        let softened = !high_contrast && tint.a < 1.;
-        // Three narrow bands use the droplet rim's width to taper down the
-        // tint. The card's text and the compositor's blur keep their bounds.
-        let band = tokens.meniscus().droplet.rim_light.width;
+        let band = tokens
+            .meniscus()
+            .droplet
+            .rim_light
+            .width
+            .min(card.radius / 4.);
         let edge = to_rgba(tokens.fallbacks.edge);
-        let (dark, light) = soften_rim((to_rgba(frost.rim.dark), to_rgba(frost.rim.light)));
+        let light = to_rgba(frost.rim.light);
         let direction = self.light.clone();
         canvas(
             |_, _, _| (),
@@ -763,29 +764,38 @@ impl FrostDepth {
                     let _ =
                         window.paint_image(bounds, bounds, Corners::default(), shadow, 0, false);
                 }
-                paint_tint(
-                    window,
-                    bounds.origin,
-                    &outline,
-                    tint,
-                    softened.then_some(band),
-                );
-                let color = if high_contrast {
-                    edge.into()
+                paint_tint(window, bounds.origin, &outline, tint, None);
+                if high_contrast {
+                    if let Ok(path) = outline_path(
+                        bounds.origin,
+                        &depth::inset(&outline, 0.5),
+                        PathBuilder::stroke(px(1.)),
+                    ) {
+                        window.paint_path(path, edge);
+                    }
                 } else {
                     let angle = direction.angle(window);
                     let light = Rgba {
-                        a: light.a * controls::rim_light_scale(window, cx),
+                        a: light.a * controls::rim_light_scale(window, cx) * 0.22,
                         ..light
                     };
-                    rim_gloss(light, dark, angle)
-                };
-                if let Ok(path) = outline_path(
-                    bounds.origin,
-                    &depth::inset(&outline, 0.5),
-                    PathBuilder::stroke(px(1.)),
-                ) {
-                    window.paint_path(path, color);
+                    let gloss = rim_gloss(light, Rgba { a: 0., ..light }, angle);
+                    let outer = outline_points(bounds.origin, &outline);
+                    // The bands overlap at the silhouette. Fewer layers reach
+                    // the interior, so the light fades into the same frost.
+                    for step in 1..=3 {
+                        let mut inner = outline_points(
+                            bounds.origin,
+                            &depth::inset(&outline, band * step as f32),
+                        );
+                        inner.reverse();
+                        let mut brush = PathBuilder::fill();
+                        brush.add_polygon(&outer, true);
+                        brush.add_polygon(&inner, true);
+                        if let Ok(path) = brush.build() {
+                            window.paint_path(path, gloss);
+                        }
+                    }
                 }
             },
         )

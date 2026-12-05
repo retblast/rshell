@@ -857,9 +857,9 @@ impl Default for Droplet {
             },
             shadow: Shadow {
                 key: ShadowLayer {
-                    sigma: 6.,
-                    y: 5.,
-                    color: black(15),
+                    sigma: 3.,
+                    y: 1.,
+                    color: black(9),
                 },
                 contact: ShadowLayer {
                     sigma: 1.5,
@@ -874,9 +874,9 @@ impl Default for Droplet {
                 glint_x: 1.5,
                 glint_y: 2.,
                 shadow: ShadowLayer {
-                    sigma: 4.,
-                    y: 2.,
-                    color: black(10),
+                    sigma: 2.5,
+                    y: 0.5,
+                    color: black(7),
                 },
             },
             disabled: Opacity::from_percent(50),

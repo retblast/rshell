@@ -11,10 +11,10 @@ body{margin:0;padding:30px 20px 100px;background:radial-gradient(at 70% 12%,#9db
 #wallpaper{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 main{max-width:960px;margin:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:start}
 .frost{position:relative;--light-x:15%;--light-y:0%;background:#e7eef265;backdrop-filter:blur(14px);border:1px solid transparent;box-shadow:0 3px 5px #0002,0 14px 28px #0003}
-.frost::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffffb0,#ffffff25 42%,transparent 84%);padding:1px;transition:opacity 90ms;mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude}
-.frost::after{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--frost);opacity:.56;pointer-events:none;z-index:-1;mask:linear-gradient(90deg,#000d,#000 2px,#000 calc(100% - 2px),#000d),linear-gradient(#000d,#000 2px,#000 calc(100% - 2px),#000d);mask-composite:intersect}
+.frost::before{content:"";position:absolute;inset:-1px;border-radius:inherit;pointer-events:none;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff70,#ffffff25 42%,transparent 84%);transition:opacity 90ms;mask:linear-gradient(90deg,#000,transparent 4px,transparent calc(100% - 4px),#000),linear-gradient(#000,transparent 4px,transparent calc(100% - 4px),#000)}
+.frost::after{content:"";position:absolute;inset:-1px;border-radius:inherit;background:var(--frost);opacity:.56;pointer-events:none;z-index:-1}
 .frost{isolation:isolate}
-.edge-refraction{position:absolute;inset:0;width:100%;height:100%;z-index:-2;pointer-events:none;border-radius:inherit}
+.edge-refraction{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);z-index:-2;pointer-events:none;border-radius:inherit}
 @media(prefers-reduced-transparency:reduce){.edge-refraction{display:none}}
 .card{border-radius:18px;padding:16px}
 h1,h2,p{margin:0}h1,h2{font-size:16px}p{line-height:1.5}section>*+*{margin-top:12px}
@@ -31,7 +31,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:20px;height:20px;b
 button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
 button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff5c,transparent 45%);transition:opacity 90ms}
 button:hover:not(:disabled)::after{opacity:1}
-.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid transparent;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 0 0 1px #0002,0 2px 4px #0003;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
+.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid transparent;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 1px 6px #20364018;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
 .drop:hover{filter:brightness(1.07)}.drop:active{transform:scale(1.045,.93);transition-duration:65ms}
 .accent{--tone:#8cc6f780;--shine:#d5eeff;color:#124f87}
 .danger{--tone:#ef9ca880;--shine:#ffe0e7;color:#90182a}
@@ -157,7 +157,7 @@ function drawRefraction(canvas) {
       image.data[dest] = backdrop.data[source];
       image.data[dest + 1] = backdrop.data[source + 1];
       image.data[dest + 2] = backdrop.data[source + 2];
-      image.data[dest + 3] = 210 * weight;
+      image.data[dest + 3] = 130 * weight;
     }
   }
   context.putImageData(image, 0, 0);

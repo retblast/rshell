@@ -1125,24 +1125,14 @@ fn droplet_body(
     )
 }
 
-/// The droplet's shadow: the outer hairline, the soft key shadow, and the
-/// tight contact shadow.
+/// The action button's diffuse shadow under the body.
 fn droplet_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
-    let droplet = tokens.meniscus().droplet;
-    vec![
-        hairline_layer(droplet.rim_light.hairline),
-        shadow_layer(droplet.shadow.key),
-        shadow_layer(droplet.shadow.contact),
-    ]
+    vec![shadow_layer(tokens.meniscus().droplet.shadow.key)]
 }
 
 /// The droplet's shadow while it is pressed: smaller and tighter. §4.2
 fn droplet_pressed_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
-    let droplet = tokens.meniscus().droplet;
-    vec![
-        hairline_layer(droplet.rim_light.hairline),
-        shadow_layer(droplet.pressed.shadow),
-    ]
+    vec![shadow_layer(tokens.meniscus().droplet.pressed.shadow)]
 }
 
 /// The hairline that rings a droplet or a knob, just outside its rim.
