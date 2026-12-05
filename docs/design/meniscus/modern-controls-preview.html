@@ -125,8 +125,10 @@ main{max-width:880px;display:block}
 .modern .danger{--tone:#ebccd1;color:#781c2d}
 .modern .drop:hover{filter:none}
 .modern :is(button,input[type=range],.card){
-  --pressure-transform:perspective(180px) translateZ(-4px) rotateX(var(--press-tilt-x,0deg)) rotateY(var(--press-tilt-y,0deg));
-  --pressure-shade:radial-gradient(ellipse at var(--press-x,50%) var(--press-y,50%),#253b4b46,transparent 80%)
+  --press-strength:1;
+  --pressure-transform:perspective(180px) translateZ(calc(-4px * var(--press-strength))) rotateX(var(--press-tilt-x,0deg)) rotateY(var(--press-tilt-y,0deg));
+  --pressure-shade:radial-gradient(ellipse at var(--press-x,50%) var(--press-y,50%),
+    color-mix(in srgb,#253b4b46 calc(100% * var(--press-strength)),transparent),transparent 80%)
 }
 .modern button{
   transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
@@ -218,20 +220,21 @@ main{max-width:880px;display:block}
   var(--panel-press-fill,linear-gradient(transparent,transparent)),
   radial-gradient(circle 85px at var(--press-light-x,var(--light-x)) var(--press-light-y,var(--light-y)),var(--halo),transparent),
   var(--frost)}
-.modern .card{
+.modern .frost.card{
+  --press-strength:.3;
   transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
   transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1)
 }
 .modern .card[data-pressing]{
   --panel-press-fill:var(--pressure-shade);
   transform:var(--pressure-transform);
-  box-shadow:0 0 3px #12292c24,0 9px 23px #0a26293d,
-    inset 0 1px 3px #17313b23
+  box-shadow:0 .7px 3px #12292c24,0 9.7px 23px #0a26293d,
+    inset 0 1px 3px #17313b0b
 }
 @media(prefers-reduced-motion:reduce){
   .cursor-halo .modern .frost:is(:hover,[data-output-hover]){--halo:transparent}
   .modern .card{transform:none;transition:box-shadow 120ms linear}
-  .modern .card[data-pressing]{box-shadow:0 1px 3px #12292c24,0 10px 23px #0a26293d,inset 0 1px 3px #17313b23}
+  .modern .card[data-pressing]{box-shadow:0 1px 3px #12292c24,0 10px 23px #0a26293d,inset 0 1px 3px #17313b0b}
 }
 </style>
 </head>
@@ -514,7 +517,7 @@ const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const lightSweeps = new WeakMap();
 let press;
 
-function sweepPressLight(surface, clientX, clientY, bounds) {
+function sweepPressLight(surface, clientX, clientY, bounds, strength) {
   if (reducedMotion.matches) return;
   lightSweeps.get(surface)?.cancel();
   const light = getComputedStyle(surface);
@@ -525,7 +528,7 @@ function sweepPressLight(surface, clientX, clientY, bounds) {
   for (const [axis, pressed] of axes) {
     const from = parseFloat(light.getPropertyValue((surface.type === 'range' ? '--thumb-' : '--light-') + axis));
     surface.style.setProperty('--sweep-from-' + axis, from + '%');
-    surface.style.setProperty('--sweep-to-' + axis, clamp(from + (0.5 - pressed) * 70, 8, 92) + '%');
+    surface.style.setProperty('--sweep-to-' + axis, clamp(from + (0.5 - pressed) * 70 * strength, 8, 92) + '%');
   }
   surface.setAttribute('data-light-sweep', '');
   const sweep = surface.animate(
@@ -552,7 +555,7 @@ function pressedFace({control, bounds, thumbSize}) {
 }
 
 function updatePress({clientX, clientY}) {
-  const {control} = press;
+  const {control, strength} = press;
   press.pointer = {clientX, clientY};
   const {left, top, width, height} = pressedFace(press);
   const x = reducedMotion.matches ? .5 : clamp((clientX - left) / width, 0, 1);
@@ -561,8 +564,8 @@ function updatePress({clientX, clientY}) {
   control.style.setProperty('--press-angle', angle + 'deg');
   control.style.setProperty('--press-x', x * 100 + '%');
   control.style.setProperty('--press-y', y * 100 + '%');
-  control.style.setProperty('--press-tilt-x', (.5 - y) * 14 + 'deg');
-  control.style.setProperty('--press-tilt-y', (x - .5) * 14 + 'deg');
+  control.style.setProperty('--press-tilt-x', (.5 - y) * 14 * strength + 'deg');
+  control.style.setProperty('--press-tilt-y', (x - .5) * 14 * strength + 'deg');
 }
 
 function releasePress() {
@@ -581,10 +584,11 @@ proposedControls.addEventListener('pointerdown', event => {
     (event.target.matches('.card') ? event.target : null);
   if (!control || event.button !== 0 || !event.isPrimary || press) return;
   const thumbSize = control.type === 'range' ? parseFloat(getComputedStyle(control).getPropertyValue('--thumb-size')) : 0;
-  press = {control, bounds: control.getBoundingClientRect(), thumbSize, id: event.pointerId};
+  const strength = Number(getComputedStyle(control).getPropertyValue('--press-strength'));
+  press = {control, bounds: control.getBoundingClientRect(), thumbSize, strength, id: event.pointerId};
   updatePress(event);
   control.setAttribute('data-pressing', '');
-  sweepPressLight(control, event.clientX, event.clientY, pressedFace(press));
+  sweepPressLight(control, event.clientX, event.clientY, pressedFace(press), strength);
 });
 proposedControls.addEventListener('input', event => {
   if (press?.control === event.target) updatePress(press.pointer);
