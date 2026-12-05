@@ -20,8 +20,9 @@
 //! Every control here is a tab stop that Enter or Space activates, shows the
 //! focus ring, and exposes its role and state to assistive technology.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use gpui_kit::{
     AnyWindowHandle, App, Background, BorderStyle, Bounds, BoxShadow, Corners, Div, DragMoveEvent,
@@ -32,7 +33,7 @@ use gpui_kit::{
 };
 
 use crate::theme::color::Opacity;
-use crate::theme::materials::{bar_edge, radius, resolve_style, to_rgba};
+use crate::theme::materials::{bar_edge, blend_toward, radius, resolve_style, to_rgba};
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Pressed, Segmented, ShadowLayer, Slider, Toggle,
 };
@@ -516,9 +517,9 @@ pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) 
         .border_color(edge.unwrap_or(fill))
         .when(selected, |control| control.font_weight(FontWeight::BOLD))
         .when(enabled && !selected, |control| {
-            control
-                .hover(move |style| style.bg(hovered))
-                .active(move |style| style.bg(pressed))
+            fade_hover(control, radius, tokens, Some(pressed), move |amount| {
+                blend_toward(fill, hovered, amount).into()
+            })
         });
     if enabled {
         focus_ring(
@@ -655,9 +656,9 @@ pub fn segment(
                 .shadow(contact_shadow(tokens))
         })
         .when(!chosen, |control| {
-            control
-                .hover(move |style| style.bg(hovered))
-                .active(move |style| style.bg(pressed))
+            fade_hover(control, radius, tokens, Some(pressed), move |amount| {
+                blend_toward(fill, hovered, amount).into()
+            })
         })
         .child(label);
     focus_ring(control, radius, tokens)
@@ -684,6 +685,7 @@ pub fn droplet_button(
         hovered,
         droplet.sheen.inset,
         droplet.pressed,
+        tokens,
     );
     let control = div()
         .id(ElementId::from(id.clone()))
@@ -885,6 +887,108 @@ pub fn slider(
 
 // region:    --- Support
 
+#[derive(Clone, Copy)]
+struct HoverFade {
+    from: f32,
+    target: f32,
+    started: Instant,
+}
+
+impl HoverFade {
+    fn amount(self, now: Instant, duration: Duration) -> f32 {
+        if self.from == self.target || duration.is_zero() {
+            return self.target;
+        }
+        let progress =
+            (now.duration_since(self.started).as_secs_f32() / duration.as_secs_f32()).min(1.);
+        self.from + (self.target - self.from) * progress
+    }
+}
+
+fn fade_hover(
+    control: Stateful<Div>,
+    radius: f32,
+    tokens: &Tokens,
+    pressed: Option<Rgba>,
+    background: impl Fn(f32) -> Background + 'static,
+) -> Stateful<Div> {
+    let duration = if tokens.preferences().reduced_motion {
+        tokens.motion.reduced
+    } else {
+        tokens.motion.durations.micro
+    };
+    let link = Rc::new(RefCell::new(None::<Rc<Cell<HoverFade>>>));
+    let on_hover = link.clone();
+    let fill = canvas(
+        move |_, window, _| {
+            window.with_global_id("hover-fade".into(), |id, window| {
+                window.with_element_state(id, |state: Option<Rc<Cell<HoverFade>>>, window| {
+                    let now = Instant::now();
+                    let state = state.unwrap_or_else(|| {
+                        Rc::new(Cell::new(HoverFade {
+                            from: 0.,
+                            target: 0.,
+                            started: now,
+                        }))
+                    });
+                    let fade = state.get();
+                    let amount = fade.amount(now, duration);
+                    if amount != fade.target {
+                        window.request_animation_frame();
+                    }
+                    link.replace(Some(state.clone()));
+                    (amount, state)
+                })
+            })
+        },
+        move |bounds, amount, window, _| {
+            window.paint_quad(quad(
+                bounds,
+                Corners::all(px(radius)),
+                background(amount),
+                px(0.),
+                transparent_black(),
+                BorderStyle::Solid,
+            ));
+        },
+    )
+    .absolute()
+    .inset_0();
+    control
+        .relative()
+        .bg(transparent_black())
+        .on_hover(move |hovered, window, _| {
+            if let Some(state) = on_hover.borrow().as_ref() {
+                let target = if *hovered { 1. } else { 0. };
+                let fade = state.get();
+                if fade.target != target {
+                    let now = Instant::now();
+                    state.set(HoverFade {
+                        from: fade.amount(now, duration),
+                        target,
+                        started: now,
+                    });
+                    window.refresh();
+                }
+            }
+        })
+        .when_some(pressed, |control, pressed| {
+            control
+                .group("hover-fade-press")
+                .active(move |style| style.bg(pressed))
+        })
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .id("hover-fade-fill")
+                .when(pressed.is_some(), |layer| {
+                    layer.group_active("hover-fade-press", |style| style.opacity(0.))
+                })
+                .child(fill),
+        )
+}
+
 /// The droplet's body: its glass, its sheen, and its glint.
 ///
 /// The body is a child of the button, so it can carry the press on its own:
@@ -895,15 +999,14 @@ fn droplet_body(
     hovered: DropletStyle,
     sheen_inset: f32,
     pressed: Pressed,
+    tokens: &Tokens,
 ) -> Stateful<Div> {
-    div()
+    let body = div()
         .id(ElementId::from(format!("{id}-body")))
         .absolute()
         .inset_0()
         .rounded_full()
         .cursor_pointer()
-        .bg(droplet_gradient(resting))
-        .hover(move |style| style.bg(droplet_gradient(hovered)))
         .border_1()
         .border_color(resting.rim)
         .active(move |style| {
@@ -915,15 +1018,27 @@ fn droplet_body(
                 .right(relative(-grown))
                 .top(relative(1. - pressed.height))
                 .bottom(px(0.))
-        })
-        .child(
-            div()
-                .absolute()
-                .inset(px(sheen_inset))
-                .rounded_full()
-                .bg(sheen_gradient(resting.sheen)),
-        )
-        .child(glint_spot(resting))
+        });
+    fade_hover(
+        body,
+        radius(MaterialType::Droplet, tokens),
+        tokens,
+        None,
+        move |amount| {
+            vertical_gradient(
+                blend_toward(resting.body_bottom, hovered.body_bottom, amount),
+                blend_toward(resting.body_top, hovered.body_top, amount),
+            )
+        },
+    )
+    .child(
+        div()
+            .absolute()
+            .inset(px(sheen_inset))
+            .rounded_full()
+            .bg(sheen_gradient(resting.sheen)),
+    )
+    .child(glint_spot(resting))
 }
 
 /// The droplet's shadow: the outer hairline, the soft key shadow, and the
