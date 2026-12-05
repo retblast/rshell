@@ -36,9 +36,34 @@ h1,h2,h3,p{margin:0}h1,h2,h3{font-size:16px}p{line-height:1.5}section>:not(.edge
 .edge::before{background:linear-gradient(145deg,#ffffff52,#ffffff18 45%,#253b4b24)}
 .edge::after{background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--rim-core,#ffffffb0),var(--rim-falloff,#ffffff32) 28%,transparent 62%);transition:opacity 90ms}
 .level-track{--track-ink:linear-gradient(90deg,#438dce var(--level),#51657855 var(--level));--track-glint:#b6e0fb9c;border-radius:999px;background:radial-gradient(ellipse 21px 4px at var(--light-x) var(--light-y),var(--track-glint),transparent),linear-gradient(180deg,#fffb,#fff4 40%,#244a6b22 52%,#0000),var(--track-ink);box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
-input[type=range]{appearance:none;--light-x:15%;--light-y:0%;--thumb-x:28%;--thumb-y:28%;--thumb-size:18px;--thumb-ink:linear-gradient(145deg,#f9fcff,#b5ccdb);width:100%;height:9px;accent-color:var(--accent);cursor:pointer;margin:7px 0 0}
-input[type=range]::-moz-range-thumb{width:var(--thumb-size);height:var(--thumb-size);border:0;border-radius:50%;background:radial-gradient(ellipse at var(--thumb-x) var(--thumb-y),white,#fff8 26%,transparent 53%),var(--thumb-ink);box-shadow:0 1px 3px #162e4d50}
-input[type=range]::-webkit-slider-thumb{appearance:none;width:var(--thumb-size);height:var(--thumb-size);border:0;border-radius:50%;background:radial-gradient(ellipse at var(--thumb-x) var(--thumb-y),white,#fff8 26%,transparent 53%),var(--thumb-ink);box-shadow:0 1px 3px #162e4d50}
+input[type=range]{
+  appearance:none;width:100%;height:6px;margin:9px 0 2px;cursor:pointer;
+  --thumb-size:18px;--thumb-x:27%;--thumb-y:30%;--level-accent:#3584e4;
+  --thumb-body:linear-gradient(#fffffff0,#ffffff94);
+  --thumb-face:
+    radial-gradient(circle 5px at 27% 30%,#fffffff2,transparent),
+    linear-gradient(#ffffff9e,transparent 50%) center/calc(100% - 4px) calc(100% - 4px) no-repeat,
+    var(--thumb-body);
+  --thumb-rim:#fffffffa;--thumb-shadow:0 0 0 1px #0002,0 1px 3px #0002;
+  --slider-paint:
+    linear-gradient(#ffffff73,transparent 50%) left/var(--level) 100% no-repeat,
+    linear-gradient(var(--level-accent),#2d70c2) left/var(--level) 100% no-repeat,
+    #0000001a;
+  background:none;box-shadow:none
+}
+input[type=range]::-moz-range-track{height:100%;border-radius:999px;background:var(--slider-paint);box-shadow:var(--slider-shadow,none)}
+input[type=range]::-webkit-slider-runnable-track{height:100%;border-radius:999px;background:var(--slider-paint);box-shadow:var(--slider-shadow,none)}
+input[type=range]::-moz-range-thumb{
+  width:var(--thumb-size);height:var(--thumb-size);box-sizing:border-box;
+  border:1px solid var(--thumb-rim);border-radius:50%;background:var(--thumb-face);
+  box-shadow:var(--thumb-shadow);transform:var(--thumb-transform,none)
+}
+input[type=range]::-webkit-slider-thumb{
+  appearance:none;width:var(--thumb-size);height:var(--thumb-size);margin-top:-6px;
+  border:1px solid var(--thumb-rim);border-radius:50%;background:var(--thumb-face);
+  box-shadow:var(--thumb-shadow);transform:var(--thumb-transform,none)
+}
+.current input[type=range]:active{--thumb-transform:scale(1.18)}
 .frost:has(button:hover:not(:disabled))::before,.frost:has(button:hover:not(:disabled)) .edge::after{opacity:.6}
 button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
 button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff5c,transparent 45%);transition:opacity 90ms}
@@ -127,30 +152,30 @@ main{max-width:880px;display:block}
 }
 .modern .edge{--rim-core:#fffffff2;--rim-falloff:#ffffff45;box-shadow:0 2px 5px #253b4b1c}
 .modern .edge::before{background:linear-gradient(145deg,#ffffff38,#ffffff12 52%,#253b4b20)}
-.modern .level-track{--level-paint:radial-gradient(ellipse 28px 5px at var(--light-x) var(--light-y),var(--track-glint),transparent),var(--track-ink);background:var(--level-paint);box-shadow:none}
+/* Installed GPUI slider. Its fill is flat and the hover shine is narrow. */
+.modern .level-track{
+  --track-ink:linear-gradient(90deg,#3584e4 var(--level),#0000001a var(--level));
+  --level-paint:radial-gradient(ellipse 15px 2px at var(--light-x) var(--light-y),var(--track-glint),transparent),var(--track-ink);
+  background:var(--level-paint);box-shadow:var(--slider-shadow,none)
+}
 .modern input[type=range]{
   --track-glint:transparent;--thumb-glint:transparent;
-  --thumb-paint:radial-gradient(circle at var(--thumb-x) var(--thumb-y),var(--thumb-glint),transparent 66%),var(--thumb-ink);
-  --thumb-transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
-  background:none
+  --slider-paint:var(--level-paint);
+  --thumb-face:radial-gradient(circle 5px at var(--thumb-x) var(--thumb-y),var(--thumb-glint),transparent),var(--thumb-body);
+  --thumb-rim:transparent;--thumb-shadow:0 1px 3px #0002;
+  background:none;box-shadow:none
 }
-.modern input[type=range]:hover{
-  --track-glint:#b6e0fb9c;
-  --thumb-glint:var(--rim-core);
-  /* Let the track show through the lower half of the frosted thumb. */
-  --thumb-ink:linear-gradient(145deg,#f9fcfff2,#d2e3ed8c);
-}
+.modern input[type=range]:hover{--track-glint:#90bbed73;--thumb-glint:#ffffff65}
 .modern input[type=range]:is(:active,[data-pressing]):not(:disabled){
-  --thumb-paint:var(--pressure-shade),var(--thumb-ink);
-  --thumb-transform:var(--pressure-transform)
+  --thumb-face:linear-gradient(var(--press-angle,90deg),#00000038,transparent 85%),var(--thumb-body)
 }
-.modern input[type=range]::-moz-range-track{height:100%;border-radius:999px;background:var(--level-paint)}
-.modern input[type=range]::-webkit-slider-runnable-track{height:100%;border-radius:999px;background:var(--level-paint)}
-.modern input[type=range]::-moz-range-thumb{background:var(--thumb-paint);box-shadow:0 1px 3px #162e4d62;transform:var(--thumb-transform);transition:transform 90ms cubic-bezier(.33,1,.68,1)}
-.modern input[type=range]::-webkit-slider-thumb{margin-top:-4.5px;background:var(--thumb-paint);box-shadow:0 1px 3px #162e4d62;transform:var(--thumb-transform);transition:transform 90ms cubic-bezier(.33,1,.68,1)}
 @media(prefers-reduced-motion:reduce){
-  .modern input[type=range]{--thumb-transform:none}
+  .current input[type=range]:active{--thumb-transform:none}
+  .modern input[type=range]:is(:active,[data-pressing]):not(:disabled){
+    --thumb-face:linear-gradient(#00000038,#00000038),var(--thumb-body)
+  }
 }
+.track-shadow-study .modern .level-track{--slider-shadow:0 1px 2px #2036403a}
 .pill[data-output-light]{pointer-events:none}
 .frost[data-output-light]:not([data-output-hover])::before{opacity:0}
 [data-output-light]:not([data-output-hover]) [data-osd-track]{--track-glint:transparent}
@@ -163,7 +188,8 @@ main{max-width:880px;display:block}
 <main>
   <header class="demo-controls">
     <h1>Meniscus control comparison</h1>
-    <span>Drag panel titles · Sliders and modes stay in sync</span>
+    <span>Drag panel titles · Sliders stay in sync · Surrounding panels are illustrative</span>
+    <button id="track-shadow" type="button" aria-pressed="false">Preview track shadow</button>
     <button id="defined-edges" type="button" aria-pressed="false">Defined edges</button>
   </header>
   <div class="comparison" id="comparison"></div>
@@ -203,8 +229,8 @@ main{max-width:880px;display:block}
 <script>
 const byId = id => document.getElementById(id);
 const specimens = [
-  {id: 'current', title: 'Current preview'},
-  {id: 'modern', title: 'Proposed refinement'},
+  {id: 'current', title: 'Running slider · 56d684f'},
+  {id: 'modern', title: 'Installed slider · 6b6c526'},
 ];
 for (const {id, title} of specimens) {
   const clone = byId('specimen').content.cloneNode(true);
@@ -220,6 +246,10 @@ for (const {id, title} of specimens) {
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 byId('defined-edges').onclick = event => {
   const enabled = document.body.classList.toggle('defined-edges');
+  event.currentTarget.setAttribute('aria-pressed', String(enabled));
+};
+byId('track-shadow').onclick = event => {
+  const enabled = document.body.classList.toggle('track-shadow-study');
   event.currentTarget.setAttribute('aria-pressed', String(enabled));
 };
 const wallpaper = byId('wallpaper');
@@ -433,6 +463,8 @@ function updatePress({clientX, clientY}) {
   }
   const x = reducedMotion.matches ? .5 : clamp((clientX - left) / width, 0, 1);
   const y = reducedMotion.matches ? .5 : clamp((clientY - top) / height, 0, 1);
+  const angle = 90 + Math.atan2(.5 - y, .5 - x) * 180 / Math.PI;
+  control.style.setProperty('--press-angle', angle + 'deg');
   control.style.setProperty('--press-x', x * 100 + '%');
   control.style.setProperty('--press-y', y * 100 + '%');
   control.style.setProperty('--press-tilt-x', (.5 - y) * 14 + 'deg');
@@ -443,7 +475,7 @@ function releasePress() {
   if (!press) return;
   const {control} = press;
   control.removeAttribute('data-pressing');
-  for (const property of ['--press-x', '--press-y', '--press-tilt-x', '--press-tilt-y']) {
+  for (const property of ['--press-angle', '--press-x', '--press-y', '--press-tilt-x', '--press-tilt-y']) {
     control.style.removeProperty(property);
   }
   press = undefined;
@@ -471,7 +503,7 @@ for (const type of ['pointerup', 'pointercancel']) {
 }
 addEventListener('blur', releasePress);
 
-for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], [data-osd-track], button, .paper-field, input[type=range]')) {
+for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], [data-osd-track], button, .paper-field, .modern input[type=range]')) {
   const rest = surface.matches('button') ? [32, 7] : [15, 0];
   const output = surface.closest('[data-output-light]');
   const pointerTarget = output ? document.documentElement : surface;
