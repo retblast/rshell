@@ -24,6 +24,7 @@ fn test_ui_diagnostics_report_brightness_for_correct_output(cx: &mut TestAppCont
                     Ok(crate::services::display_brightness::Reading {
                         percent: 42,
                         software: false,
+                        hdr_nits: None,
                     }),
                 );
                 shell

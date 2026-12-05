@@ -2154,6 +2154,8 @@ impl SystemMenu {
         let mut name = control.label().to_owned();
         let mut checking = false;
         let mut title = name.clone();
+        let mut software = false;
+        let mut hdr_nits = None;
         if let Some(output) = output {
             // Keep the connector in the control ID so focus and drag state
             // follow the same display when the set of outputs changes.
@@ -2162,7 +2164,11 @@ impl SystemMenu {
             checking = reading.is_none();
             value = reading
                 .and_then(|reading| reading.as_ref().ok())
-                .map(|reading| reading.percent);
+                .map(|reading| {
+                    software = reading.software;
+                    hdr_nits = reading.hdr_nits;
+                    reading.percent
+                });
             if shell_state.output_router.outputs().count() > 1 {
                 let kind = |connector: &str| match connector.split('-').next() {
                     Some("eDP" | "LVDS" | "DSI") => "Built-in display",
@@ -2188,13 +2194,18 @@ impl SystemMenu {
             }
         }
         let (_, ink, secondary) = materials::frost_palette(tokens);
-        let label = match (value, muted) {
-            (_, true) => "Muted".to_owned(),
-            (Some(value), false) => format!("{value}%"),
-            (None, false) if checking => "Checking…".to_owned(),
-            (None, false) => "Unavailable".to_owned(),
+        let label = match (value, muted, hdr_nits) {
+            (_, true, _) => "Muted".to_owned(),
+            (_, false, Some(nits)) => format!("{nits} nits"),
+            (Some(value), false, None) => format!("{value}%"),
+            (None, false, None) if checking => "Checking…".to_owned(),
+            (None, false, None) => "Unavailable".to_owned(),
         };
-        let accessible_name = if output.is_some() && title != control.label() {
+        let accessible_name = if hdr_nits.is_some() {
+            format!("SDR white level · {title}")
+        } else if software {
+            format!("Software {title}")
+        } else if output.is_some() && title != control.label() {
             format!("Brightness · {title}")
         } else {
             title.clone()
