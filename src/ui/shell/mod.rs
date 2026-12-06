@@ -48,6 +48,7 @@ mod windows;
 
 pub(in crate::ui) mod backdrop;
 
+pub(in crate::ui) use appearance::PassivePointer;
 pub use open::open_shell;
 pub(in crate::ui) use open::*;
 pub(in crate::ui) use root::*;

@@ -203,6 +203,7 @@ pub struct Tokens {
     meniscus: Meniscus,
     wallpaper_accent: Option<Color>,
     backdrop: Backdrop,
+    bar_lighting: bool,
 }
 
 /// A translucent material before the contrast rule: its tint, its solid
@@ -278,6 +279,27 @@ impl Tokens {
         let mut tokens = self.clone();
         tokens.frost.background = self.alert_frost;
         tokens
+    }
+
+    /// Use the ambient-glass rim when lighting controls on the thin bar.
+    pub(crate) fn with_bar_lighting(mut self) -> Self {
+        self.bar_lighting = true;
+        self
+    }
+
+    /// The share of the surrounding rim carried by a control's highlight.
+    pub(super) fn draws_on_bar(&self) -> bool {
+        self.bar_lighting
+    }
+
+    pub(super) fn control_light(&self) -> f32 {
+        let lighting = self.controls.lighting;
+        let (rim, share) = if self.bar_lighting {
+            (self.meniscus.glass.rim, lighting.bar_button_share)
+        } else {
+            (self.meniscus.frost.rim, lighting.button_share)
+        };
+        f32::from(rim.light.alpha) * f32::from(share.percent()) / 25_500.
     }
 
     /// The preferences the tokens are resolved under.
@@ -517,6 +539,7 @@ impl Tokens {
             meniscus,
             wallpaper_accent,
             backdrop,
+            bar_lighting: false,
         }
     }
 }

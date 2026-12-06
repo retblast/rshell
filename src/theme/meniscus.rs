@@ -154,6 +154,11 @@ pub struct Paper {
     /// Edge, 1 px black 8%.
     pub edge: Color,
 
+    /// Cool paper and a neutral edge for writable fields. §2.2
+    pub field_fill: Color,
+    pub field_edge: Color,
+    pub field_inset: ShadowLayer,
+
     /// σ 16, y 10, black 26%, plus σ 3, y 1.5, black 20%.
     pub shadow: Shadow,
 }
@@ -266,17 +271,38 @@ pub struct Droplet {
     /// Layer 1, the body: a white underlay at 40%. *(new)* §4.1
     pub underlay: Opacity,
 
-    /// Layer 1, the body: a vertical white gradient, 88% → 52%. *(new)* §4.1
+    /// Layer 1, the body: a vertical white gradient, 94% → 58%. *(new)* §4.1
+    ///
+    /// The body is lighter than section 4.1's 88% → 52%, so that a tinted
+    /// droplet keeps its ink readable over the darkest frost.
     pub gradient: Gradient,
 
-    /// The body gradient on hover, 94% → 60%. *(new)* §4.1
+    /// The body gradient on hover, 98% → 64%. *(new)* §4.1
     pub hover_gradient: Gradient,
 
-    /// Layer 2, the accent wash: the accent at 24%. *(new)* §4.1
+    /// Layer 1, a tinted droplet's body: a vertical white gradient, 92% → 84%.
+    ///
+    /// A tinted droplet carries a tone's ink, and the thin body of a neutral
+    /// droplet lets the darkest backdrop through until the ink no longer
+    /// reads. *(new, rshell)*
+    pub tinted_gradient: Gradient,
+
+    /// A tinted droplet's body gradient on hover, 96% → 88%. *(new, rshell)*
+    pub tinted_hover_gradient: Gradient,
+
+    /// Layer 2, the accent wash: the accent at 16%. *(new)* §4.1
+    ///
+    /// Section 4.1 writes 24%, which is darker than the approved system-menu
+    /// preview. The preview's 16% keeps accent ink at 4.5:1 or better on the
+    /// body, so it is the value recorded here.
     pub wash: Opacity,
 
-    /// The wash of the danger and success tones, 14%. The neutral tone has
+    /// The wash of the danger and success tones, 10%. The neutral tone has
     /// none. *(new)* §4.1
+    ///
+    /// Section 4.1 writes 14%. The danger ink is lighter than the accent ink,
+    /// and at 14% its body over the darkest frost falls below 4.5:1, so D1's
+    /// contrast rule lowers the wash to 10%.
     pub tone_wash: Opacity,
 
     /// The wash grows by 15% on hover, ×1.15. *(new)* §4.2
@@ -552,6 +578,35 @@ pub struct Controls {
 
     /// The segmented control. §3, §7
     pub segmented: Segmented,
+
+    /// The slider. §3, §7
+    pub slider: Slider,
+
+    /// Press depth and the balance of light between rims and controls. §6.4, §7.1
+    pub lighting: ControlLighting,
+}
+
+/// The shared lighting of a Meniscus surface and its controls. §6.4, §7.1
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct ControlLighting {
+    pub press_shade: Opacity,
+    pub press_offset: f32,
+    pub panel_press_shade: Opacity,
+    pub panel_press_offset: f32,
+    pub panel_wash: Opacity,
+    pub cursor_halo: Opacity,
+    pub level_well: Opacity,
+    pub cursor_halo_radius: f32,
+    pub press_light_travel: Opacity,
+    pub button_glow_white: Opacity,
+    pub refraction_width: f32,
+    pub refraction_shift: f32,
+    pub refraction_opacity: Opacity,
+    pub panel_rim: Opacity,
+    pub nested_rim: Opacity,
+    pub button_share: Opacity,
+    pub bar_button_share: Opacity,
 }
 
 /// A selection: one rounded rectangle at the chip radius, white 82% with an
@@ -585,8 +640,8 @@ pub struct FocusRing {
     pub opacity: Opacity,
 }
 
-/// The keyboard focus of a text input: an accent border plus a 3 px accent
-/// ring at 35% that grows in from the input's edge, so it has no gap. §7, §8
+/// Text input focus uses an accent border and a 2 px accent halo at 22%.
+/// The halo starts at the field's edge. §7, §8
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct InputFocus {
@@ -624,6 +679,34 @@ pub struct Segmented {
     /// The padding between the group's edge and its segments, 2.
     /// *(new, rshell)*
     pub padding: f32,
+}
+
+/// A slider: a pill track and a droplet thumb. §3, §7. The document gives
+/// the shape and not its size, so the
+/// sizes are rshell's. *(new, rshell)*
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(test, derive(PartialEq))]
+pub struct Slider {
+    /// The track's height, 6.
+    pub track: f32,
+
+    /// The thumb's diameter, 18.
+    pub thumb: f32,
+
+    /// The track while it is empty, black 10%.
+    pub off: Color,
+
+    /// How much black the bottom of the accent fill takes. §7.1
+    pub fill_shade: Opacity,
+
+    /// The white sheen along the top of the accent fill. §7.1
+    pub fill_sheen: Opacity,
+
+    /// The contact shadow under the entire level track. §7.1
+    pub shadow: ShadowLayer,
+
+    /// Accepted for existing token manifests.
+    pub stretch: f32,
 }
 
 // region:    --- Defaults
@@ -678,6 +761,13 @@ impl Default for Paper {
     fn default() -> Self {
         Self {
             edge: black(8),
+            field_fill: Color::from_rgb(0xF5, 0xF7, 0xFA),
+            field_edge: Color::from_rgb(0x82, 0x90, 0x9C).with_opacity(Opacity::from_percent(45)),
+            field_inset: ShadowLayer {
+                sigma: 1.,
+                y: 1.,
+                color: black(8),
+            },
             shadow: Shadow {
                 key: ShadowLayer {
                     sigma: 16.,
@@ -767,15 +857,23 @@ impl Default for Droplet {
             body: Color::from_rgb(0xCF, 0xE2, 0xF9),
             underlay: Opacity::from_percent(40),
             gradient: Gradient {
-                top: Opacity::from_percent(88),
-                bottom: Opacity::from_percent(52),
+                top: Opacity::from_percent(94),
+                bottom: Opacity::from_percent(58),
             },
             hover_gradient: Gradient {
-                top: Opacity::from_percent(94),
-                bottom: Opacity::from_percent(60),
+                top: Opacity::from_percent(98),
+                bottom: Opacity::from_percent(64),
             },
-            wash: Opacity::from_percent(24),
-            tone_wash: Opacity::from_percent(14),
+            tinted_gradient: Gradient {
+                top: Opacity::from_percent(92),
+                bottom: Opacity::from_percent(84),
+            },
+            tinted_hover_gradient: Gradient {
+                top: Opacity::from_percent(96),
+                bottom: Opacity::from_percent(88),
+            },
+            wash: Opacity::from_percent(16),
+            tone_wash: Opacity::from_percent(10),
             hover_wash_scale: 1.15,
             sheen: Sheen {
                 inset: 2.,
@@ -806,9 +904,9 @@ impl Default for Droplet {
             },
             shadow: Shadow {
                 key: ShadowLayer {
-                    sigma: 6.,
-                    y: 5.,
-                    color: black(15),
+                    sigma: 3.,
+                    y: 1.,
+                    color: black(9),
                 },
                 contact: ShadowLayer {
                     sigma: 1.5,
@@ -823,9 +921,9 @@ impl Default for Droplet {
                 glint_x: 1.5,
                 glint_y: 2.,
                 shadow: ShadowLayer {
-                    sigma: 4.,
-                    y: 2.,
-                    color: black(10),
+                    sigma: 2.5,
+                    y: 0.5,
+                    color: black(7),
                 },
             },
             disabled: Opacity::from_percent(50),
@@ -927,8 +1025,8 @@ impl Default for Controls {
                 opacity: Opacity::from_percent(60),
             },
             input_focus: InputFocus {
-                width: 3.,
-                opacity: Opacity::from_percent(35),
+                width: 2.,
+                opacity: Opacity::from_percent(22),
             },
             toggle: Toggle {
                 width: 36.,
@@ -937,6 +1035,44 @@ impl Default for Controls {
                 off: black(10),
             },
             segmented: Segmented { padding: 2. },
+            slider: Slider::default(),
+            lighting: ControlLighting {
+                press_shade: Opacity::from_percent(22),
+                press_offset: 4.,
+                panel_press_shade: Opacity::from_percent(7),
+                panel_press_offset: 1.2,
+                panel_wash: Opacity::from_percent(12),
+                cursor_halo: Opacity::from_percent(10),
+                level_well: Opacity::from_percent(24),
+                cursor_halo_radius: 85.,
+                press_light_travel: Opacity::from_percent(70),
+                button_glow_white: Opacity::from_percent(85),
+                refraction_width: 6.,
+                refraction_shift: 3.,
+                refraction_opacity: Opacity::from_percent(51),
+                panel_rim: Opacity::from_percent(41),
+                nested_rim: Opacity::from_percent(100),
+                button_share: Opacity::from_percent(65),
+                bar_button_share: Opacity::from_percent(100),
+            },
+        }
+    }
+}
+
+impl Default for Slider {
+    fn default() -> Self {
+        Self {
+            track: 6.,
+            thumb: 18.,
+            off: black(10),
+            fill_shade: Opacity::from_percent(15),
+            fill_sheen: Opacity::from_percent(45),
+            shadow: ShadowLayer {
+                sigma: 1.,
+                y: 1.,
+                color: Color::new(0x20, 0x36, 0x40, 0x3A),
+            },
+            stretch: 1.18,
         }
     }
 }

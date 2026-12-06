@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rshell Meniscus synthesis</title>
+<style>
+:root{font:14px system-ui;color:#263239;--frost:#e7eef2c9;--accent:#1769b2}
+*{box-sizing:border-box}
+body{margin:0;padding:30px 20px 100px;background:radial-gradient(at 70% 12%,#9db3c5,transparent 55%),linear-gradient(135deg,#354e65,#21333c);min-height:100vh}
+#wallpaper{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+main{max-width:960px;margin:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:start}
+.demo-controls{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;gap:12px;color:#f2f8ff;text-shadow:0 1px 3px #1b283a}
+.demo-controls button{padding:4px 10px;border:1px solid #ffffff66;border-radius:8px;background:#263b56dd;color:inherit}
+.demo-controls button[aria-pressed=true]{background:#d8e9f6;color:#153952}
+[data-drag-handle]{cursor:grab;touch-action:none;user-select:none}
+[data-dragging] [data-drag-handle],[data-dragging][data-drag-handle]{cursor:grabbing}
+[data-drag-handle]:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+.frost{position:relative;--light-x:15%;--light-y:0%;background:#e7eef265;backdrop-filter:blur(14px);border:1px solid transparent;box-shadow:0 3px 5px #0002,0 14px 28px #0003}
+.frost::before,.edge::before,.edge::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude
+}
+.frost::before{inset:-1px;padding:2px;background:radial-gradient(circle min(125px, 36vw) at var(--light-x) var(--light-y),var(--rim-core,#ffffff8a),var(--rim-falloff,#ffffff39) 38%,transparent 100%);transition:opacity 90ms}
+.frost::after{content:"";position:absolute;inset:-1px;border-radius:inherit;background:var(--frost);opacity:.56;pointer-events:none;z-index:-1}
+.frost{isolation:isolate}
+.edge-refraction{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);z-index:-2;pointer-events:none;border-radius:inherit}
+@media(prefers-reduced-transparency:reduce){.edge-refraction{display:none}}
+.card{border-radius:18px;padding:16px}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-size:16px}p{line-height:1.5}section>:not(.edge-refraction)~*{margin-top:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.edge{position:relative;border-radius:12px;padding:10px 12px;--light-x:15%;--light-y:0%;box-shadow:0 2px 4px #253b4b26}
+.edge::before{background:linear-gradient(145deg,#ffffff52,#ffffff18 45%,#253b4b24)}
+.edge::after{background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--rim-core,#ffffffb0),var(--rim-falloff,#ffffff32) 28%,transparent 62%);transition:opacity 90ms}
+.level-track{border-radius:999px}
+.level-track{
+  --gradient-level-paint:
+    linear-gradient(#ffffff73,transparent 50%) left/var(--level) 100% no-repeat,
+    linear-gradient(#3584e4,#2d70c2) left/var(--level) 100% no-repeat,
+    #0000001a
+}
+input[type=range]{
+  appearance:none;width:100%;height:6px;margin:9px 0 2px;cursor:pointer;
+  --thumb-size:18px;--thumb-x:27%;--thumb-y:30%;
+  --thumb-body:linear-gradient(#fffffff0,#ffffff94);
+  --thumb-face:
+    radial-gradient(circle 5px at 27% 30%,#fffffff2,transparent),
+    linear-gradient(#ffffff9e,transparent 50%) center/calc(100% - 4px) calc(100% - 4px) no-repeat,
+    var(--thumb-body);
+  --thumb-rim:#fffffffa;--thumb-shadow:0 0 0 1px #0002,0 1px 3px #0002;
+  --slider-paint:var(--gradient-level-paint);
+  background:none;box-shadow:none
+}
+input[type=range]::-moz-range-track{height:100%;border-radius:999px;background:var(--slider-paint);box-shadow:var(--slider-shadow,none)}
+input[type=range]::-webkit-slider-runnable-track{height:100%;border-radius:999px;background:var(--slider-paint);box-shadow:var(--slider-shadow,none)}
+input[type=range]::-moz-range-thumb{
+  width:var(--thumb-size);height:var(--thumb-size);box-sizing:border-box;
+  border:1px solid var(--thumb-rim);border-radius:50%;background:var(--thumb-face);
+  box-shadow:var(--thumb-shadow);transform:var(--thumb-transform,none)
+}
+input[type=range]::-webkit-slider-thumb{
+  appearance:none;width:var(--thumb-size);height:var(--thumb-size);margin-top:-6px;
+  border:1px solid var(--thumb-rim);border-radius:50%;background:var(--thumb-face);
+  box-shadow:var(--thumb-shadow);transform:var(--thumb-transform,none)
+}
+.frost:has(button:hover:not(:disabled))::before,.frost:has(button:hover:not(:disabled)) .edge::after{opacity:.6}
+button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
+button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff5c,transparent 45%);transition:opacity 90ms}
+button:hover:not(:disabled)::after{opacity:1}
+.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid transparent;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 1px 6px #20364018;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
+.drop:hover{filter:brightness(1.07)}.drop:active{transform:scale(1.045,.93);transition-duration:65ms}
+.accent{--tone:#8cc6f780;--shine:#d5eeff;color:#124f87}
+.danger{--tone:#ef9ca880;--shine:#ffe0e7;color:#90182a}
+.tool{border:0;background:transparent;border-radius:8px;min-width:34px;transition:background 90ms}
+.tool:hover{background:#ffffff4d}.tool:active{background:#8eb3d577}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
+.mode{display:inline-flex;gap:2px;padding:3px;border:1px solid #253b4b2e;border-radius:11px;background:#1e3b5010}
+.mode .tool{padding:4px 12px;border:1px solid transparent;border-radius:7px}
+.mode button[aria-pressed=true]{background:linear-gradient(155deg,#f8fbfe,#d3e5f4);color:#124f87;box-shadow:0 1px 3px #263d5640}
+.fields{min-height:90px}label{display:block;margin:8px 0 4px}
+.paper-field{--light-x:15%;--light-y:0%;width:100%;padding:6px;border:2px solid transparent;border-radius:8px;background:linear-gradient(#fffefc,#fffefc) padding-box,radial-gradient(ellipse at var(--light-x) var(--light-y),#fff,#e8edf2 42%,#8fa2ae 92%) border-box;box-shadow:inset 0 1px 2px #2632392b;color:inherit}
+.paper-field:focus-visible{outline:1px solid var(--accent);outline-offset:0;box-shadow:inset 0 1px 2px #2632392b,0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
+.top-bar{grid-column:1/-1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:4px 10px;border-radius:3px;border-color:#20364038;color:#1b303d}
+.top-bar .tool{min-height:26px;padding:0 7px;white-space:nowrap}
+.top-bar .active-workspace{background:#edf6fcaa;color:#124f87}
+.top-bar .status-tools{justify-self:end;display:flex;gap:3px}
+.top-bar time{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:flex;gap:10px;align-items:center;border-radius:999px;padding:8px 14px;margin-bottom:12px}
+.track{flex:1;height:6px;--level:65%}
+.dock{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);border-radius:16px;padding:7px;display:flex;gap:6px}
+.dock button{width:40px;height:40px;font-size:20px}
+@media(prefers-reduced-motion:reduce){.drop,.tool{transition:filter 120ms,background 120ms}.drop:active{transform:none}}
+
+body{padding:24px 20px 40px;font-variant-numeric:tabular-nums}
+main{max-width:880px;display:block}
+.demo-controls{justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+.demo-controls h1{font-size:21px;line-height:1.25}
+.comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.specimen{display:grid;gap:12px;align-content:start}
+.specimen>h2{font-size:13px;color:#f2f8ff;text-shadow:0 1px 3px #1b283a}
+.specimen .top-bar{grid-column:auto;padding-inline:8px}
+.top-bar .tool{min-width:24px;padding-inline:5px}
+.specimen .dock{position:relative;bottom:auto;left:auto;transform:none;justify-self:center}
+.specimen .pill{margin-bottom:0}
+.specimen .notification{border-radius:14px}
+.specimen .wallpaper{min-height:195px}
+.specimen .fields{min-height:58px}
+.preview-status{margin:0;font-size:12px}
+.preview-status:not(:empty){margin-top:8px}
+.specimen .frost{--rim-core:#fff;--rim-falloff:#ffffff6b;--button-glint:color-mix(in srgb,var(--rim-falloff) 65%,transparent)}
+.specimen .top-bar{--button-glint:var(--rim-falloff)}
+.specimen .drop{--tone:#bfd9eb;--shine:#ffffff56;color:#173e59;border:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 70%),var(--tone);box-shadow:0 1px 5px #20364017;padding:5px 14px}
+.specimen .danger{--tone:#ebccd1;color:#781c2d}
+.specimen .drop:hover{filter:none}
+.specimen :is(button,input[type=range]){
+  --pressure-transform:perspective(180px) translateZ(-4px) rotateX(var(--press-tilt-x,0deg)) rotateY(var(--press-tilt-y,0deg));
+  --pressure-shade:radial-gradient(ellipse at var(--press-x,50%) var(--press-y,50%),#253b4b46,transparent 80%)
+}
+.specimen button{
+  transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),background-color 90ms
+}
+.specimen button::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;
+  background:var(--pressure-shade);
+  transition:opacity 90ms
+}
+.specimen button::after{background:radial-gradient(ellipse at var(--button-light-x,var(--light-x)) var(--button-light-y,var(--light-y)),var(--button-glint),transparent 60%)}
+@property --sweep-progress {
+  syntax:"<number>";
+  inherits:true;
+  initial-value:0;
+}
+.specimen button[data-light-sweep]{
+  --button-light-x:calc(var(--sweep-from-x) + (var(--sweep-to-x) - var(--sweep-from-x)) * var(--sweep-progress));
+  --button-light-y:var(--sweep-y)
+}
+.specimen button:is(:active,[data-pressing]):not(:disabled){
+  transform:var(--pressure-transform)
+}
+.specimen button:is(:active,[data-pressing]):not(:disabled)::before{opacity:1}
+.specimen button:is(:active,[data-pressing]):not(:disabled)::after{opacity:.55}
+.specimen .mode{position:relative;display:inline-grid;grid-template-columns:repeat(2,1fr);border:0;padding:4px;background:#233b4c15}
+.specimen .mode::before{
+  content:"";position:absolute;inset:4px auto 4px 4px;width:calc((100% - 10px) / 2);
+  border-radius:7px;background:#f0f6f8d9;box-shadow:0 1px 3px #263d5626;pointer-events:none;
+  transform:translateX(0);transition:transform 260ms cubic-bezier(.65,0,.35,1)
+}
+.specimen .mode:has(>button:last-child[aria-pressed=true])::before{transform:translateX(calc(100% + 2px))}
+.specimen .mode button[aria-pressed=true]{background:transparent;color:#173e59;box-shadow:none}
+@media(prefers-reduced-motion:reduce){
+  .specimen :is(button,input[type=range]){--pressure-transform:none}
+  .specimen button{transform:none;transition:background-color 120ms}
+  .specimen button::before,.specimen button::after{transition:opacity 120ms}
+  .specimen .mode::before{content:none}
+  .specimen .mode button{transition:background-color 120ms,box-shadow 120ms}
+  .specimen .mode button[aria-pressed=true]{background:#f0f6f8d9;box-shadow:0 1px 3px #263d5626}
+}
+.specimen .edge{--rim-core:#fffffff2;--rim-falloff:#ffffff45;box-shadow:0 2px 5px #253b4b1c}
+.specimen .edge::before{background:linear-gradient(145deg,#ffffff38,#ffffff12 52%,#253b4b20)}
+/* A shared vertical gradient and contact shadow for sliders and meters. */
+.specimen .level-track{
+  --level-paint:var(--gradient-level-paint);
+  --slider-shadow:0 1px 2px #2036403a;
+  background:var(--level-paint);box-shadow:var(--slider-shadow,none)
+}
+.specimen input[type=range]{
+  --thumb-glint:transparent;
+  --slider-paint:var(--level-paint);
+  --thumb-face:radial-gradient(circle 5px at var(--thumb-x) var(--thumb-y),var(--thumb-glint),transparent),var(--thumb-body);
+  --thumb-rim:#ffffffe6;--thumb-shadow:0 0 0 1px #172e3833,0 1px 3px #172e3836;
+  background:none;box-shadow:none
+}
+.specimen input[type=range]:hover{--thumb-glint:#ffffff80}
+.specimen input[type=range]:is(:active,[data-pressing]):not(:disabled){
+  --thumb-face:linear-gradient(var(--press-angle,90deg),#00000038,transparent 85%),var(--thumb-body)
+}
+@media(prefers-reduced-motion:reduce){
+  .specimen input[type=range]:is(:active,[data-pressing]):not(:disabled){
+    --thumb-face:linear-gradient(#00000038,#00000038),var(--thumb-body)
+  }
+}
+.pill[data-output-light]{pointer-events:none}
+.frost[data-output-light]:not([data-output-hover])::before{opacity:0}
+@media(max-width:690px){.comparison{grid-template-columns:minmax(0,1fr);gap:24px}.specimen{min-width:0}}
+@media(max-width:360px){body{padding-inline:10px}.top-bar .tool,.top-bar time{font-size:12px}}
+
+/* Both specimens share one finish. Only their slider grouping changes. */
+:root{color:#18343c;--frost:#c5e0df;--accent:#155081}
+body{padding-top:28px}
+main{max-width:880px}
+.demo-controls{align-items:center;margin-bottom:22px}
+.demo-controls h1{font-size:23px;font-weight:650;letter-spacing:-.025em}
+.layout-actions{display:flex;flex-wrap:wrap;gap:6px}
+.demo-controls button{background:#183238b5;border-color:#cde7e060;color:#effaf8}
+.demo-controls button[aria-pressed=true]{background:#c5e5df;color:#163a40}
+.specimen{gap:10px}
+.specimen>h2{font-size:13px;font-weight:600;color:#e3f5f2;margin-bottom:2px}
+.frost{
+  background:linear-gradient(#c8e5e351,#7aadad45);
+  backdrop-filter:blur(14px) saturate(125%);
+  box-shadow:0 1px 3px #12292c24,0 10px 23px #0a26293d
+}
+.frost::after{opacity:.68}
+.dark-wallpaper .frost::after{opacity:.73}
+.card{border-radius:14px;padding:14px}
+.specimen .top-bar{
+  border-radius:10px;border-color:#d9f1ed44;
+  background:linear-gradient(#d5ece842,#a9cfcc3c)
+}
+.top-bar time{color:#2f535a;font-size:12px}
+.top-bar .tool{min-height:28px;border-radius:6px}
+.top-bar .status-tools .tool:last-child{background:#e4f6f0a0}
+.specimen .drop{
+  --tone:#acdae5b5;--shine:#eafaff39;
+  border-radius:8px;border:0;color:#123a50;min-height:32px;
+  box-shadow:0 1px 4px #14343b2c
+}
+.specimen .drop.accent{--tone:#a7d9e8d6;font-weight:650}
+.specimen .drop.danger{--tone:#e8c0c5d0;--shine:#fff3f43d;color:#641e30}
+.action-row{justify-content:flex-start;gap:8px}
+.action-row .danger{margin-inline-start:auto}
+.level-stack{display:grid;gap:8px}
+.specimen .edge{border-radius:9px;background:#e9faf623;box-shadow:0 1px 3px #193e4126}
+.specimen .edge::before{background:linear-gradient(145deg,#f2fffa5e,#e4faf515 58%,#264d5120)}
+.edge label{margin:3px 0}
+.edge output{font-weight:600}
+.divider .edge{background:none;box-shadow:none;border-radius:0}
+.divider .edge::before,.divider .edge::after{display:none}
+.divider .edge+.edge::before{
+  display:block;inset:0 12px auto;height:1px;padding:0;border-radius:0;mask:none;
+  background:#33555a44
+}
+.specimen .wallpaper{min-height:0}
+.specimen .fields{min-height:0}
+.paper-field{
+  border-radius:8px;padding:7px 9px;
+  background:linear-gradient(#f6f2e9,#fffbf3) padding-box,
+    radial-gradient(ellipse at var(--light-x) var(--light-y),#fbfffa,#c9ddd6 56%,#719695) border-box;
+  box-shadow:inset 0 2px 3px #173a3e23;
+  color:#213b40
+}
+.paper-field:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.specimen .mode{background:#204b502b}
+.specimen .mode::before{background:#f3faf0e0}
+.specimen .pill{min-height:40px;color:#183c44}
+.specimen .notification p{font-size:13px;color:#28494f}
+.specimen .dock{
+  border-radius:12px;padding:5px;
+  box-shadow:0 1px 3px #12292c24,0 6px 14px #0a26293b
+}
+.dock button{width:32px;height:32px;min-width:32px}
+.icon-definitions{position:absolute;width:0;height:0;overflow:hidden}
+.tool svg{display:block;width:15px;height:15px;margin:auto;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-reduced-transparency:reduce){
+  .frost{background:#c5e0df;backdrop-filter:none}
+}
+</style>
+</head>
+<body>
+<svg class="icon-definitions" aria-hidden="true">
+  <symbol id="settings-icon" viewBox="0 0 24 24">
+    <path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>
+  </symbol>
+  <symbol id="close-icon" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="apps-icon" viewBox="0 0 24 24">
+    <rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/>
+    <rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>
+  </symbol>
+  <symbol id="folder-icon" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></symbol>
+  <symbol id="terminal-icon" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5m8 0h6"/></symbol>
+</svg>
+<canvas id="wallpaper" aria-hidden="true"></canvas>
+<main>
+  <header class="demo-controls">
+    <h1>Meniscus synthesis</h1>
+    <div class="layout-actions">
+      <button id="swap-layouts" type="button">Swap layouts</button>
+      <button id="dark-wallpaper" type="button" aria-pressed="false">Dark wallpaper</button>
+    </div>
+  </header>
+  <div class="comparison" id="comparison"></div>
+</main>
+<template id="specimen">
+  <article class="specimen">
+    <h2 data-title></h2>
+    <header class="frost top-bar" data-pointer-light aria-label="Top bar preview">
+      <nav aria-label="Workspaces"><button class="tool active-workspace" aria-current="true">1</button><button class="tool">2</button><button class="tool">3</button></nav>
+      <time datetime="18:42">Fri 4 Dec · 18:42</time>
+      <div class="status-tools"><button class="tool">Sensors</button><button class="tool">System</button></div>
+    </header>
+    <section class="frost card" data-pointer-light data-draggable>
+    <div class="row"><h3 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">System menu</h3><div><button class="tool" aria-label="Settings"><svg aria-hidden="true"><use href="#settings-icon"/></svg></button><button class="tool" aria-label="Close"><svg aria-hidden="true"><use href="#close-icon"/></svg></button></div></div>
+    <div class="level-stack">
+    <div class="edge" data-pointer-light><div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">48%</output></div><input class="level-track" id="volume" type="range" value="48" style="--level:48%"></div>
+    <div class="edge" data-pointer-light><div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">65%</output></div><input class="level-track" id="brightness" type="range" value="65" style="--level:65%"></div>
+    </div>
+    <div class="row action-row"><button class="drop">Lock</button><button class="drop danger">Log Out</button></div>
+    </section>
+    <section class="frost card wallpaper" data-pointer-light data-draggable>
+    <h3 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">Wallpaper</h3>
+    <div class="mode" role="group" aria-label="Wallpaper mode"><button class="tool" id="choose-static" aria-pressed="true">Static</button><button class="tool" id="choose-slideshow" aria-pressed="false">Slideshow</button></div>
+    <div class="fields">
+    <div id="static-fields"><label for="image">Image path</label><input class="paper-field" id="image" value="~/Pictures/wallpaper.jpg"></div>
+    <div id="slideshow-fields" hidden><label for="folder">Folder</label><input class="paper-field" id="folder" value="~/Pictures/Wallpapers"><label for="interval">Interval (seconds)</label><input class="paper-field" id="interval" type="number" min="1" value="60"></div>
+    </div>
+    <button class="drop accent" id="apply">Apply Wallpaper</button>
+    <p class="preview-status" id="status" role="status"></p>
+    </section>
+    <div class="frost pill" data-output-light aria-label="Level indicator"><span data-osd-name>Brightness</span><span class="level-track track" data-osd-track></span><strong data-osd-value>65%</strong></div>
+    <section class="frost card notification" data-output-light data-draggable aria-label="Notification">
+    <div class="row"><h3 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">Download complete</h3><button class="tool" aria-label="Dismiss"><svg aria-hidden="true"><use href="#close-icon"/></svg></button></div>
+    <p>The report is ready to open.</p>
+    </section>
+    <nav class="frost dock" data-pointer-light aria-label="Dock"><button class="tool" aria-label="Apps"><svg aria-hidden="true"><use href="#apps-icon"/></svg></button><button class="tool" aria-label="Files"><svg aria-hidden="true"><use href="#folder-icon"/></svg></button><button class="tool" aria-label="Terminal"><svg aria-hidden="true"><use href="#terminal-icon"/></svg></button></nav>
+  </article>
+</template>
+<script>
+const byId = id => document.getElementById(id);
+const specimens = [
+  {id: 'wells', title: 'Slider wells'},
+  {id: 'divider', title: 'Single divider'},
+];
+for (const {id, title} of specimens) {
+  const clone = byId('specimen').content.cloneNode(true);
+  clone.querySelector('article').classList.add(id);
+  clone.querySelector('[data-title]').textContent = title;
+  for (const node of clone.querySelectorAll('[id], [for]')) {
+    for (const attribute of ['id', 'for']) {
+      if (node.hasAttribute(attribute)) node.setAttribute(attribute, id + '-' + node.getAttribute(attribute));
+    }
+  }
+  byId('comparison').append(clone);
+}
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const comparison = byId('comparison');
+byId('swap-layouts').onclick = () => {
+  comparison.append(comparison.firstElementChild);
+  scheduleRefraction();
+};
+byId('dark-wallpaper').onclick = event => {
+  const dark = document.body.classList.toggle('dark-wallpaper');
+  event.currentTarget.setAttribute('aria-pressed', String(dark));
+  backdrop = undefined;
+  scheduleRefraction();
+};
+const wallpaper = byId('wallpaper');
+const background = wallpaper.getContext('2d', {willReadFrequently: true});
+const edgeCanvases = Array.from(document.querySelectorAll('.frost'), surface => {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'edge-refraction';
+  canvas.setAttribute('aria-hidden', 'true');
+  surface.prepend(canvas);
+  return canvas;
+});
+let backdrop;
+let redrawFrame = 0;
+const refractedAt = new WeakMap();
+
+function drawWallpaper() {
+  const width = wallpaper.width = wallpaper.clientWidth;
+  const height = wallpaper.height = wallpaper.clientHeight;
+  const base = background.createLinearGradient(0, 0, width, height);
+  const dark = document.body.classList.contains('dark-wallpaper');
+  base.addColorStop(0, dark ? '#0b1722' : '#23434c');
+  base.addColorStop(.5, dark ? '#102a2b' : '#28585c');
+  base.addColorStop(1, dark ? '#131a2c' : '#2a394c');
+  background.fillStyle = base;
+  background.fillRect(0, 0, width, height);
+  for (const [x, y, radius, color] of [
+    [.16, .64, .48, dark ? '#183b47' : '#3c7d85'],
+    [.74, .14, .48, dark ? '#3e3c4a' : '#9c8576'],
+    [.88, .67, .35, dark ? '#262b48' : '#566486'],
+  ]) {
+    const wash = background.createRadialGradient(width * x, height * y, 0, width * x, height * y, width * radius);
+    wash.addColorStop(0, color);
+    wash.addColorStop(1, color + '00');
+    background.fillStyle = wash;
+    background.fillRect(0, 0, width, height);
+  }
+
+  for (let band = 0; band < 30; band++) {
+    const dark = band % 6 === 0;
+    background.beginPath();
+    for (let x = 0; x <= width + 8; x += 8) {
+      const t = x / width;
+      const y = height * (band / 24 - .18 + .14 * Math.sin(t * 8.6 + band * .13) + .04 * Math.cos(t * 19 - band * .18));
+      if (x === 0) background.moveTo(0, y);
+      else background.lineTo(x, y);
+    }
+    background.lineWidth = dark ? 5 : 1;
+    background.strokeStyle = dark ? '#1425386e' : '#d3f3f040';
+    background.stroke();
+  }
+
+  background.strokeStyle = '#f6e5d218';
+  background.lineWidth = 1;
+  background.beginPath();
+  for (let x = -height; x < width; x += 49) {
+    background.moveTo(x, 0);
+    background.lineTo(x + height, height);
+  }
+  background.stroke();
+  backdrop = background.getImageData(0, 0, width, height);
+}
+
+function drawRefraction(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return;
+  const previous = refractedAt.get(canvas);
+  if (previous?.backdrop === backdrop && previous.rect.left === rect.left &&
+      previous.rect.top === rect.top && previous.rect.width === rect.width &&
+      previous.rect.height === rect.height) return;
+  refractedAt.set(canvas, {backdrop, rect});
+  const width = canvas.width = Math.ceil(rect.width);
+  const height = canvas.height = Math.ceil(rect.height);
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(width, height);
+  const radius = Math.min(parseFloat(getComputedStyle(canvas).borderTopLeftRadius), width / 2, height / 2);
+  const band = 6;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (Math.min(x, y, width - x, height - y) >= radius + band) continue;
+      const dx = x + .5 - width / 2;
+      const dy = y + .5 - height / 2;
+      const qx = Math.abs(dx) - width / 2 + radius;
+      const qy = Math.abs(dy) - height / 2 + radius;
+      const corner = Math.hypot(Math.max(0, qx), Math.max(0, qy));
+      const depth = radius - corner - Math.min(0, Math.max(qx, qy));
+      if (depth < 0 || depth >= band) continue;
+      const nx = Math.sign(dx) * (corner ? Math.max(0, qx) / corner : Number(qx > qy));
+      const ny = Math.sign(dy) * (corner ? Math.max(0, qy) / corner : Number(qy >= qx));
+      const weight = (1 - depth / band) ** 2;
+      const sampleX = clamp(Math.round(rect.left + x + nx * 3 * weight), 0, backdrop.width - 1);
+      const sampleY = clamp(Math.round(rect.top + y + ny * 3 * weight), 0, backdrop.height - 1);
+      const source = (sampleY * backdrop.width + sampleX) * 4;
+      const dest = (y * width + x) * 4;
+      image.data[dest] = backdrop.data[source];
+      image.data[dest + 1] = backdrop.data[source + 1];
+      image.data[dest + 2] = backdrop.data[source + 2];
+      image.data[dest + 3] = 130 * weight;
+    }
+  }
+  context.putImageData(image, 0, 0);
+}
+
+function scheduleRefraction() {
+  if (redrawFrame) return;
+  redrawFrame = requestAnimationFrame(() => {
+    redrawFrame = 0;
+    if (!backdrop || backdrop.width !== wallpaper.clientWidth || backdrop.height !== wallpaper.clientHeight) drawWallpaper();
+    edgeCanvases.forEach(drawRefraction);
+  });
+}
+const panelSizes = new ResizeObserver(scheduleRefraction);
+edgeCanvases.forEach(canvas => panelSizes.observe(canvas.parentElement));
+addEventListener('resize', scheduleRefraction);
+addEventListener('scroll', scheduleRefraction, {passive: true});
+scheduleRefraction();
+
+let front = 1;
+for (const panel of document.querySelectorAll('[data-draggable]')) {
+  const handle = panel.matches('[data-drag-handle]') ? panel : panel.querySelector('[data-drag-handle]');
+  let left = 0;
+  let top = 0;
+  let drag;
+
+  function move(dx, dy) {
+    const bounds = panel.getBoundingClientRect();
+    const minX = 8 - bounds.left;
+    const minY = 8 - bounds.top;
+    left += clamp(dx, minX, Math.max(minX, innerWidth - bounds.right - 8));
+    top += clamp(dy, minY, Math.max(minY, innerHeight - bounds.bottom - 8));
+    panel.style.translate = `${left}px ${top}px`;
+    scheduleRefraction();
+  }
+
+  handle.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || drag) return;
+    panel.style.zIndex = ++front;
+    panel.setAttribute('data-dragging', '');
+    drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    move(event.clientX - drag.x, event.clientY - drag.y);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  });
+  handle.addEventListener('lostpointercapture', event => {
+    if (drag?.id !== event.pointerId) return;
+    drag = undefined;
+    panel.removeAttribute('data-dragging');
+  });
+  handle.addEventListener('keydown', event => {
+    const direction = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+    }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    panel.style.zIndex = ++front;
+    const step = event.shiftKey ? 32 : 8;
+    move(direction[0] * step, direction[1] * step);
+  });
+}
+
+let mode = 'static';
+function choose(next) {
+  mode = next;
+  for (const {id} of specimens) {
+    for (const item of ['static', 'slideshow']) {
+      byId(id + '-choose-' + item).setAttribute('aria-pressed', String(item === mode));
+      byId(id + '-' + item + '-fields').hidden = item !== mode;
+    }
+    byId(id + '-status').textContent = '';
+  }
+}
+
+function showLevel(name, value) {
+  const percent = value + '%';
+  for (const {id} of specimens) {
+    const side = document.querySelector('.specimen.' + id);
+    const slider = byId(id + '-' + name);
+    slider.value = value;
+    slider.style.setProperty('--level', percent);
+    byId(id + '-' + name + '-value').value = percent;
+    side.querySelector('[data-osd-name]').textContent = name === 'volume' ? 'Volume' : 'Brightness';
+    side.querySelector('[data-osd-value]').textContent = percent;
+    side.querySelector('[data-osd-track]').style.setProperty('--level', percent);
+  }
+}
+
+for (const {id} of specimens) {
+  byId(id + '-choose-static').onclick = () => choose('static');
+  byId(id + '-choose-slideshow').onclick = () => choose('slideshow');
+  byId(id + '-apply').onclick = () => {
+    byId(id + '-status').textContent = mode === 'static' ? 'Static image applied in preview.' : 'Slideshow applied in preview.';
+  };
+  for (const name of ['volume', 'brightness']) {
+    byId(id + '-' + name).oninput = event => showLevel(name, event.target.value);
+  }
+}
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const buttonSweeps = new WeakMap();
+let press;
+
+function sweepButtonLight(button) {
+  if (reducedMotion.matches) return;
+  buttonSweeps.get(button)?.cancel();
+  const light = getComputedStyle(button);
+  const x = parseFloat(light.getPropertyValue('--light-x'));
+  button.style.setProperty('--sweep-from-x', `${x}%`);
+  button.style.setProperty('--sweep-to-x', x < 50 ? '88%' : '12%');
+  button.style.setProperty('--sweep-y', light.getPropertyValue('--light-y').trim());
+  button.setAttribute('data-light-sweep', '');
+  const sweep = button.animate(
+    [{'--sweep-progress': 0}, {'--sweep-progress': 1, offset: .58}, {'--sweep-progress': 0}],
+    {duration: 260, easing: 'cubic-bezier(.33,1,.68,1)'},
+  );
+  buttonSweeps.set(button, sweep);
+  sweep.finished.then(() => {
+    if (buttonSweeps.get(button) !== sweep) return;
+    button.removeAttribute('data-light-sweep');
+    buttonSweeps.delete(button);
+  }, () => {});
+}
+
+function updatePress({clientX, clientY}) {
+  const {control, bounds, thumbSize} = press;
+  press.pointer = {clientX, clientY};
+  let {left, top, width, height} = bounds;
+  if (thumbSize) {
+    const ratio = (control.valueAsNumber - Number(control.min || 0)) / (Number(control.max || 100) - Number(control.min || 0));
+    left += (width - thumbSize) * ratio;
+    top += (height - thumbSize) / 2;
+    width = height = thumbSize;
+  }
+  const x = reducedMotion.matches ? .5 : clamp((clientX - left) / width, 0, 1);
+  const y = reducedMotion.matches ? .5 : clamp((clientY - top) / height, 0, 1);
+  const angle = 90 + Math.atan2(.5 - y, .5 - x) * 180 / Math.PI;
+  control.style.setProperty('--press-angle', angle + 'deg');
+  control.style.setProperty('--press-x', x * 100 + '%');
+  control.style.setProperty('--press-y', y * 100 + '%');
+  control.style.setProperty('--press-tilt-x', (.5 - y) * 14 + 'deg');
+  control.style.setProperty('--press-tilt-y', (x - .5) * 14 + 'deg');
+}
+
+function releasePress() {
+  if (!press) return;
+  const {control} = press;
+  control.removeAttribute('data-pressing');
+  for (const property of ['--press-angle', '--press-x', '--press-y', '--press-tilt-x', '--press-tilt-y']) {
+    control.style.removeProperty(property);
+  }
+  press = undefined;
+}
+
+comparison.addEventListener('pointerdown', event => {
+  const control = event.target.closest(':is(button,input[type=range]):not(:disabled)');
+  if (!control || event.button !== 0 || !event.isPrimary || press) return;
+  const thumbSize = control.type === 'range' ? parseFloat(getComputedStyle(control).getPropertyValue('--thumb-size')) : 0;
+  press = {control, bounds: control.getBoundingClientRect(), thumbSize, id: event.pointerId};
+  updatePress(event);
+  control.setAttribute('data-pressing', '');
+  if (control.matches('button')) sweepButtonLight(control);
+});
+comparison.addEventListener('input', event => {
+  if (press?.control === event.target) updatePress(press.pointer);
+});
+addEventListener('pointermove', event => {
+  if (press?.id === event.pointerId) updatePress(event);
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  addEventListener(type, event => {
+    if (press?.id === event.pointerId) releasePress();
+  });
+}
+addEventListener('blur', releasePress);
+
+for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], button, .paper-field, .specimen input[type=range]')) {
+  const rest = surface.matches('button') ? [32, 7] : [15, 0];
+  const output = surface.closest('[data-output-light]');
+  const pointerTarget = output ? document.documentElement : surface;
+  const slider = surface.matches('input[type=range]');
+  let current = rest;
+  let from = rest;
+  let target = rest;
+  let started = 0;
+  let duration = 0;
+  let frame = 0;
+  let overOutput = false;
+  let lastPointer;
+
+  function sample(now) {
+    if (duration === 0) return target;
+    const progress = Math.min(1, (now - started) / duration);
+    const eased = 1 - (1 - progress) ** 3;
+    return from.map((value, axis) => value + (target[axis] - value) * eased);
+  }
+
+  function draw(now) {
+    current = sample(now);
+    surface.style.setProperty('--light-x', current[0] + '%');
+    surface.style.setProperty('--light-y', current[1] + '%');
+    if (slider) {
+      const offset = (current[0] - surface.valueAsNumber) / 100 * surface.clientWidth;
+      const influence = 1 - clamp(Math.abs(offset) / 18, 0, 1);
+      surface.style.setProperty('--thumb-x', (28 + (clamp(50 + offset * 4, 28, 72) - 28) * influence) + '%');
+      surface.style.setProperty('--thumb-y', (28 + (clamp(current[1], 28, 72) - 28) * influence) + '%');
+    }
+    frame = now - started < duration ? requestAnimationFrame(draw) : 0;
+  }
+
+  function aim(next, time) {
+    if (reducedMotion.matches) return;
+    const now = performance.now();
+    from = sample(now);
+    target = next;
+    started = now;
+    duration = time;
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+  function restLight() {
+    if (output) {
+      if (!overOutput) return;
+      overOutput = false;
+      if (surface === output) output.removeAttribute('data-output-hover');
+    }
+    aim(rest, 600);
+  }
+
+  function followPointer({clientX, clientY}) {
+    if (output) {
+      const box = output.getBoundingClientRect();
+      if (clientX < box.left || clientX >= box.right ||
+          clientY < box.top || clientY >= box.bottom) {
+        restLight();
+        return;
+      }
+      if (!overOutput) {
+        overOutput = true;
+        if (surface === output) output.setAttribute('data-output-hover', '');
+      }
+    }
+    const bounds = surface.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const x = clamp(clientX - bounds.left, 0, bounds.width);
+    const y = clamp(clientY - bounds.top, 0, bounds.height);
+    aim([x / bounds.width * 100, y / bounds.height * 100], 90);
+  }
+
+  pointerTarget.addEventListener('pointermove', event => {
+    if (output) lastPointer = {clientX: event.clientX, clientY: event.clientY};
+    followPointer(event);
+  });
+  pointerTarget.addEventListener('pointerleave', () => {
+    lastPointer = undefined;
+    restLight();
+  });
+  if (output) {
+    addEventListener('scroll', () => {
+      if (lastPointer) followPointer(lastPointer);
+    }, {passive: true});
+  }
+}
+</script>
+</body>
+</html>

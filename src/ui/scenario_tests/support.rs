@@ -727,8 +727,9 @@ pub(super) struct EmptyPanel {
 }
 
 impl Render for EmptyPanel {
-    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        self.motion.panel(window, &self.tokens, gpui_kit::div())
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.motion
+            .panel(window, &self.tokens, gpui_kit::div(), None, cx)
     }
 }
 

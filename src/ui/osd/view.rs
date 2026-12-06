@@ -16,6 +16,7 @@
 //! than the pill by the room the shadow needs, and the compositor blurs only
 //! behind the pill.
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
@@ -31,8 +32,9 @@ use super::mishap::Mishap;
 use crate::services::diagnostics::FailureHistory;
 use crate::services::popup_blur::{CardBlur, Mask as BlurMask, Placement as BlurPlacement};
 use crate::theme::materials::FrostDepth;
-use crate::theme::{Card, CubicBezier, Margin, Tokens, materials};
-use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
+use crate::theme::{Card, CubicBezier, Margin, Tokens, controls, materials};
+use crate::ui::emerge::RefractionPaint;
+use crate::ui::shell::{DeferredWindowRequest, PassivePointer, ShellApp, defer_window_open};
 use crate::ui::{bar, system_menu};
 
 /// How long an OSD notice stays on screen.
@@ -49,6 +51,11 @@ const ICON_SIZE: f32 = 15.;
 pub(in crate::ui) enum Notice {
     /// The result of an action, or a level, in ink.
     Message(String),
+
+    Level {
+        label: &'static str,
+        percent: u8,
+    },
 
     /// A failed action, as its sentence in danger ink with an icon.
     Failure(Mishap),
@@ -115,9 +122,11 @@ struct Pill {
 
     /// Frost's shadow, tint, and rims.
     depth: FrostDepth,
+    refraction: RefractionPaint,
 
     /// The compositor's blur behind the pill.
     blur: CardBlur,
+    pointer: Option<(Rc<PassivePointer>, Subscription)>,
     _observe: Subscription,
 }
 
@@ -137,6 +146,7 @@ impl Notice {
     pub(in crate::ui) fn text(&self) -> String {
         match self {
             Self::Message(message) => message.clone(),
+            Self::Level { label, percent } => format!("{label} {percent}%"),
             Self::Failure(mishap) => mishap.sentence(),
         }
     }
@@ -144,7 +154,7 @@ impl Notice {
     /// The failed action, when the notice is a failure.
     pub(in crate::ui) fn failure(&self) -> Option<&Mishap> {
         match self {
-            Self::Message(_) => None,
+            Self::Message(_) | Self::Level { .. } => None,
             Self::Failure(mishap) => Some(mishap),
         }
     }
@@ -158,6 +168,13 @@ impl Osd {
     /// Show a message in the pill.
     pub(in crate::ui) fn show(&mut self, message: impl Into<String>) {
         self.publish(Notice::Message(message.into()));
+    }
+
+    pub(in crate::ui) fn show_level(&mut self, label: &'static str, percent: u8) {
+        self.publish(Notice::Level {
+            label,
+            percent: percent.min(100),
+        });
     }
 
     /// Show a failure in the pill, as its sentence in the danger tone. The
@@ -275,15 +292,20 @@ impl ShellApp {
                 // The pill is never a pointer target, so a click reaches the
                 // application below it.
                 window.set_input_region(Some(&[]));
-                cx.new(|cx| Pill {
-                    _observe: cx.observe(&shell, |_, _, cx| cx.notify()),
-                    shell,
-                    notice,
-                    presence: Presence::entering(Instant::now()),
-                    sized: None,
-                    left: false,
-                    depth: FrostDepth::default(),
-                    blur: CardBlur::default(),
+                cx.new(|cx| {
+                    let pointer = PassivePointer::watch(&shell, cx);
+                    Pill {
+                        _observe: cx.observe(&shell, |_, _, cx| cx.notify()),
+                        shell,
+                        notice,
+                        presence: Presence::entering(Instant::now()),
+                        sized: None,
+                        left: false,
+                        depth: FrostDepth::passive(),
+                        refraction: RefractionPaint::default(),
+                        blur: CardBlur::default(),
+                        pointer,
+                    }
                 })
             },
             |shell, handle| {
@@ -469,6 +491,24 @@ impl Render for Pill {
         );
 
         let pose = motion.pose(presence, self.presence.leaving(), osd.gap + osd.height);
+        if let Some((source, _)) = &self.pointer
+            && let Some(display) = window.display(cx)
+        {
+            let width = shell.logical_display_size(&*display).width;
+            let card = Bounds::new(
+                gpui_kit::point(
+                    (width - surface.width) / 2. + pill.left(),
+                    px(bar::BAR_HEIGHT + pose.offset) + pill.top(),
+                ),
+                pill.size,
+            );
+            self.depth.light.follow_hover(
+                card,
+                source.on_output(shell, window, cx),
+                &tokens,
+                window,
+            );
+        }
         let failure = self.notice.failure().is_some();
         let text = SharedString::from(self.notice.text());
         let (_, ink, _) = materials::frost_palette(&tokens);
@@ -486,9 +526,32 @@ impl Render for Pill {
         } else {
             &tokens
         };
+        let backdrop = (presence == 1.)
+            .then(|| shell.refraction_backdrop(NAMESPACE, pill_tokens))
+            .flatten();
+        let card = layout.card();
+        let refraction = self
+            .refraction
+            .image(backdrop, card, surface, pill_tokens, window, cx);
         let depth = self
             .depth
-            .element(layout.card(), surface, pill_tokens, window);
+            .element(card, surface, pill_tokens, window, None, refraction);
+        let content = match &self.notice {
+            Notice::Level { label, percent } => div()
+                .flex()
+                .items_center()
+                .gap(px(osd.icon_gap))
+                .w_full()
+                .child(div().flex_shrink_0().child(*label))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .child(controls::level_indicator(*percent, pill_tokens)),
+                )
+                .child(div().flex_shrink_0().child(format!("{percent}%"))),
+            _ => div().min_w(px(0.)).truncate().child(text.clone()),
+        };
 
         div()
             .size_full()
@@ -522,7 +585,7 @@ impl Render for Pill {
                             .children(failure.then(|| {
                                 system_menu::icon(IconName::CircleAlert, ink).flex_shrink_0()
                             }))
-                            .child(div().min_w(px(0.)).truncate().child(text)),
+                            .child(content),
                     ),
             )
     }
@@ -557,7 +620,12 @@ impl Layout {
         } else {
             0.
         };
-        Self::for_line(f32::from(line), icon, tokens, bar_width)
+        let meter = if matches!(notice, Notice::Level { .. }) {
+            osd.height * 2. + 2. * osd.icon_gap
+        } else {
+            0.
+        };
+        Self::for_line(f32::from(line) + meter, icon, tokens, bar_width)
     }
 
     /// The layout for a line `line` px wide after an icon and its gap of
