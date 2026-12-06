@@ -7,6 +7,96 @@ use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions, prelude::*};
 use super::support::{BlankPane, create_shell, remove_scenario_files, run_scenario, scenario_path};
 
 #[gpui_kit::test]
+fn test_ui_bar_gaming_notice_only_follows_a_confirmed_open_after_startup(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        use crate::services::hyprland::{Monitor, Snapshot, Workspace, parse_event};
+        use crate::services::session::SessionUpdate;
+        use crate::ui::osd::Notice;
+
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("gaming-chip");
+        let shell = create_shell(cx, &config_path)?;
+        let mut crt = Monitor {
+            id: 0,
+            name: "HDMI-A-1".into(),
+            focused: true,
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 720,
+            scale: 1.,
+            active_workspace: Some(3),
+            gaming_open: true,
+        };
+        let update = |cx: &mut TestAppContext, update| {
+            cx.update(|cx| shell.update(cx, |shell, cx| shell.handle_update(update, cx)));
+        };
+        let monitors = |monitor: &Monitor| SessionUpdate::MonitorSnapshot {
+            session: 1,
+            monitors: Ok(vec![monitor.clone()]),
+        };
+        let notice =
+            |cx: &mut TestAppContext| shell.read_with(cx, |shell, _| shell.osd.notice().cloned());
+        let event = |line| -> Result<_> {
+            Ok(SessionUpdate::Event {
+                session: 1,
+                event: parse_event(line).ok_or("Should parse special workspace event")?,
+            })
+        };
+
+        // -- Exec & Check
+        update(cx, SessionUpdate::Connected { session: 1 });
+        update(
+            cx,
+            SessionUpdate::Snapshot {
+                session: 1,
+                snapshot: Snapshot {
+                    monitors: vec![crt.clone()],
+                    workspaces: vec![Workspace {
+                        id: 3,
+                        name: "3".into(),
+                    }],
+                    active_workspace: Some(3),
+                    ..Snapshot::default()
+                },
+            },
+        );
+        assert_eq!(notice(cx), None);
+
+        update(cx, event("activespecialv2>>,,HDMI-A-1")?);
+        crt.gaming_open = false;
+        update(cx, monitors(&crt));
+        assert_eq!(notice(cx), None);
+
+        update(
+            cx,
+            event("activespecialv2>>special:gaming,gaming,HDMI-A-1")?,
+        );
+        assert_eq!(notice(cx), None);
+        crt.gaming_open = true;
+        update(cx, monitors(&crt));
+        assert_eq!(
+            notice(cx),
+            Some(Notice::Message("Entered Gaming workspace".into()))
+        );
+
+        cx.update(|cx| shell.update(cx, |shell, _| shell.osd.show("Other feedback")));
+        update(
+            cx,
+            event("activespecialv2>>special:gaming,gaming,HDMI-A-1")?,
+        );
+        update(cx, monitors(&crt));
+        crt.active_workspace = Some(4);
+        update(cx, monitors(&crt));
+        assert_eq!(notice(cx), Some(Notice::Message("Other feedback".into())));
+
+        remove_scenario_files(&config_path);
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
 fn test_ui_bar_render_bar_hides_under_workspace_drag_pane_until_it_closes(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures

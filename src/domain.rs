@@ -129,15 +129,24 @@ impl fmt::Display for NotificationId {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Output {
     id: OutputIdentity,
+    gaming_slot: Option<WorkspaceId>,
 }
 
 impl Output {
     pub fn new(id: OutputIdentity) -> Self {
-        Self { id }
+        Self {
+            id,
+            gaming_slot: None,
+        }
     }
 
     pub fn id(&self) -> &OutputIdentity {
         &self.id
+    }
+
+    pub fn with_gaming_slot(mut self, slot: Option<WorkspaceId>) -> Self {
+        self.gaming_slot = slot;
+        self
     }
 }
 
@@ -333,6 +342,9 @@ pub struct ShellState {
     active_workspace: Option<WorkspaceId>,
     focused_window: Option<WindowId>,
     float_mode: FloatMode,
+
+    /// Gaming visibility in the last confirmed monitor snapshot.
+    gaming_open: bool,
 }
 
 impl Default for ShellState {
@@ -345,6 +357,7 @@ impl Default for ShellState {
             active_workspace: None,
             focused_window: None,
             float_mode: FloatMode::default(),
+            gaming_open: false,
         }
     }
 }
@@ -369,6 +382,20 @@ impl ShellState {
 
     pub fn add_output(&mut self, output: Output) {
         self.outputs.insert(output.id().clone(), output);
+    }
+
+    pub fn gaming_open(&self) -> bool {
+        self.gaming_open
+    }
+
+    pub fn set_gaming_open(&mut self, open: bool) {
+        self.gaming_open = open;
+    }
+
+    pub fn gaming_over(&self, workspace: WorkspaceId) -> bool {
+        self.outputs
+            .values()
+            .any(|output| output.gaming_slot == Some(workspace))
     }
 
     /// Remove an output and every window that was on it.
@@ -428,6 +455,11 @@ impl ShellState {
         }
         if self.active_workspace == Some(old_id) {
             self.active_workspace = Some(new_id);
+        }
+        for output in self.outputs.values_mut() {
+            if output.gaming_slot == Some(old_id) {
+                output.gaming_slot = Some(new_id);
+            }
         }
         if self.float_mode.is_owned_by(old_id) {
             self.float_mode.assign(new_id);
@@ -599,6 +631,7 @@ impl ShellState {
         self.active_workspace = None;
         self.focused_window = None;
         self.float_mode.clear();
+        self.gaming_open = false;
     }
 
     fn clear_focus_if_window_gone(&mut self) {

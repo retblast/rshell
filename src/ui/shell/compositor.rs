@@ -1,9 +1,12 @@
 //! The confirmed compositor state, the requests the views send, and the session's updates.
 
+use std::time::Duration;
+
 use gpui_kit::{App, Context, DisplayId};
 use log::warn;
 
 use crate::domain::{Action, ActionResult, ShellState, WindowId, WorkspaceId};
+use crate::services::hyprland::Event;
 use crate::services::session::SessionUpdate;
 use crate::services::state_sync::{ConnectionStatus, apply_event, apply_monitors, apply_snapshot};
 use crate::ui::osd::Mishap;
@@ -181,6 +184,7 @@ impl ShellApp {
                 self.status = ConnectionStatus::Connecting;
                 self.monitor_refresh_in_flight = false;
                 self.monitor_refresh_needed = false;
+                self.gaming_monitor_poll = None;
                 cx.notify();
             }
             SessionUpdate::Snapshot { session, snapshot } => {
@@ -188,6 +192,7 @@ impl ShellApp {
                     return;
                 }
                 apply_snapshot(self.coordinator.state_mut(), &snapshot);
+                self.sync_gaming_monitor_poll(cx);
                 if let Some(layout) = &snapshot.keyboard_layout {
                     self.keyboard_layout = Some(layout.layout.clone());
                     self.keyboard_name = Some(layout.name.clone());
@@ -252,6 +257,16 @@ impl ShellApp {
                 };
 
                 let previous_workspace = self.state().active_workspace();
+                let gaming_monitor_change = matches!(&event, Event::ActiveSpecialChanged)
+                    || (self.state().gaming_open() || self.monitor_refresh_in_flight)
+                        && matches!(
+                            &event,
+                            Event::WorkspaceActivated { .. }
+                                | Event::WorkspaceIdChanged { .. }
+                                | Event::WorkspaceDestroyed { .. }
+                                | Event::WorkspaceMoved { .. }
+                                | Event::FocusedMonitor { .. }
+                        );
                 apply_event(self.coordinator.state_mut(), &event);
                 if matches!(
                     event,
@@ -263,11 +278,13 @@ impl ShellApp {
                     let _ = self.session.refresh_workspace_focus(session, workspace);
                 }
                 self.refresh_dock();
+                if monitor_change || gaming_monitor_change {
+                    self.request_monitor_refresh();
+                }
                 if monitor_change {
                     if self.system_menu_window.is_some() {
                         self.refresh_display_brightness();
                     }
-                    self.request_monitor_refresh();
                     self.sync_bar_output(cx);
                     self.reconcile_background_surfaces(cx);
                 }
@@ -335,6 +352,7 @@ impl ShellApp {
                 }
                 self.monitor_refresh_in_flight = false;
                 self.monitor_refresh_needed = false;
+                self.gaming_monitor_poll = None;
                 // Teardown the overview panel and capture on disconnect.
                 self.hide_overview(cx);
                 self.close_workspace_drag(cx);
@@ -414,13 +432,23 @@ impl ShellApp {
                     return;
                 }
                 self.monitor_refresh_in_flight = false;
+                // A newer workspace or topology event may have invalidated
+                // this snapshot before it reached the UI.
+                if self.monitor_refresh_needed {
+                    self.request_monitor_refresh();
+                    return;
+                }
                 if self.availability.is_live(session) {
                     match monitors {
                         Ok(monitors) => {
-                            apply_monitors(self.coordinator.state_mut(), &monitors);
-                            self.output_router.replace_monitors(&monitors);
-                            self.sync_bar_output(cx);
-                            self.reconcile_background_surfaces(cx);
+                            if apply_monitors(self.coordinator.state_mut(), &monitors) {
+                                self.osd.show("Entered Gaming workspace");
+                            }
+                            self.sync_gaming_monitor_poll(cx);
+                            if self.output_router.replace_monitors(&monitors) {
+                                self.sync_bar_output(cx);
+                                self.reconcile_background_surfaces(cx);
+                            }
                         }
                         Err(error) => {
                             self.failure_history
@@ -429,15 +457,38 @@ impl ShellApp {
                         }
                     }
                 }
-                if self.monitor_refresh_needed {
-                    self.request_monitor_refresh();
-                }
                 cx.notify();
             }
         }
     }
 
-    /// Ask the runtime for current compositor monitor geometry.
+    /// Poll only while Gaming is open. A numbered workspace switch on a
+    /// monitor that keeps keyboard focus elsewhere may emit no socket event.
+    fn sync_gaming_monitor_poll(&mut self, cx: &mut Context<Self>) {
+        if !self.state().gaming_open() {
+            self.gaming_monitor_poll = None;
+        } else if self.gaming_monitor_poll.is_none() {
+            self.gaming_monitor_poll = Some(cx.spawn(async move |weak, cx| {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(250))
+                        .await;
+                    if weak
+                        .update(cx, |shell, _| {
+                            if !shell.monitor_refresh_in_flight {
+                                shell.request_monitor_refresh();
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            }));
+        }
+    }
+
+    /// Ask the runtime for a current compositor monitor snapshot.
     ///
     /// One refresh runs at a time. A later event marks another refresh as
     /// needed, so neither event order loses the newest geometry.

@@ -116,6 +116,10 @@ pub struct Monitor {
     pub width: i64,
     pub height: i64,
     pub scale: f64,
+
+    /// The workspace below any active special workspace.
+    pub active_workspace: Option<i64>,
+    pub gaming_open: bool,
 }
 
 /// One workspace as reported by `j/workspaces`.
@@ -522,6 +526,8 @@ impl Monitor {
             width: raw.width,
             height: raw.height,
             scale: raw.scale,
+            active_workspace: valid_workspace_id(raw.active_workspace.id),
+            gaming_open: raw.special_workspace.address == "special:gaming",
         })
     }
 }
@@ -857,6 +863,10 @@ pub enum Event {
         name: String,
         monitor: String,
     },
+
+    /// A monitor's special workspace changed. Read the monitor snapshot for
+    /// both the current special workspace and its numbered slot.
+    ActiveSpecialChanged,
     ActiveWindow {
         address: Option<String>,
     },
@@ -963,6 +973,14 @@ pub fn parse_event(line: &str) -> Option<Event> {
             let new_id = new_id.parse().ok()?;
             (old_id > 0 && new_id > 0 && old_id != new_id)
                 .then_some(Event::WorkspaceIdChanged { old_id, new_id })
+        }
+        "activespecialv2" => {
+            let (address, fields) = payload.split_once(',')?;
+            let (name, monitor) = fields.rsplit_once(',')?;
+            if monitor.trim().is_empty() || (address.is_empty() && !name.is_empty()) {
+                return None;
+            }
+            Some(Event::ActiveSpecialChanged)
         }
         "renameworkspace" => {
             let (id, name) = payload.split_once(',')?;
@@ -1450,6 +1468,18 @@ struct RawMonitor {
 
     #[serde(default = "default_scale")]
     scale: f64,
+
+    #[serde(default)]
+    active_workspace: RawWorkspaceId,
+
+    #[serde(default)]
+    special_workspace: RawSpecialWorkspace,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct RawSpecialWorkspace {
+    #[serde(default)]
+    address: String,
 }
 
 fn default_scale() -> f64 {
@@ -1953,6 +1983,52 @@ mod tests {
             assert_eq!(parse_event(line), None, "{line}");
         }
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_hyprland_parse_event_active_special_accepts_open_and_empty_close() -> Result<()>
+    {
+        // -- Exec & Check
+        for line in [
+            "activespecialv2>>special:gaming,gaming,HDMI-A-1",
+            "activespecialv2>>special:notes,notes, draft,HDMI-A-1\n",
+            "activespecialv2>>,,HDMI-A-1",
+        ] {
+            assert_eq!(parse_event(line), Some(Event::ActiveSpecialChanged));
+        }
+        for line in [
+            "activespecialv2>>special:gaming,gaming",
+            "activespecialv2>>,,",
+            "activespecialv2>>,gaming,HDMI-A-1",
+        ] {
+            assert_eq!(parse_event(line), None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_hyprland_monitor_from_raw_takes_gaming_from_the_special_address() -> Result<()>
+    {
+        // -- Exec & Check
+        for (special, gaming_open) in [
+            (
+                r#"{"address":"special:gaming","id":-99,"name":"gaming"}"#,
+                true,
+            ),
+            (
+                r#"{"address":"special:notes","id":-98,"name":"gaming"}"#,
+                false,
+            ),
+            (r#"{"address":"","id":0,"name":""}"#, false),
+        ] {
+            let raw = serde_json::from_str(&format!(
+                r#"{{"name":"HDMI-A-1","activeWorkspace":{{"id":3,"name":"three"}},"specialWorkspace":{special}}}"#
+            ))?;
+            let monitor = Monitor::from_raw(raw).ok_or("Should recognize the monitor")?;
+            assert_eq!(monitor.active_workspace, Some(3));
+            assert_eq!(monitor.gaming_open, gaming_open);
+        }
         Ok(())
     }
 
