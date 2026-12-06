@@ -44,6 +44,7 @@ pub const BODY_SIZE: f32 = 13.0;
 struct Chip {
     id: WorkspaceId,
     label: String,
+    gaming: Option<u32>,
     focused: bool,
     failed: bool,
 }
@@ -154,6 +155,7 @@ fn workspace_chips(shell: &ShellApp) -> Vec<Chip> {
                     .name()
                     .map(|name| name.to_owned())
                     .unwrap_or_else(|| workspace.number().to_string()),
+                gaming: state.gaming_over(id).then(|| workspace.number()),
                 focused: active == Some(id),
                 failed: failed == Some(id),
             }
@@ -248,14 +250,21 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .border_color(border.unwrap_or(bg))
         .cursor_pointer()
         .on_click(on_click)
-        .on_key_down(on_key)
-        .child(chip.label.clone());
+        .on_key_down(on_key);
     let element = controls::control_face(
         element,
         tokens.radii.chip,
         tokens,
         [bg, hover_bg, pressed_bg],
-    );
+    )
+    .when_some(chip.gaming, |chip, number| {
+        chip.role(gpui_kit::Role::Button)
+            .aria_label(format!("Gaming over workspace {number}"))
+            .child(icon(IconName::Joystick, text).size(px(BODY_SIZE)))
+    })
+    .when(chip.gaming.is_none(), |element| {
+        element.child(chip.label.clone())
+    });
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
     controls::focus_ring(element, tokens.radii.chip, tokens)

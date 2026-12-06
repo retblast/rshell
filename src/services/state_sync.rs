@@ -103,11 +103,12 @@ impl SessionAvailability {
     }
 }
 
-/// Replace the known outputs with a compositor monitor snapshot.
+/// Replace the known outputs with a compositor monitor snapshot. Return
+/// whether Gaming changed from closed to open.
 ///
 /// Removed outputs also lose their windows. This is hotplug behavior and does
 /// not change the compositor session generation.
-pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) {
+pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) -> bool {
     let surviving: BTreeSet<_> = monitors
         .iter()
         .map(|monitor| monitor.name.clone())
@@ -122,8 +123,18 @@ pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) {
     }
 
     for monitor in monitors {
-        state.add_output(Output::new(OutputIdentity::new(monitor.name.clone())));
+        let slot = monitor
+            .active_workspace
+            .filter(|_| monitor.gaming_open)
+            .and_then(workspace_id);
+        state.add_output(
+            Output::new(OutputIdentity::new(monitor.name.clone())).with_gaming_slot(slot),
+        );
     }
+    let open = monitors.iter().any(|monitor| monitor.gaming_open);
+    let opened = open && !state.gaming_open();
+    state.set_gaming_open(open);
+    opened
 }
 
 /// Replace the compositor-scoped picture with a fresh snapshot.
@@ -164,7 +175,18 @@ pub fn apply_snapshot(state: &mut ShellState, snapshot: &Snapshot) {
         state.add_window(window);
     }
 
-    if let Some(workspace) = snapshot.active_workspace.and_then(workspace_id) {
+    let active_workspace = snapshot
+        .active_workspace
+        .and_then(workspace_id)
+        .or_else(|| {
+            snapshot
+                .monitors
+                .iter()
+                .find(|monitor| monitor.focused)?
+                .active_workspace
+                .and_then(workspace_id)
+        });
+    if let Some(workspace) = active_workspace {
         state.set_active_workspace(workspace);
     }
 
@@ -287,8 +309,8 @@ pub fn apply_event(state: &mut ShellState, event: &Event) {
             state.remove_output(&OutputIdentity::new(name.clone()));
         }
         Event::WorkspaceDragStarted { .. } | Event::WorkspaceDragEnded { .. } => {}
-        Event::ConfigReloaded => {
-            // Monitor geometry is reconciled from a fresh compositor snapshot.
+        Event::ConfigReloaded | Event::ActiveSpecialChanged => {
+            // Output details are reconciled from a fresh monitor snapshot.
         }
         Event::FloatChanged { .. } => {
             // Float mode is per-workspace in the shell model. The bar does not
@@ -426,6 +448,8 @@ mod tests {
             width: 2560,
             height: 1440,
             scale: 2.0,
+            active_workspace: Some(2),
+            gaming_open: false,
         }];
 
         // -- Exec
@@ -781,7 +805,139 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn test_services_state_sync_apply_snapshot_keeps_a_numbered_slot_under_gaming() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        let mut snapshot = gaming_snapshot();
+        snapshot.monitors[1].gaming_open = true;
+        snapshot.monitors[1].focused = true;
+        snapshot.monitors[0].focused = false;
+        snapshot.active_workspace = None;
+        snapshot.clients[0].workspace = Some(-99);
+        snapshot.clients[0].monitor = Some(snapshot.monitors[1].id);
+
+        // -- Exec
+        apply_snapshot(&mut state, &snapshot);
+
+        // -- Check
+        let slot = WorkspaceId::new(1);
+        assert!(state.gaming_open());
+        assert!(state.gaming_over(slot));
+        assert_eq!(state.active_workspace(), Some(slot));
+        assert!(state.focused_window().is_some());
+        assert_eq!(state.workspace_count(), 2);
+        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_monitors_confirms_gaming_open_and_close_once() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        let mut snapshot = gaming_snapshot();
+        apply_snapshot(&mut state, &snapshot);
+        let slot = WorkspaceId::new(1);
+
+        // -- Exec & Check
+        let open = crate::services::hyprland::parse_event(
+            "activespecialv2>>special:gaming,gaming,HDMI-A-1",
+        )
+        .ok_or("Should parse the open event")?;
+        apply_event(&mut state, &open);
+        assert!(
+            !state.gaming_over(slot),
+            "an event alone does not confirm the slot"
+        );
+        snapshot.monitors[1].gaming_open = true;
+        assert!(apply_monitors(&mut state, &snapshot.monitors));
+        assert!(state.gaming_over(slot));
+        apply_event(&mut state, &open);
+        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+
+        let close = crate::services::hyprland::parse_event("activespecialv2>>,,HDMI-A-1")
+            .ok_or("Should parse the close event")?;
+        apply_event(&mut state, &close);
+        snapshot.monitors[1].gaming_open = false;
+        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        assert!(!state.gaming_open());
+        assert!(!state.gaming_over(slot));
+        assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
+        assert_eq!(state.workspace_count(), 2);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_monitors_moves_the_gaming_slot_without_changing_laptop_focus()
+    -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        let mut snapshot = gaming_snapshot();
+        snapshot.workspaces.push(SnapshotWorkspace {
+            id: 3,
+            name: "3".into(),
+        });
+        snapshot.monitors[1].gaming_open = true;
+        apply_snapshot(&mut state, &snapshot);
+
+        // -- Exec & Check
+        snapshot.monitors[1].active_workspace = Some(3);
+        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        assert!(!state.gaming_over(WorkspaceId::new(1)));
+        assert!(state.gaming_over(WorkspaceId::new(3)));
+        assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
+
+        let renumber = crate::services::hyprland::parse_event("changeworkspaceid>>3,5")
+            .ok_or("Should parse the renumber event")?;
+        apply_event(&mut state, &renumber);
+        assert!(!state.gaming_over(WorkspaceId::new(3)));
+        assert!(state.gaming_over(WorkspaceId::new(5)));
+        snapshot.monitors[1].active_workspace = Some(5);
+        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_monitors_drops_the_gaming_slot_when_its_output_leaves()
+    -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        let mut snapshot = gaming_snapshot();
+        snapshot.monitors[1].gaming_open = true;
+        apply_snapshot(&mut state, &snapshot);
+        let slot = WorkspaceId::new(1);
+        assert!(state.gaming_over(slot));
+
+        // -- Exec & Check
+        let remove = crate::services::hyprland::parse_event("monitorremoved>>HDMI-A-1")
+            .ok_or("Should parse the removal event")?;
+        apply_event(&mut state, &remove);
+        assert!(!state.gaming_over(slot));
+        snapshot.monitors.pop();
+        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        assert!(!state.gaming_open());
+        assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
+
+        Ok(())
+    }
+
     // -- Test Support
+
+    fn gaming_snapshot() -> Snapshot {
+        let mut snapshot = snapshot();
+        snapshot.monitors.push(Monitor {
+            id: 1,
+            name: "HDMI-A-1".into(),
+            focused: false,
+            active_workspace: Some(1),
+            ..snapshot.monitors[0].clone()
+        });
+        snapshot
+    }
 
     fn snapshot() -> Snapshot {
         Snapshot {
@@ -794,6 +950,8 @@ mod tests {
                 width: 1280,
                 height: 720,
                 scale: 1.0,
+                active_workspace: Some(2),
+                gaming_open: false,
             }],
             workspaces: vec![
                 SnapshotWorkspace {

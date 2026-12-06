@@ -100,19 +100,26 @@ pub struct OutputRouter {
 }
 
 impl OutputRouter {
-    /// Replace the known outputs with a compositor snapshot.
-    pub fn replace_monitors(&mut self, monitors: &[Monitor]) {
-        self.outputs.clear();
-        for monitor in monitors {
-            let route = OutputRoute {
-                name: monitor.name.clone(),
-                focused: monitor.focused,
-                origin: Some([monitor.x as f32, monitor.y as f32]),
-                logical_width: Some(logical_dimension(monitor.width, monitor.scale)),
-                logical_height: Some(logical_dimension(monitor.height, monitor.scale)),
-            };
-            self.outputs.insert(route.name.clone(), route);
+    /// Replace the known outputs and report changes to their routes.
+    pub fn replace_monitors(&mut self, monitors: &[Monitor]) -> bool {
+        let outputs = monitors
+            .iter()
+            .map(|monitor| {
+                let route = OutputRoute {
+                    name: monitor.name.clone(),
+                    focused: monitor.focused,
+                    origin: Some([monitor.x as f32, monitor.y as f32]),
+                    logical_width: Some(logical_dimension(monitor.width, monitor.scale)),
+                    logical_height: Some(logical_dimension(monitor.height, monitor.scale)),
+                };
+                (route.name.clone(), route)
+            })
+            .collect();
+        if self.outputs == outputs {
+            return false;
         }
+        self.outputs = outputs;
+        true
     }
 
     /// Record an output that appeared before its geometry snapshot arrived.
@@ -444,6 +451,8 @@ mod tests {
             width,
             height: 1080,
             scale,
+            active_workspace: None,
+            gaming_open: false,
         }
     }
 
