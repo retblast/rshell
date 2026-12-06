@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use gpui_kit::{
     AnyWindowHandle, Bounds, Context, DisplayId, Entity, IntoElement, PlatformDisplay, Render,
-    Subscription, Window, WindowBackgroundAppearance, div, prelude::*,
+    Subscription, Task, Window, WindowBackgroundAppearance, div, prelude::*,
 };
 use log::{error, warn};
 use uuid::Uuid;
@@ -250,6 +250,9 @@ pub struct ShellApp {
     pub(in crate::ui) output_router: OutputRouter,
     pub(in crate::ui) monitor_refresh_in_flight: bool,
     pub(in crate::ui) monitor_refresh_needed: bool,
+
+    /// Poll numbered slots while Gaming is open on any output.
+    pub(super) gaming_monitor_poll: Option<Task<()>>,
     pub(in crate::ui) preferred_output: Option<String>,
 
     /// Whether this state runs without compositor-backed runtime surfaces.
@@ -1219,6 +1222,7 @@ impl ShellApp {
             output_router: OutputRouter::default(),
             monitor_refresh_in_flight: false,
             monitor_refresh_needed: false,
+            gaming_monitor_poll: None,
             preferred_output,
             offline_mode,
             _display_subscription: subscription,
