@@ -828,7 +828,12 @@ pub(crate) fn ranged_slider(
 
     let change = on_change.clone();
     let dragged = seen.clone();
+    let drag = SliderDrag(id.clone());
+    let drag_id = id.clone();
     let on_drag = move |event: &DragMoveEvent<SliderDrag>, window: &mut Window, cx: &mut App| {
+        if event.drag(cx).0 != drag_id {
+            return;
+        }
         // The value comes from the track, not the row: the row is wider by a
         // thumb on each side, so its ends would not reach 0 or 100.
         let Some(bounds) = dragged.get() else {
@@ -907,7 +912,7 @@ pub(crate) fn ranged_slider(
                 .track(slider)
                 .cursor_pointer()
                 .on_mouse_down(MouseButton::Left, on_down)
-                .on_drag(SliderDrag, |drag, _, _, cx| cx.new(|_| *drag))
+                .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                 .on_drag_move(on_drag)
         })
         .child(track)
@@ -1861,10 +1866,9 @@ fn level_at(bounds: Bounds<Pixels>, position: Point<Pixels>, span: u8) -> u8 {
     ((offset / width).clamp(0., 1.) * f32::from(span)).round() as u8
 }
 
-/// The drag a slider carries: it holds nothing and only marks that a drag of
-/// this kind is under way.
-#[derive(Clone, Copy)]
-struct SliderDrag;
+/// The source slider, so other sliders ignore pointer motion during its drag.
+#[derive(Clone)]
+struct SliderDrag(SharedString);
 
 impl Render for SliderDrag {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
