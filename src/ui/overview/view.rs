@@ -283,6 +283,10 @@ impl Render for OverviewPanel {
             .size_full()
             .font(materials::ui_font(cx))
             .child(self.content(&tokens, cx));
-        self.motion.panel(window, &tokens, content)
+        let backdrop = self
+            .shell
+            .read(cx)
+            .refraction_backdrop(OVERVIEW_NAMESPACE, &tokens);
+        self.motion.panel(window, &tokens, content, backdrop, cx)
     }
 }

@@ -345,7 +345,7 @@ The OSD, a single-line frost pill under the bar, shows the result of a person's 
 
 **Proposal.** A level OSD shows an icon, a 6 px track, and the value, stays 1.5 s after the last change, and updates in place without a queue. An error OSD shows the danger icon, one sentence, and a "Details" link to Information, stays 6 s, and pauses while hovered. The pill slides out from behind the bar's glass (§6.1).
 
-- **Today.** Every notice stays `OSD_DURATION`, 2 s (`src/ui/osd/view.rs`). A level is one line of text, such as "Volume 45%", and an error has no "Details" link. The pill already updates in place and slides out from behind the bar.
+- **Today.** Every notice stays `OSD_DURATION`, 2 s (`src/ui/osd/view.rs`). A level shows its label, a lit track, and its percentage. An error has no "Details" link. The pill updates in place and slides out from behind the bar.
 
 ### 7.3 Show a failure on the control that failed
 

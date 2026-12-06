@@ -149,6 +149,82 @@ fn test_ui_settings_toggle_settings_tuning_knobs_apply_to_the_tokens_and_save(
 }
 
 #[gpui_kit::test]
+fn test_ui_settings_ranged_slider_keeps_auto_and_accepts_keyboard_steps(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("settings-ranged-sliders");
+        let shell = create_shell(cx, &config_path)?;
+        let (menu, panel) = open_settings(cx, &shell)?;
+        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        click_control(&mut menu, "page-appearance")?;
+        scroll_to_control(&mut menu, "min-corner-radius-auto")?;
+
+        // -- Exec & Check
+        click_control(&mut menu, "min-corner-radius-auto")?;
+        press_key(&mut menu, "tab");
+        press_key(&mut menu, "end");
+        let radius = |menu: &mut gpui_kit::VisualTestContext| {
+            menu.read(|cx| panel.read(cx).appearance.min_corner_radius)
+        };
+        let maximum = crate::services::shell_config::MAX_MIN_CORNER_RADIUS;
+        assert_eq!(radius(&mut menu), Knob::Set(maximum));
+        press_key(&mut menu, "left");
+        assert_eq!(radius(&mut menu), Knob::Set(maximum - 1));
+        let saved = apply_settings(&mut menu, &shell, &panel)?;
+        assert_eq!(saved.appearance.min_corner_radius, Knob::Set(maximum - 1));
+        scroll_to_control(&mut menu, "min-corner-radius-auto")?;
+        click_control(&mut menu, "min-corner-radius-auto")?;
+        assert_eq!(radius(&mut menu), Knob::Auto);
+
+        remove_scenario_files(&config_path);
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
+fn test_ui_settings_ranged_slider_drag_updates_only_its_source(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        use gpui_kit::{Modifiers, MouseButton, point};
+
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("settings-slider-drag");
+        let shell = create_shell(cx, &config_path)?;
+        let (menu, panel) = open_settings(cx, &shell)?;
+        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        click_control(&mut menu, "page-appearance")?;
+        scroll_to_control(&mut menu, "frost-opacity")?;
+        let bounds = menu
+            .debug_bounds("frost-opacity")
+            .ok_or("Should draw the Frost opacity slider")?;
+        let center = bounds.center();
+        let end = point(bounds.right() - px(18.), center.y);
+        let modifiers = Modifiers::default();
+
+        // -- Exec
+        menu.simulate_mouse_down(center, MouseButton::Left, modifiers);
+        menu.simulate_mouse_move(
+            center + point(px(14.), px(0.)),
+            MouseButton::Left,
+            modifiers,
+        );
+        menu.simulate_mouse_move(end, MouseButton::Left, modifiers);
+        menu.simulate_mouse_up(end, MouseButton::Left, modifiers);
+        menu.run_until_parked();
+
+        // -- Check
+        let appearance = menu.read(|cx| panel.read(cx).appearance);
+        assert!(matches!(appearance.frost_opacity, Knob::Set(value) if value >= 90));
+        assert_eq!(appearance.glass_opacity, Knob::Auto);
+        assert_eq!(appearance.min_corner_radius, Knob::Auto);
+
+        remove_scenario_files(&config_path);
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
 fn test_ui_settings_toggle_settings_click_and_key_press_each_flip_a_toggle_and_the_setting_changes(
     cx: &mut TestAppContext,
 ) {
@@ -572,6 +648,7 @@ fn test_ui_settings_toggle_settings_browse_sends_one_request_and_the_chosen_fold
             cx.read(|cx| panel.read(cx).slideshow_folder(cx))
         };
         assert_eq!(folder(&mut menu), "");
+        click_control(&mut menu, "wallpaper-mode-slideshow")?;
         scroll_to_control(&mut menu, "browse-slideshow")?;
 
         // -- Exec
@@ -620,6 +697,7 @@ fn test_ui_settings_apply_slideshow_missing_folder_fails_when_the_worker_answers
             &["file:///definitely/missing/rshell-slideshow"],
         );
         let worker = connect_folder_chooser(&mut menu, &panel, portal);
+        click_control(&mut menu, "wallpaper-mode-slideshow")?;
         scroll_to_control(&mut menu, "browse-slideshow")?;
         click_control(&mut menu, "browse-slideshow")?;
         worker.answer_requests()?;
@@ -629,10 +707,10 @@ fn test_ui_settings_apply_slideshow_missing_folder_fails_when_the_worker_answers
                 (panel.status.clone(), panel.pending)
             })
         };
-        scroll_to_control(&mut menu, "apply-slideshow")?;
+        scroll_to_control(&mut menu, "apply-wallpaper")?;
 
         // -- Exec
-        click_control(&mut menu, "apply-slideshow")?;
+        click_control(&mut menu, "apply-wallpaper")?;
 
         // -- Check
         // The click hands the folder to the wallpaper worker and does not
@@ -700,6 +778,7 @@ fn test_ui_settings_toggle_settings_browse_click_outside_while_the_chooser_is_op
                     || system_menu.read(cx)?.retracting())
             })
         };
+        click_control(&mut menu, "wallpaper-mode-slideshow")?;
         scroll_to_control(&mut menu, "browse-slideshow")?;
 
         // -- Exec
@@ -752,6 +831,7 @@ fn test_ui_settings_toggle_settings_closing_settings_closes_the_open_chooser_and
             let (handle, panel) = open_settings(cx, &shell)?;
             let mut menu = gpui_kit::VisualTestContext::from_window(handle, cx);
             let worker = connect_folder_chooser(&mut menu, &panel, portal.clone());
+            click_control(&mut menu, "wallpaper-mode-slideshow")?;
             scroll_to_control(&mut menu, "browse-slideshow")?;
             click_control(&mut menu, "browse-slideshow")?;
             assert_eq!(cx.read(|cx| shell.read(cx).chooser_host), Some(handle));
@@ -823,6 +903,7 @@ fn test_ui_settings_toggle_settings_browse_without_a_portal_tells_the_person_to_
         let portal =
             file_chooser::fake::FakeBackend::default().with_failure(file_chooser::fake::NO_PORTAL);
         let worker = connect_folder_chooser(&mut menu, &panel, portal.clone());
+        click_control(&mut menu, "wallpaper-mode-slideshow")?;
         scroll_to_control(&mut menu, "browse-slideshow")?;
 
         // -- Exec
@@ -876,6 +957,7 @@ fn test_ui_settings_toggle_settings_browse_offline_shell_starts_no_worker_and_sh
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
         let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        click_control(&mut menu, "wallpaper-mode-slideshow")?;
         scroll_to_control(&mut menu, "browse-slideshow")?;
 
         // -- Exec
@@ -916,6 +998,7 @@ fn test_ui_settings_toggle_settings_tab_scrolls_the_control_it_reaches_into_view
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
         let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        click_control(&mut menu, "wallpaper-mode-slideshow")?;
         // The page's viewport and how far its contents are scrolled.
         let page = |cx: &mut gpui_kit::VisualTestContext| {
             cx.read(|cx| {
@@ -924,8 +1007,8 @@ fn test_ui_settings_toggle_settings_tab_scrolls_the_control_it_reaches_into_view
             })
         };
         let last = |cx: &mut gpui_kit::VisualTestContext| {
-            cx.debug_bounds("apply-slideshow")
-                .ok_or("Should draw Apply Slideshow")
+            cx.debug_bounds("apply-wallpaper")
+                .ok_or("Should draw Apply Wallpaper")
         };
         // The Wallpaper page is taller than the panel, so its last control
         // starts below the fold.
@@ -936,9 +1019,8 @@ fn test_ui_settings_toggle_settings_tab_scrolls_the_control_it_reaches_into_view
         assert_eq!(menu.read(|cx| panel.read(cx).status.clone()), None);
 
         // -- Exec
-        // Two buttons in the title bar, four tabs, and eleven controls on
-        // the page: the last is Apply Slideshow.
-        for _ in 0..17 {
+        // From Slideshow, Tab through Fit and the slideshow fields to Apply.
+        for _ in 0..9 {
             press_key(&mut menu, "tab");
         }
 
@@ -959,11 +1041,11 @@ fn test_ui_settings_toggle_settings_tab_scrolls_the_control_it_reaches_into_view
         // Shift+Tab back to the page's first control scrolls it into view
         // again, and the last control leaves.
         let first = |cx: &mut gpui_kit::VisualTestContext| {
-            cx.debug_bounds("fit-fill")
-                .ok_or("Should draw the Fill segment")
+            cx.debug_bounds("wallpaper-mode-slideshow")
+                .ok_or("Should draw the Slideshow mode")
         };
         assert!(first(&mut menu)?.top() < viewport.top());
-        for _ in 0..10 {
+        for _ in 0..9 {
             press_key(&mut menu, "shift-tab");
         }
         let (viewport, back) = page(&mut menu);

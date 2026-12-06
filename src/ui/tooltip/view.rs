@@ -31,7 +31,7 @@ use gpui_kit::{
 
 use crate::theme::{CubicBezier, Tokens, materials};
 use crate::ui::bar;
-use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
+use crate::ui::shell::{DeferredWindowRequest, PassivePointer, ShellApp, defer_window_open};
 
 /// The layer-shell namespace of a tooltip.
 pub(in crate::ui) const NAMESPACE: &str = "rshell-tooltip";
@@ -123,6 +123,9 @@ struct Tooltip {
 
     /// The size of the card. The surface is larger by the rise on each side.
     card: Size<Pixels>,
+    surface_origin: gpui_kit::Point<Pixels>,
+    light: materials::SurfaceLight,
+    pointer: Option<(Rc<PassivePointer>, Subscription)>,
 
     /// When the first frame was drawn, which starts the fade.
     started: Option<Instant>,
@@ -138,6 +141,7 @@ struct Inline {
     label: SharedString,
     card: Size<Pixels>,
     tokens: Box<Tokens>,
+    light: materials::SurfaceLight,
 }
 
 // region:    --- Attach
@@ -244,6 +248,7 @@ pub(in crate::ui) fn inline(label: String, tokens: &Tokens, cx: &mut App) -> gpu
         label,
         card,
         tokens: Box::new(tokens.clone()),
+        light: materials::SurfaceLight::default(),
     })
     .into()
 }
@@ -428,13 +433,19 @@ impl ShellApp {
                 // A tooltip is never a pointer target, so the pointer stays
                 // over its trigger and a click reaches what is below.
                 window.set_input_region(Some(&[]));
-                cx.new(|cx| Tooltip {
-                    _observe: cx.observe(&shell, Tooltip::shell_changed),
-                    shell,
-                    label,
-                    card,
-                    started: None,
-                    sized: None,
+                cx.new(|cx| {
+                    let pointer = PassivePointer::watch(&shell, cx);
+                    Tooltip {
+                        _observe: cx.observe(&shell, Tooltip::shell_changed),
+                        shell,
+                        label,
+                        card,
+                        surface_origin: surface.origin,
+                        light: materials::SurfaceLight::default(),
+                        pointer,
+                        started: None,
+                        sized: None,
+                    }
                 })
             },
             |shell, handle| {
@@ -567,7 +578,8 @@ impl Tooltip {
 
 impl Render for Tooltip {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tokens = self.shell.read(cx).surface_tokens(NAMESPACE, None, window);
+        let shell = self.shell.read(cx);
+        let tokens = shell.surface_tokens(NAMESPACE, None, window);
         let entrance = Entrance::new(&tokens);
         let now = Instant::now();
         let started = *self.started.get_or_insert(now);
@@ -578,6 +590,14 @@ impl Render for Tooltip {
         let pose = entrance.pose(presence);
 
         let rise = px(entrance.rise);
+        if let Some((source, _)) = &self.pointer {
+            let bounds = Bounds::new(
+                self.surface_origin + gpui_kit::point(rise, rise + px(pose.offset)),
+                self.card,
+            );
+            self.light
+                .follow_output(bounds, source.on_output(shell, window, cx), &tokens, window);
+        }
         let surface = size(self.card.width + rise * 2., self.card.height + rise * 2.);
         let viewport = window.viewport_size();
         if self.sized != Some((viewport, surface)) {
@@ -606,18 +626,36 @@ impl Render for Tooltip {
                 .w(self.card.width)
                 .h(self.card.height)
                 .opacity(pose.opacity)
-                .child(card(self.label.clone(), &tokens, cx)),
+                .child(card(self.label.clone(), &tokens, self.light.clone(), cx)),
         )
     }
 }
 
 impl Render for Inline {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().w(self.card.width).h(self.card.height).child(card(
-            self.label.clone(),
-            &self.tokens,
-            cx,
-        ))
+        let source = self.light.clone();
+        let tokens = self.tokens.clone();
+        div()
+            .relative()
+            .w(self.card.width)
+            .h(self.card.height)
+            .child(
+                canvas(
+                    move |bounds, window, _| {
+                        let pointer = window.mouse_position();
+                        source.follow_output(bounds, Some(pointer), &tokens, window);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .child(card(
+                self.label.clone(),
+                &self.tokens,
+                self.light.clone(),
+                cx,
+            ))
     }
 }
 
@@ -627,7 +665,7 @@ impl Render for Inline {
 
 /// The tooltip's card, which fills its parent: `label` in light ink on dark
 /// frost, inside the dark frost rim. §2.3
-fn card(label: SharedString, tokens: &Tokens, cx: &App) -> Div {
+fn card(label: SharedString, tokens: &Tokens, light: materials::SurfaceLight, cx: &App) -> Div {
     let (tint, ink) = materials::dark_frost_palette(tokens);
     let rim = materials::rim_lines(
         tokens.meniscus().dark_frost.rim,
@@ -638,6 +676,9 @@ fn card(label: SharedString, tokens: &Tokens, cx: &App) -> Div {
         tint,
         corner_radius(tokens),
         rim,
+        light,
+        None,
+        None,
         div()
             .id("tooltip")
             .aria_label(label.clone())

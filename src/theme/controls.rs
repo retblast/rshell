@@ -20,16 +20,28 @@
 //! Every control here is a tab stop that Enter or Space activates, shows the
 //! focus ring, and exposes its role and state to assistive technology.
 
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
+
 use gpui_kit::{
-    AnyWindowHandle, App, BorderStyle, Bounds, BoxShadow, Corners, Div, ElementId, FontWeight,
-    Global, Hsla, Pixels, Rgba, Role, ScrollHandle, SharedString, Stateful, Toggled,
-    WeakFocusHandle, Window, canvas, div, point, prelude::*, px, quad, transparent_black,
+    AnyWindowHandle, App, Background, BorderStyle, Bounds, BoxShadow, ClickEvent, Corners,
+    DispatchPhase, Div, DragMoveEvent, ElementId, FontWeight, Global, Hsla, MouseButton,
+    MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Rgba, Role, ScrollHandle,
+    SharedString, Stateful, Toggled, WeakFocusHandle, Window, canvas, div, linear_color_stop,
+    linear_gradient, point, prelude::*, px, quad, relative, size, transparent_black,
 };
 
-use crate::theme::materials::{bar_edge, resolve_style, to_rgba};
-use crate::theme::meniscus::{DropletFocus, FocusRing, InputFocus, Segmented, Toggle};
+use crate::theme::color::Opacity;
+use crate::theme::materials::{
+    bar_edge, blend_toward, light_angle, lit_edge, paint_inset_shade, paint_soft_light, radius,
+    resolve_style, to_rgba,
+};
+use crate::theme::meniscus::{
+    DropletFocus, FocusRing, InputFocus, Segmented, ShadowLayer, Slider, Toggle,
+};
 use crate::theme::tokens::FocusToken;
-use crate::theme::{Color, ControlState, MaterialType, Tokens};
+use crate::theme::{Color, ControlState, CubicBezier, MaterialType, Tokens};
 
 /// The width of the edge every control keeps, drawn or not, so a control
 /// does not move when a state gives it a border.
@@ -292,6 +304,134 @@ pub fn switch_style(on: bool, tokens: &Tokens) -> SwitchStyle {
     }
 }
 
+/// The tone of a droplet: the colour that tints its glass. §4.2
+///
+/// A neutral droplet has no tone, so its shine is white. A tinted droplet's
+/// shine is the tone lightened toward white, never plain white: a white
+/// blob on coloured glass reads as grime, while a coloured shine reads as
+/// light coming through the glass.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Tone {
+    /// No tint: the glass is white.
+    Neutral,
+
+    /// The accent in use.
+    Accent,
+
+    /// The danger ink.
+    Danger,
+}
+
+impl Tone {
+    /// The tone's ink: the colour its label is drawn in. §4.2
+    pub fn ink(self, tokens: &Tokens) -> Color {
+        match self {
+            Self::Neutral => tokens.colors.ink,
+            Self::Accent => tokens.accent_ink,
+            Self::Danger => tokens.colors.danger,
+        }
+    }
+
+    /// The tone's colour: the accent in use or the danger ink. The neutral
+    /// tone has none.
+    fn tint(self, tokens: &Tokens) -> Option<Color> {
+        match self {
+            Self::Neutral => None,
+            Self::Accent => Some(tokens.accent),
+            Self::Danger => Some(tokens.colors.danger),
+        }
+    }
+
+    /// The tone's wash over the droplet's body, at rest or on hover.
+    ///
+    /// The accent takes the droplet's own wash, and the danger ink the
+    /// lighter one, because a wash strong enough for the accent would dull
+    /// the red (section 4.1).
+    fn wash(self, tokens: &Tokens, hovered: bool) -> Option<(Color, Opacity)> {
+        let droplet = tokens.meniscus().droplet;
+        let tint = self.tint(tokens)?;
+        let wash = match self {
+            Self::Accent => droplet.wash,
+            Self::Danger => droplet.tone_wash,
+            Self::Neutral => return None,
+        };
+        let percent = if hovered {
+            (f32::from(wash.percent()) * droplet.hover_wash_scale).min(100.) as u8
+        } else {
+            wash.percent()
+        };
+        Some((tint, Opacity::from_percent(percent)))
+    }
+}
+
+/// A droplet's resolved look.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DropletStyle {
+    /// The body's gradient: its top and its bottom.
+    pub body_top: Rgba,
+
+    pub body_bottom: Rgba,
+
+    /// The sheen over the body's top half.
+    pub sheen: Rgba,
+
+    /// The glint's spot.
+    pub glint: Rgba,
+
+    /// Where the glint sits, as a share of the droplet's width and height.
+    pub glint_x: f32,
+
+    pub glint_y: f32,
+
+    /// The rim light along the droplet's edge.
+
+    /// The label's ink.
+    pub ink: Rgba,
+}
+
+/// Pure resolution of a droplet's colours for a tone and a state.
+///
+/// The body, the sheen, the glint, and the rim come from the droplet's
+/// tokens. The tone is a wash over the body, in the accent's own strength for
+/// the accent and the lighter one for the danger ink, and the hover raises
+/// both the body and the wash.
+pub fn droplet_style(tone: Tone, state: ControlState, tokens: &Tokens) -> DropletStyle {
+    let droplet = tokens.meniscus().droplet;
+    let hovered = state == ControlState::Hovered;
+    let gradient = match tone {
+        Tone::Neutral if hovered => droplet.hover_gradient,
+        Tone::Neutral => droplet.gradient,
+        Tone::Accent | Tone::Danger if hovered => droplet.tinted_hover_gradient,
+        Tone::Accent | Tone::Danger => droplet.tinted_gradient,
+    };
+    let washed = |base: Color| match tone.wash(tokens, hovered) {
+        Some((tint, opacity)) => tint.with_opacity(opacity).over(base),
+        None => base,
+    };
+    // A tinted droplet's shine is its tone lightened toward white, never
+    // plain white: a white spot on coloured glass reads as grime.
+    let (sheen, glint) = match tone.tint(tokens) {
+        Some(tint) => {
+            let shine = tint.mix(Color::white(), 0.55);
+            (shine, shine)
+        }
+        None => (Color::white(), Color::white()),
+    };
+    DropletStyle {
+        body_top: to_rgba(washed(Color::white().with_opacity(gradient.top))),
+        body_bottom: to_rgba(washed(Color::white().with_opacity(gradient.bottom))),
+        sheen: to_rgba(sheen.with_opacity(if hovered {
+            droplet.sheen.hover
+        } else {
+            droplet.sheen.opacity
+        })),
+        glint: to_rgba(glint.with_opacity(droplet.glint.opacity)),
+        glint_x: droplet.glint.x,
+        glint_y: droplet.glint.y,
+        ink: to_rgba(tone.ink(tokens)),
+    }
+}
+
 // endregion: --- Styles
 
 // region:    --- Elements
@@ -321,18 +461,33 @@ pub fn droplet_focus(control: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
 /// input's ring, which starts at the field's edge (sections 7 and 8).
 ///
 /// The caller adds the input, without an appearance of its own, as a child.
-pub fn field(focused: bool, tokens: &Tokens) -> Div {
+pub fn field(id: ElementId, focused: bool, tokens: &Tokens) -> Stateful<Div> {
     let radius = tokens.radii.field;
+    let paper = tokens.meniscus().paper;
+    let high_contrast = tokens.preferences().high_contrast;
+    let mut inset = shadow_layer(paper.field_inset);
+    inset.inset = true;
     div()
+        .id(id)
+        .relative()
         .flex_shrink_0()
         .rounded(px(radius))
-        .bg(to_rgba(tokens.paper.background))
+        .bg(to_rgba(if high_contrast {
+            tokens.paper.background
+        } else {
+            paper.field_fill
+        }))
         .text_color(to_rgba(tokens.paper.text))
         .border_1()
         .border_color(if focused {
             to_rgba(tokens.focus.color)
+        } else if high_contrast {
+            to_rgba(tokens.fallbacks.edge)
         } else {
-            bar_edge(tokens)
+            to_rgba(paper.field_edge)
+        })
+        .when(!focused && !high_contrast, |field| {
+            field.shadow(vec![inset])
         })
         .when(focused, |field| {
             field.child(rings(
@@ -371,16 +526,15 @@ pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) 
         .items_center()
         .flex_shrink_0()
         .rounded(px(radius))
-        .bg(fill)
         .text_color(ink)
         .text_size(px(LABEL))
         .border_1()
         .border_color(edge.unwrap_or(fill))
         .when(selected, |control| control.font_weight(FontWeight::BOLD))
-        .when(enabled && !selected, |control| {
-            control
-                .hover(move |style| style.bg(hovered))
-                .active(move |style| style.bg(pressed))
+        .when(enabled, |control| {
+            let hovered = if selected { fill } else { hovered };
+            let pressed = if selected { fill } else { pressed };
+            control_face(control, radius, tokens, [fill, hovered, pressed])
         });
     if enabled {
         focus_ring(
@@ -408,6 +562,17 @@ pub fn switch(on: bool, tokens: &Tokens) -> Div {
         knob_size,
         knob_offset,
     } = switch_style(on, tokens);
+    let knob = div()
+        .id("switch-knob")
+        .relative()
+        .size(px(knob_size))
+        .ml(px(knob_offset - EDGE))
+        .rounded(px(knob_size / 2.))
+        .bg(knob)
+        .border_1()
+        .border_color(knob_edge)
+        .shadow(contact_shadow(tokens));
+    let style = droplet_style(Tone::Neutral, ControlState::Resting, tokens);
     div()
         .flex_shrink_0()
         .w(px(width))
@@ -418,16 +583,7 @@ pub fn switch(on: bool, tokens: &Tokens) -> Div {
         .border_color(edge)
         .flex()
         .items_center()
-        .child(
-            div()
-                .size(px(knob_size))
-                .ml(px(knob_offset - EDGE))
-                .rounded(px(knob_size / 2.))
-                .bg(knob)
-                .border_1()
-                .border_color(knob_edge)
-                .shadow(contact_shadow(tokens)),
-        )
+        .child(droplet_glint(knob, style, tokens, false))
 }
 
 /// A toggle: one on/off setting as a ghost row that holds its label and its
@@ -457,27 +613,74 @@ pub fn toggled(on: bool) -> Toggled {
 
 /// The group of a segmented control, which picks one of a few. The caller
 /// adds one [`segment`] for each choice.
-pub fn segmented(id: impl Into<ElementId>, tokens: &Tokens) -> Stateful<Div> {
+pub fn segmented(id: impl Into<ElementId>, tokens: &Tokens) -> SegmentedGroup<'_> {
     let Segmented { padding } = tokens.controls.segmented;
     let edge = if tokens.preferences().high_contrast {
         tokens.fallbacks.edge
     } else {
         tokens.hairline
     };
-    div()
+    let selected = Rc::new(Cell::new(None));
+    let group = div()
         .id(id)
         .role(Role::RadioGroup)
+        .relative()
+        .self_start()
         .flex()
         .flex_shrink_0()
         .p(px(padding - EDGE))
         .rounded(px(tokens.radii.group))
         .border_1()
         .border_color(to_rgba(edge))
+        .child(selection_slide(selected.clone(), tokens));
+    SegmentedGroup {
+        group,
+        selected,
+        tokens,
+    }
+}
+
+/// A group keeps one shared highlight behind the choices and tracks the
+/// chosen bounds through layout. Call `finish` after adding the choices.
+pub struct SegmentedGroup<'a> {
+    group: Stateful<Div>,
+    selected: Rc<Cell<Option<Bounds<Pixels>>>>,
+    tokens: &'a Tokens,
+}
+
+impl SegmentedGroup<'_> {
+    pub fn with_choice(
+        mut self,
+        id: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        chosen: bool,
+        on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        let selected = self.selected.clone();
+        let button = segment(id, label, chosen, self.tokens)
+            .when(chosen, |button| {
+                button.child(
+                    canvas(
+                        move |bounds, _, _| selected.set(Some(bounds)),
+                        |_, (), _, _| {},
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
+            })
+            .on_click(on_click);
+        self.group = self.group.child(button);
+        self
+    }
+
+    pub fn finish(self) -> Stateful<Div> {
+        self.group
+    }
 }
 
 /// One choice of a [`segmented`] control. The chosen segment is a mini
 /// droplet. The caller adds the click handler, which makes the choice.
-pub fn segment(
+fn segment(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     chosen: bool,
@@ -503,31 +706,1175 @@ pub fn segment(
         .justify_center()
         .flex_shrink_0()
         .rounded(px(radius))
-        .bg(fill)
         .text_color(ink)
         .text_size(px(LABEL))
         .border_1()
-        .border_color(edge.unwrap_or(fill))
+        .border_color(if chosen && !tokens.preferences().high_contrast {
+            transparent_black().into()
+        } else {
+            edge.unwrap_or(fill)
+        })
         .cursor_pointer()
         .focusable()
         .tab_index(0)
-        .when(chosen, |control| {
-            control
-                .font_weight(FontWeight::BOLD)
-                .shadow(contact_shadow(tokens))
+        .when(chosen, |control| control.font_weight(FontWeight::BOLD));
+    let clear = transparent_black().into();
+    let hovered = if chosen { clear } else { hovered };
+    let pressed = if chosen { clear } else { pressed };
+    let control = control_face(control, radius, tokens, [clear, hovered, pressed]);
+    focus_ring(control.child(label), radius, tokens)
+}
+
+/// A droplet button: the shape a button takes in Meniscus. §4
+///
+/// The caller adds the click handler, the role, and the label. The droplet's
+/// body is an absolute child, so the label and press shading can sit above it.
+pub fn droplet_button(
+    id: impl Into<SharedString>,
+    content: impl IntoElement,
+    tone: Tone,
+    tokens: &Tokens,
+) -> Stateful<Div> {
+    let id = id.into();
+    let resting = droplet_style(tone, ControlState::Resting, tokens);
+    let hovered = droplet_style(tone, ControlState::Hovered, tokens);
+    let body = droplet_body(id.clone(), resting, hovered, tokens);
+    let control = div()
+        .id(ElementId::from(id.clone()))
+        .debug_selector(move || id.to_string())
+        .role(Role::Button)
+        .relative()
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_h(px(tokens.controls.target))
+        .rounded_full()
+        .shadow(droplet_shadow(tokens))
+        .cursor_pointer()
+        .focusable()
+        .tab_index(0)
+        .active(|style| style.shadow(droplet_pressed_shadow(tokens)))
+        .child(body);
+    let radius = radius(MaterialType::Droplet, tokens);
+    let control = press_button(control, radius, tokens).child(
+        div()
+            .px_2()
+            .text_color(resting.ink)
+            .text_size(px(LABEL))
+            .font_weight(FontWeight::BOLD)
+            .child(content),
+    );
+    droplet_focus(control, radius, tokens)
+}
+
+/// A slider: a pill track and a droplet thumb. §3, §7
+///
+/// `value` is the value from 0 to 100, or `None` when the control cannot be
+/// read. The caller adds the change handler, which receives the new value.
+///
+/// The thumb is the control the keyboard reaches, so the focus rings are the
+/// droplet's two rings around it. The track takes the pointer: a click sets
+/// the value, and a drag keeps setting it.
+pub fn slider(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    value: Option<u8>,
+    on_change: impl Fn(u8, &mut Window, &mut App) + 'static,
+    tokens: &Tokens,
+) -> Stateful<Div> {
+    ranged_slider(id, label, value, 0..=100, on_change, tokens)
+}
+
+/// The shared level control with an integer range other than percentages.
+pub(crate) fn ranged_slider(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    value: Option<u8>,
+    range: std::ops::RangeInclusive<u8>,
+    on_change: impl Fn(u8, &mut Window, &mut App) + 'static,
+    tokens: &Tokens,
+) -> Stateful<Div> {
+    let id = id.into();
+    let label = label.into();
+    let Slider {
+        track,
+        thumb: thumb_size,
+        ..
+    } = tokens.controls.slider;
+    let (min, max) = (*range.start(), *range.end());
+    let span = max.saturating_sub(min);
+    let value = value.map(|value| value.max(min).min(max));
+    let fraction = value.map(|value| f32::from(value - min) / f32::from(span.max(1)));
+    let on_change = Rc::new(on_change);
+    let pressure = Pressure::new(tokens);
+    // The track's bounds, so a press on the slider can be read as a value.
+    let seen: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::new(Cell::new(None));
+    let painted = seen.clone();
+    let track_bounds = canvas(
+        move |canvas_bounds, _, _| painted.set(Some(canvas_bounds)),
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .inset_0();
+
+    let change = on_change.clone();
+    let clicked = seen.clone();
+    let on_down = move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
+        let Some(bounds) = clicked.get() else {
+            return;
+        };
+        change(min + level_at(bounds, event.position, span), window, cx);
+    };
+
+    let change = on_change.clone();
+    let dragged = seen.clone();
+    let drag = SliderDrag(id.clone());
+    let drag_id = id.clone();
+    let on_drag = move |event: &DragMoveEvent<SliderDrag>, window: &mut Window, cx: &mut App| {
+        if event.drag(cx).0 != drag_id {
+            return;
+        }
+        // The value comes from the track, not the row: the row is wider by a
+        // thumb on each side, so its ends would not reach 0 or 100.
+        let Some(bounds) = dragged.get() else {
+            return;
+        };
+        change(
+            min + level_at(bounds, event.event.position, span),
+            window,
+            cx,
+        );
+    };
+
+    let change = on_change.clone();
+    let on_key = move |key: &str, window: &mut Window, cx: &mut App| {
+        let Some(value) = value else {
+            return;
+        };
+        let next = match key {
+            "left" | "down" => value.saturating_sub(1).max(min),
+            "right" | "up" => value.saturating_add(1).min(max),
+            "home" => min,
+            "end" => max,
+            _ => return,
+        };
+        if next != value {
+            change(next, window, cx);
+        }
+    };
+
+    let style = droplet_style(Tone::Neutral, ControlState::Resting, tokens);
+    let thumb = div()
+        .id(ElementId::from(format!("{id}-thumb")))
+        .role(Role::Slider)
+        .aria_label(label)
+        .aria_min_numeric_value(f64::from(min))
+        .aria_max_numeric_value(f64::from(max))
+        .when_some(value, |thumb, value| {
+            thumb.aria_numeric_value(f64::from(value))
         })
-        .when(!chosen, |control| {
-            control
-                .hover(move |style| style.bg(hovered))
-                .active(move |style| style.bg(pressed))
+        .absolute()
+        .left(relative(fraction.unwrap_or(0.)))
+        .top(px(track / 2. - thumb_size / 2.))
+        .ml(px(-thumb_size / 2.))
+        .size(px(thumb_size))
+        .rounded_full()
+        .cursor_pointer()
+        .child(pressure.thumb(thumb_size, style, tokens));
+    let thumb = droplet_glint(thumb, style, tokens, true);
+
+    let thumb = thumb.when(value.is_some(), |thumb| {
+        thumb
+            .focusable()
+            .tab_index(0)
+            .on_key_down(move |event, window, cx| on_key(&event.keystroke.key, window, cx))
+    });
+    let thumb = droplet_focus(thumb, radius(MaterialType::Droplet, tokens), tokens);
+
+    let track = level_body(fraction, tokens)
+        .id("slider-track")
+        .child(track_bounds)
+        .child(thumb);
+
+    // The pointer takes the whole slider, not only its track: a press on the
+    // thumb or beside it sets the value, and a drag keeps setting it.
+    div()
+        .id(ElementId::from(id.clone()))
+        .debug_selector(move || id.to_string())
+        .relative()
+        .w_full()
+        .h(px(tokens.controls.target))
+        .px(px(thumb_size / 2.))
+        .flex()
+        .items_center()
+        .when(value.is_some(), |slider| {
+            pressure
+                .track(slider)
+                .cursor_pointer()
+                .on_mouse_down(MouseButton::Left, on_down)
+                .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+                .on_drag_move(on_drag)
         })
-        .child(label);
-    focus_ring(control, radius, tokens)
+        .child(track)
 }
 
 // endregion: --- Elements
 
 // region:    --- Support
+
+#[derive(Clone, Copy)]
+pub(super) struct HoverFade {
+    from: f32,
+    target: f32,
+    started: Instant,
+}
+
+impl HoverFade {
+    pub(super) fn new(from: f32, target: f32, now: Instant) -> Self {
+        Self {
+            from,
+            target,
+            started: now,
+        }
+    }
+
+    pub(super) fn target(self) -> f32 {
+        self.target
+    }
+
+    pub(super) fn amount(self, now: Instant, duration: Duration) -> f32 {
+        if self.from == self.target || duration.is_zero() {
+            return self.target;
+        }
+        self.from + (self.target - self.from) * self.progress(now, duration)
+    }
+
+    fn progress(self, now: Instant, duration: Duration) -> f32 {
+        if duration.is_zero() {
+            return 1.;
+        }
+        (now.duration_since(self.started).as_secs_f32() / duration.as_secs_f32()).min(1.)
+    }
+
+    fn eased(self, now: Instant, duration: Duration, ease: CubicBezier) -> f32 {
+        self.from + (self.target - self.from) * ease.ease(self.progress(now, duration))
+    }
+}
+
+/// Selection bounds in the group's own coordinates so scrolling never
+/// starts a new transition.
+#[derive(Clone, Copy)]
+struct SelectionSlide {
+    from: Bounds<Pixels>,
+    to: Bounds<Pixels>,
+    started: Instant,
+}
+
+impl SelectionSlide {
+    fn progress(self, now: Instant, duration: Duration) -> f32 {
+        if duration.is_zero() || self.from == self.to {
+            return 1.;
+        }
+        (now.duration_since(self.started).as_secs_f32() / duration.as_secs_f32()).min(1.)
+    }
+
+    fn bounds(self, amount: f32) -> Bounds<Pixels> {
+        let from = self.from;
+        let to = self.to;
+        Bounds::new(
+            from.origin + (to.origin - from.origin) * amount,
+            size(
+                from.size.width + (to.size.width - from.size.width) * amount,
+                from.size.height + (to.size.height - from.size.height) * amount,
+            ),
+        )
+    }
+}
+
+fn selection_slide(
+    selected: Rc<Cell<Option<Bounds<Pixels>>>>,
+    tokens: &Tokens,
+) -> impl IntoElement + use<> {
+    let reduced = tokens.preferences().reduced_motion;
+    let motion = tokens.motion;
+    let duration = if reduced {
+        motion.reduced
+    } else {
+        motion.durations.medium
+    };
+    let radius = tokens
+        .radii
+        .concentric(tokens.radii.group, tokens.controls.segmented.padding);
+    let (fill, _, _) = segment_style(true, tokens);
+    canvas(
+        move |_, window, _| {
+            window.with_global_id("segmented-highlight".into(), |id, window| {
+                window.with_element_state(
+                    id,
+                    |state: Option<Rc<Cell<Option<SelectionSlide>>>>, _| {
+                        let state = state.unwrap_or_default();
+                        (state.clone(), state)
+                    },
+                )
+            })
+        },
+        move |group, state, window, _| {
+            let Some(target) = selected.get() else {
+                state.set(None);
+                return;
+            };
+            let target = Bounds::new(target.origin - group.origin, target.size);
+            let now = Instant::now();
+            let mut slide = state.get().unwrap_or(SelectionSlide {
+                from: target,
+                to: target,
+                started: now,
+            });
+            if slide.to != target {
+                let from = if reduced {
+                    slide.to
+                } else {
+                    slide.bounds(motion.ease_in_out.ease(slide.progress(now, duration)))
+                };
+                slide = SelectionSlide {
+                    from,
+                    to: target,
+                    started: now,
+                };
+            }
+            state.set(Some(slide));
+            let progress = slide.progress(now, duration);
+            if progress < 1. {
+                window.request_animation_frame();
+            }
+            let mut paint = |bounds: Bounds<Pixels>, opacity| {
+                let bounds = Bounds::new(bounds.origin + group.origin, bounds.size);
+                window.paint_quad(quad(
+                    bounds,
+                    Corners::all(px(radius).min(bounds.size.height / 2.)),
+                    Rgba {
+                        a: fill.a * opacity,
+                        ..fill
+                    },
+                    px(0.),
+                    transparent_black(),
+                    BorderStyle::Solid,
+                ));
+            };
+            if reduced && progress < 1. {
+                paint(slide.from, 1. - progress);
+                paint(slide.to, progress);
+            } else {
+                paint(slide.bounds(motion.ease_in_out.ease(progress)), 1.);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// Paint pressure on a control's face while preserving its layout and hitbox.
+/// Sliders register the press on the whole track and paint it on the thumb.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PressVisual {
+    pub(super) amount: f32,
+    position: Point<Pixels>,
+    sweep: Option<(Point<Pixels>, Instant)>,
+}
+
+impl PressVisual {
+    /// Recede toward the pressed side while the layout keeps its hitbox.
+    pub(super) fn recessed(self, bounds: Bounds<Pixels>, depth: f32) -> Bounds<Pixels> {
+        let depth = depth * self.amount;
+        if depth == 0. {
+            return bounds;
+        }
+        let [x, y] = press_position(bounds, self.position);
+        let scale = 180. / (180. + depth);
+        let center = bounds.center() + point(px((x - 0.5) * depth), px((y - 0.5) * depth));
+        Bounds::centered_at(
+            center,
+            size(bounds.size.width * scale, bounds.size.height * scale),
+        )
+    }
+
+    pub(super) fn light(
+        self,
+        window: &mut Window,
+        bounds: Bounds<Pixels>,
+        aim: [f32; 2],
+        motion: (Duration, CubicBezier),
+        travel: f32,
+    ) -> [f32; 2] {
+        self.sweep.map_or(aim, |(at, start)| {
+            sweep_at(window, bounds, aim, motion, travel, at, start)
+        })
+    }
+}
+
+struct ThumbPaint {
+    body: Background,
+    edge: Rgba,
+    resting: BoxShadow,
+    down: BoxShadow,
+}
+
+struct Pressure {
+    state: Rc<RefCell<Option<Rc<Cell<PressureState>>>>>,
+    duration: Duration,
+    ease: CubicBezier,
+}
+
+#[derive(Clone, Copy)]
+struct PressureState {
+    fade: HoverFade,
+    position: Point<Pixels>,
+    sweep: Option<(Point<Pixels>, Instant)>,
+}
+
+impl PressureState {
+    fn target(&mut self, target: f32, duration: Duration, ease: CubicBezier) {
+        let now = Instant::now();
+        self.fade = HoverFade {
+            from: self.fade.eased(now, duration, ease),
+            target,
+            started: now,
+        };
+    }
+}
+
+impl Pressure {
+    fn new(tokens: &Tokens) -> Self {
+        let duration = if tokens.preferences().reduced_motion {
+            tokens.motion.reduced
+        } else {
+            tokens.motion.durations.micro
+        };
+        Self {
+            state: Rc::default(),
+            duration,
+            ease: tokens.motion.ease_out,
+        }
+    }
+
+    fn track(&self, control: Stateful<Div>) -> Stateful<Div> {
+        self.track_where(control, true, |_| true)
+    }
+
+    fn track_where(
+        &self,
+        control: Stateful<Div>,
+        sweep: bool,
+        accepts: impl Fn(Point<Pixels>) -> bool + 'static,
+    ) -> Stateful<Div> {
+        let link = self.state.clone();
+        let duration = self.duration;
+        let ease = self.ease;
+        control.on_mouse_down(MouseButton::Left, move |event, window, cx| {
+            if accepts(event.position)
+                && let Some(state) = link.borrow().as_ref()
+            {
+                let now = Instant::now();
+                if sweep {
+                    let light = cx.default_global::<ButtonLightFocus>();
+                    light.press = Some((window.window_handle(), event.position, now));
+                    light.depth = Rc::downgrade(state);
+                }
+                let mut press = state.get();
+                press.position = event.position;
+                press.sweep = Some((event.position, now));
+                press.target(1., duration, ease);
+                state.set(press);
+                window.refresh();
+            }
+        })
+    }
+
+    fn layer(&self, radius: f32, tokens: &Tokens) -> impl IntoElement + use<> {
+        self.shade(radius, tokens, None, None)
+    }
+
+    fn thumb(&self, size: f32, style: DropletStyle, tokens: &Tokens) -> impl IntoElement + use<> {
+        let edge = if tokens.preferences().high_contrast {
+            bar_edge(tokens)
+        } else {
+            transparent_black().into()
+        };
+        let thumb = ThumbPaint {
+            body: droplet_gradient(style),
+            edge,
+            resting: shadow_layer(tokens.meniscus().droplet.shadow.contact),
+            down: shadow_layer(tokens.meniscus().droplet.pressed.shadow),
+        };
+        self.shade(size / 2., tokens, None, Some(thumb))
+    }
+
+    fn shade(
+        &self,
+        radius: f32,
+        tokens: &Tokens,
+        panel: Option<(f32, Rc<Cell<PressVisual>>)>,
+        thumb: Option<ThumbPaint>,
+    ) -> impl IntoElement + use<> {
+        let link = self.state.clone();
+        let reduced = tokens.preferences().reduced_motion;
+        let duration = self.duration;
+        let lighting = tokens.controls.lighting;
+        let opacity = if panel.is_some() {
+            lighting.panel_press_shade
+        } else {
+            lighting.press_shade
+        };
+        let shade = to_rgba(Color::black().with_opacity(opacity));
+        let ease = self.ease;
+        let offset = if reduced {
+            0.
+        } else if panel.is_some() {
+            lighting.panel_press_offset
+        } else {
+            lighting.press_offset
+        };
+        let visual = panel.as_ref().map(|(_, progress)| progress.clone());
+        canvas(
+            move |_, window, _| {
+                window.with_global_id("press-depth".into(), |id, window| {
+                    window.with_element_state(id, |state: Option<Rc<Cell<PressureState>>>, _| {
+                        let state = state.unwrap_or_else(|| {
+                            Rc::new(Cell::new(PressureState {
+                                fade: HoverFade {
+                                    from: 0.,
+                                    target: 0.,
+                                    started: Instant::now(),
+                                },
+                                position: Point::default(),
+                                sweep: None,
+                            }))
+                        });
+                        let pressed = state.get();
+                        let amount = pressed.fade.eased(Instant::now(), duration, ease);
+                        if let Some(visual) = &visual {
+                            visual.set(PressVisual {
+                                amount,
+                                position: pressed.position,
+                                sweep: pressed.sweep,
+                            });
+                        }
+                        link.replace(Some(state.clone()));
+                        ((state.clone(), amount), state)
+                    })
+                })
+            },
+            move |bounds, (state, amount), window, _| {
+                let press = state.get();
+                if press.fade.target == 1. {
+                    let moving = state.clone();
+                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
+                        if phase == DispatchPhase::Capture {
+                            let mut press = moving.get();
+                            press.position = event.position;
+                            if event.pressed_button != Some(MouseButton::Left) {
+                                press.target(0., duration, ease);
+                            }
+                            moving.set(press);
+                            window.refresh();
+                        }
+                    });
+                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, _| {
+                        if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                            let mut press = state.get();
+                            press.target(0., duration, ease);
+                            state.set(press);
+                            window.refresh();
+                        }
+                    });
+                }
+                if amount != press.fade.target {
+                    window.request_animation_frame();
+                }
+                let frame = PressVisual {
+                    amount,
+                    position: press.position,
+                    sweep: press.sweep,
+                };
+                let bounds = frame.recessed(bounds, offset);
+                let corner =
+                    Corners::all(px(radius).min(bounds.size.width.min(bounds.size.height) / 2.));
+                if let Some(thumb) = &thumb {
+                    let shadow = BoxShadow {
+                        color: blend_toward(
+                            thumb.resting.color.into(),
+                            thumb.down.color.into(),
+                            amount,
+                        )
+                        .into(),
+                        offset: thumb.resting.offset
+                            + (thumb.down.offset - thumb.resting.offset) * amount,
+                        blur_radius: thumb.resting.blur_radius
+                            + (thumb.down.blur_radius - thumb.resting.blur_radius) * amount,
+                        ..thumb.resting
+                    };
+                    window.paint_drop_shadows(bounds, corner, &[shadow]);
+                    window.paint_quad(quad(
+                        bounds,
+                        corner,
+                        thumb.body,
+                        px(EDGE),
+                        thumb.edge,
+                        BorderStyle::Solid,
+                    ));
+                }
+                if amount > 0. {
+                    let depth = Rgba {
+                        a: shade.a * amount,
+                        ..shade
+                    };
+                    let fill = if reduced {
+                        depth.into()
+                    } else {
+                        linear_gradient(
+                            light_angle(press_position(bounds, press.position)),
+                            linear_color_stop(depth, 0.),
+                            linear_color_stop(Rgba { a: 0., ..depth }, 0.85),
+                        )
+                    };
+                    if let Some((inset, _)) = &panel {
+                        paint_inset_shade(window, bounds, radius, *inset, fill);
+                        return;
+                    }
+                    window.paint_quad(quad(
+                        bounds,
+                        corner,
+                        fill,
+                        px(0.),
+                        transparent_black(),
+                        BorderStyle::Solid,
+                    ));
+                }
+            },
+        )
+        .absolute()
+        .inset_0()
+    }
+}
+
+fn press_position(bounds: Bounds<Pixels>, position: Point<Pixels>) -> [f32; 2] {
+    let offset = position - bounds.origin;
+    [
+        (f32::from(offset.x) / f32::from(bounds.size.width.max(px(1.)))).clamp(0., 1.),
+        (f32::from(offset.y) / f32::from(bounds.size.height.max(px(1.)))).clamp(0., 1.),
+    ]
+}
+
+pub(crate) fn press_button(control: Stateful<Div>, radius: f32, tokens: &Tokens) -> Stateful<Div> {
+    let pressure = Pressure::new(tokens);
+    pressure
+        .track(control.relative())
+        .child(pressure.layer(radius, tokens))
+}
+
+/// Panel padding takes a shallow press. The content and its hitboxes stay fixed.
+pub(crate) fn press_panel(
+    control: Stateful<Div>,
+    card: Bounds<Pixels>,
+    radius: f32,
+    tokens: &Tokens,
+) -> (Stateful<Div>, Rc<Cell<PressVisual>>) {
+    let pressure = Pressure::new(tokens);
+    let progress = Rc::new(Cell::new(PressVisual::default()));
+    // The notification card has the tightest gutter, at 12 px.
+    let padding = tokens.meniscus().spacing.panel_padding.min(12.);
+    let inset = px(padding);
+    let inside = Bounds::new(
+        card.origin + point(inset, inset),
+        size(
+            (card.size.width - inset * 2.).max(px(0.)),
+            (card.size.height - inset * 2.).max(px(0.)),
+        ),
+    );
+    let control = pressure
+        .track_where(control, false, move |at| {
+            card.contains(&at) && !inside.contains(&at)
+        })
+        .child(pressure.shade(radius, tokens, Some((padding / 3., progress.clone())), None));
+    (control, progress)
+}
+
+#[derive(Default)]
+struct ButtonLightFocus {
+    hover: Option<(AnyWindowHandle, Weak<Cell<HoverFade>>, Duration)>,
+    press: Option<(AnyWindowHandle, Point<Pixels>, Instant)>,
+    depth: Weak<Cell<PressureState>>,
+}
+
+impl Global for ButtonLightFocus {}
+
+pub(super) fn rim_light_scale(window: &Window, cx: &mut App) -> f32 {
+    let focus = cx.default_global::<ButtonLightFocus>();
+    let Some((owner, hover, duration)) = &focus.hover else {
+        return 1.;
+    };
+    if *owner != window.window_handle() {
+        return 1.;
+    }
+    hover.upgrade().map_or(1., |hover| {
+        let amount = hover.get().amount(Instant::now(), *duration);
+        1. - 0.4 * amount
+    })
+}
+
+fn swept_light(
+    window: &mut Window,
+    cx: &mut App,
+    bounds: Bounds<Pixels>,
+    aim: [f32; 2],
+    motion: (Duration, CubicBezier),
+    travel: f32,
+) -> [f32; 2] {
+    let Some((owner, at, start)) = cx.default_global::<ButtonLightFocus>().press else {
+        return aim;
+    };
+    if owner != window.window_handle() || !bounds.contains(&at) {
+        return aim;
+    }
+    sweep_at(window, bounds, aim, motion, travel, at, start)
+}
+
+fn sweep_at(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    aim: [f32; 2],
+    motion: (Duration, CubicBezier),
+    travel: f32,
+    at: Point<Pixels>,
+    start: Instant,
+) -> [f32; 2] {
+    let (duration, curve) = motion;
+    let elapsed = start.elapsed();
+    if elapsed >= duration {
+        return aim;
+    }
+    window.request_animation_frame();
+    let progress = elapsed.as_secs_f32() / duration.as_secs_f32();
+    let sweep = if progress < 0.5 {
+        curve.ease(progress * 2.)
+    } else {
+        1. - curve.ease(progress * 2. - 1.)
+    };
+    let pressed = press_position(bounds, at);
+    std::array::from_fn(|axis| (aim[axis] + (0.5 - pressed[axis]) * sweep * travel).clamp(0., 1.))
+}
+
+fn fade_hover(
+    control: Stateful<Div>,
+    radius: f32,
+    tokens: &Tokens,
+    pressed: Option<Rgba>,
+    droplet: Option<DropletStyle>,
+    background: impl Fn(f32) -> Rgba + 'static,
+) -> Stateful<Div> {
+    let duration = if tokens.preferences().reduced_motion {
+        tokens.motion.reduced
+    } else {
+        tokens.motion.durations.micro
+    };
+    let link = Rc::new(RefCell::new(None::<Rc<Cell<HoverFade>>>));
+    let on_hover = link.clone();
+    let high_contrast = tokens.preferences().high_contrast;
+    let pointer_light = !high_contrast && !tokens.preferences().reduced_motion;
+    let press_curve = tokens.motion.ease_out;
+    let press_offset = tokens.controls.lighting.press_offset;
+    let glint = to_rgba(Color::white());
+    let light = tokens.control_light();
+    let sweep_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+    let sweep_travel = f32::from(tokens.controls.lighting.press_light_travel.percent()) / 100.;
+    let glow_white = f32::from(tokens.controls.lighting.button_glow_white.percent()) / 100.;
+    let fill = canvas(
+        move |_, window, _| {
+            window.with_global_id("hover-fade".into(), |id, window| {
+                window.with_element_state(id, |state: Option<Rc<Cell<HoverFade>>>, window| {
+                    let now = Instant::now();
+                    let state = state.unwrap_or_else(|| {
+                        Rc::new(Cell::new(HoverFade {
+                            from: 0.,
+                            target: 0.,
+                            started: now,
+                        }))
+                    });
+                    let fade = state.get();
+                    let amount = fade.amount(now, duration);
+                    if amount != fade.target {
+                        window.request_animation_frame();
+                    }
+                    link.replace(Some(state.clone()));
+                    (amount, state)
+                })
+            })
+        },
+        move |bounds, amount, window, cx| {
+            let light_state = cx.default_global::<ButtonLightFocus>();
+            let press = if light_state.press.is_some_and(|(owner, at, _)| {
+                owner == window.window_handle() && bounds.contains(&at)
+            }) && let Some(state) = light_state.depth.upgrade()
+            {
+                let press = state.get();
+                PressVisual {
+                    amount: press.fade.eased(Instant::now(), duration, press_curve),
+                    position: press.position,
+                    sweep: press.sweep,
+                }
+            } else {
+                PressVisual::default()
+            };
+            let face = press.recessed(bounds, if pointer_light { press_offset } else { 0. });
+            let base = background(if high_contrast { amount } else { amount * 0.6 });
+            let base = pressed.map_or(base, |pressed| blend_toward(base, pressed, press.amount));
+            let corner = px(radius).min(face.size.width.min(face.size.height) / 2.);
+            window.paint_quad(quad(
+                face,
+                Corners::all(corner),
+                base,
+                px(0.),
+                transparent_black(),
+                BorderStyle::Solid,
+            ));
+            if !high_contrast && (amount > 0. || droplet.is_some()) {
+                let (color, x, y) = droplet.map_or((glint, 0.5, 0.5), |style| {
+                    (
+                        blend_toward(style.sheen, style.glint, amount),
+                        style.glint_x,
+                        style.glint_y,
+                    )
+                });
+                let width = f32::from(face.size.width);
+                let height = f32::from(face.size.height);
+                if width > 0. && height > 0. {
+                    let [aim_x, aim_y] = press_position(bounds, window.mouse_position());
+                    let travel = if pointer_light { amount } else { 0. };
+                    let opacity = if droplet.is_some() {
+                        0.2 + light * amount
+                    } else {
+                        light * amount
+                    };
+                    let aim = [x + (aim_x - x) * travel, y + (aim_y - y) * travel];
+                    let [x, y] = if pointer_light {
+                        swept_light(window, cx, bounds, aim, sweep_motion, sweep_travel)
+                    } else {
+                        aim
+                    };
+                    // Keep a trace of the material tone while brightening its face.
+                    let color = blend_toward(
+                        color,
+                        Rgba {
+                            a: color.a,
+                            ..glint
+                        },
+                        glow_white,
+                    );
+                    // The ellipse follows the pointer up to the face's edge.
+                    paint_soft_light(
+                        window,
+                        face,
+                        f32::from(corner),
+                        [x, y],
+                        [width * x.max(1. - x) * 0.85, height * y.max(1. - y) * 0.85],
+                        Rgba {
+                            a: color.a * opacity * 0.65,
+                            ..color
+                        },
+                    );
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset_0();
+    control.child(
+        div()
+            .absolute()
+            .inset_0()
+            .id("hover-fade-fill")
+            .when(pointer_light, |layer| {
+                layer.on_mouse_move(|_, window, _| window.refresh())
+            })
+            .on_hover(move |hovered, window, cx| {
+                if let Some(state) = on_hover.borrow().as_ref() {
+                    let target = if *hovered { 1. } else { 0. };
+                    let fade = state.get();
+                    if fade.target != target {
+                        let now = Instant::now();
+                        state.set(HoverFade {
+                            from: fade.amount(now, duration),
+                            target,
+                            started: now,
+                        });
+                        if *hovered && !high_contrast {
+                            cx.default_global::<ButtonLightFocus>().hover =
+                                Some((window.window_handle(), Rc::downgrade(state), duration));
+                        }
+                        window.refresh();
+                    }
+                }
+            })
+            .child(fill),
+    )
+}
+
+/// A softly tinted face with a single highlight as the pointer crosses it.
+fn droplet_body(
+    id: SharedString,
+    resting: DropletStyle,
+    hovered: DropletStyle,
+    tokens: &Tokens,
+) -> Stateful<Div> {
+    let body = div()
+        .id(ElementId::from(format!("{id}-body")))
+        .absolute()
+        .inset_0()
+        .rounded_full()
+        .cursor_pointer()
+        .border_1()
+        .border_color(if tokens.preferences().high_contrast {
+            to_rgba(tokens.fallbacks.edge)
+        } else {
+            transparent_black().into()
+        });
+    fade_hover(
+        body,
+        radius(MaterialType::Droplet, tokens),
+        tokens,
+        None,
+        Some(resting),
+        move |amount| {
+            let resting = blend_toward(resting.body_bottom, resting.body_top, 0.5);
+            let hovered = blend_toward(hovered.body_bottom, hovered.body_top, 0.5);
+            blend_toward(resting, hovered, amount)
+        },
+    )
+}
+
+/// The action button's diffuse shadow under the body.
+fn droplet_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+    vec![shadow_layer(tokens.meniscus().droplet.shadow.key)]
+}
+
+/// The droplet's shadow while it is pressed: smaller and tighter. §4.2
+fn droplet_pressed_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+    vec![shadow_layer(tokens.meniscus().droplet.pressed.shadow)]
+}
+
+/// One layer of a shadow.
+fn shadow_layer(layer: ShadowLayer) -> BoxShadow {
+    BoxShadow {
+        color: to_rgba(layer.color).into(),
+        offset: point(px(0.), px(layer.y)),
+        blur_radius: px(layer.sigma * 2.),
+        spread_radius: px(0.),
+        inset: false,
+    }
+}
+
+/// A droplet's body gradient, from its top to its bottom.
+fn droplet_gradient(style: DropletStyle) -> Background {
+    vertical_gradient(style.body_bottom, style.body_top)
+}
+
+/// A vertical gradient, from `bottom` to `top`.
+///
+/// GPUI's gradient angle of 0 runs from the bottom of the element to its top,
+/// and the stops' percentages place them along that line.
+fn vertical_gradient(bottom: Rgba, top: Rgba) -> Background {
+    linear_gradient(
+        0.,
+        linear_color_stop(bottom, 0.),
+        linear_color_stop(top, 1.),
+    )
+}
+
+/// The slider and OSD share the same track, including its fill and shadow.
+fn level_body(fraction: Option<f32>, tokens: &Tokens) -> Div {
+    let fraction = fraction.unwrap_or(0.);
+    let Slider {
+        track,
+        off,
+        fill_shade,
+        fill_sheen,
+        shadow,
+        ..
+    } = tokens.controls.slider;
+    let high_contrast = tokens.preferences().high_contrast;
+    let accent = to_rgba(tokens.accent);
+    let dark = to_rgba(Color::black().with_opacity(fill_shade).over(tokens.accent));
+    let sheen = to_rgba(Color::white().with_opacity(fill_sheen));
+    div()
+        .relative()
+        .w_full()
+        .h(px(track))
+        .rounded_full()
+        .bg(to_rgba(off))
+        .when(!high_contrast, |body| {
+            body.shadow(vec![shadow_layer(shadow)])
+        })
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top_0()
+                .bottom_0()
+                .w(relative(fraction))
+                .rounded_full()
+                .bg(if high_contrast {
+                    accent.into()
+                } else {
+                    vertical_gradient(dark, accent)
+                })
+                .when(!high_contrast, |fill| {
+                    fill.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded_full()
+                            .bg(linear_gradient(
+                                0.,
+                                linear_color_stop(Rgba { a: 0., ..sheen }, 0.5),
+                                linear_color_stop(sheen, 1.),
+                            )),
+                    )
+                }),
+        )
+}
+
+/// A read-only level track.
+pub(crate) fn level_indicator(percent: u8, tokens: &Tokens) -> Div {
+    level_body(Some(f32::from(percent.min(100)) / 100.), tokens)
+        .debug_selector(|| "osd-level-track".to_owned())
+}
+
+fn droplet_glint(
+    knob: Stateful<Div>,
+    style: DropletStyle,
+    tokens: &Tokens,
+    hover_only: bool,
+) -> Stateful<Div> {
+    let light = tokens.control_light();
+    let sweep_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+    let sweep_travel = f32::from(tokens.controls.lighting.press_light_travel.percent()) / 100.;
+    let follow = !tokens.preferences().reduced_motion;
+    lit_edge(
+        knob,
+        tokens,
+        hover_only,
+        move |bounds, [x, y], opacity, window, cx| {
+            let aim = [x.clamp(0.28, 0.72), y.clamp(0.28, 0.72)];
+            let [x, y] = if follow {
+                swept_light(window, cx, bounds, aim, sweep_motion, sweep_travel)
+            } else {
+                aim
+            };
+            paint_glint(
+                window,
+                bounds,
+                Rgba {
+                    a: style.glint.a * light * opacity,
+                    ..style.glint
+                },
+                x.clamp(0.28, 0.72),
+                y.clamp(0.28, 0.72),
+            );
+        },
+    )
+}
+
+/// Give an interactive face the standard hover, cursor light, and press.
+pub(crate) fn control_face(
+    control: Stateful<Div>,
+    radius: f32,
+    tokens: &Tokens,
+    [resting, hovered, pressed]: [Rgba; 3],
+) -> Stateful<Div> {
+    let control = fade_hover(
+        control,
+        radius,
+        tokens,
+        Some(pressed),
+        None,
+        move |amount| blend_toward(resting, hovered, amount),
+    );
+    press_button(control, radius, tokens)
+}
+
+/// The raised container used for settings and system level controls.
+pub(crate) fn level_well(id: impl Into<ElementId>, tokens: &Tokens) -> Stateful<Div> {
+    let radius = tokens.inset_radius();
+    let well = div().id(id).relative().p_2().rounded(px(radius));
+    if tokens.preferences().high_contrast {
+        let (hovered, _, _) = ghost_style(ControlState::Hovered, tokens);
+        well.hover(move |style| style.bg(hovered))
+    } else {
+        crate::theme::materials::raised_rim(well, radius, tokens)
+    }
+}
+
+/// Paint the glint: concentric circles whose alpha falls off toward the
+/// droplet's edge, which is how a radial gradient is drawn without one.
+///
+/// Each circle is painted over the ones before it, so the alpha at a radius
+/// is the product of the ones that reach it. The circles' own alpha is set
+/// so that the result falls off evenly from the spot's middle to its edge.
+fn paint_glint(window: &mut Window, bounds: Bounds<Pixels>, color: Rgba, x: f32, y: f32) {
+    const RINGS: usize = 8;
+    let height = f32::from(bounds.size.height);
+    let width = f32::from(bounds.size.width);
+    let radius = height * 0.28;
+    let centre = point(
+        bounds.origin.x + px(width * x),
+        bounds.origin.y + px(height * y),
+    );
+    // The rings go from the spot's rim inward. Each is painted over the ones
+    // outside it, and its alpha is set so that the spot's own alpha falls off
+    // evenly from its middle to its rim.
+    let last = (RINGS - 1) as f32;
+    let mut clear = 1.0_f32;
+    for ring in (1..RINGS).rev() {
+        let share = ring as f32 / last;
+        let target = color.a * (1. - share);
+        let next = 1. - target;
+        let alpha = 1. - next / clear;
+        clear = next;
+        if alpha <= 0. {
+            continue;
+        }
+        let r = radius * share;
+        let spot = Bounds::new(centre - point(px(r), px(r)), size(px(r + r), px(r + r)));
+        window.paint_quad(quad(
+            spot,
+            Corners::all(px(r)),
+            Rgba { a: alpha, ..color },
+            px(0.),
+            transparent_black(),
+            BorderStyle::default(),
+        ));
+    }
+}
+
+/// The value a pointer at `position` names on a track of `bounds`.
+fn level_at(bounds: Bounds<Pixels>, position: Point<Pixels>, span: u8) -> u8 {
+    let width = f32::from(bounds.size.width);
+    if width <= 0. {
+        return 0;
+    }
+    let offset = f32::from(position.x) - f32::from(bounds.origin.x);
+    ((offset / width).clamp(0., 1.) * f32::from(span)).round() as u8
+}
+
+/// The source slider, so other sliders ignore pointer motion during its drag.
+#[derive(Clone)]
+struct SliderDrag(SharedString);
+
+impl Render for SliderDrag {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
 
 /// Give `control` the rings of `shape`, shown only while it has keyboard
 /// focus.
@@ -674,7 +2021,7 @@ fn scroll_shift(top: f32, bottom: f32, view_top: f32, view_bottom: f32) -> Optio
 
 /// The droplet's contact shadow, the tight one that seats a knob or a mini
 /// droplet on its track. A Gaussian of σ spreads about 2σ.
-fn contact_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
+pub(crate) fn contact_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
     let layer = tokens.meniscus().droplet.shadow.contact;
     vec![BoxShadow {
         color: to_rgba(layer.color).into(),
@@ -702,6 +2049,53 @@ mod tests {
     /// A fill as it shows on this surface's frost over the darkest backdrop.
     fn on_frost(fill: Rgba, tokens: &Tokens) -> Color {
         to_color(fill).over(tokens.frost.background.over(Color::black()))
+    }
+
+    #[test]
+    fn test_theme_controls_press_position_tracks_and_clamps_the_pointer() -> Result<()> {
+        // -- Setup & Fixtures
+        let bounds = Bounds::new(point(px(10.), px(20.)), size(px(100.), px(40.)));
+
+        // -- Exec & Check
+        assert_eq!(
+            press_position(bounds, point(px(35.), px(50.))),
+            [0.25, 0.75]
+        );
+        assert_eq!(press_position(bounds, point(px(130.), px(15.))), [1., 0.]);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_selection_slide_bounds_hug_the_current_segment() -> Result<()> {
+        // -- Setup & Fixtures
+        let slide = SelectionSlide {
+            from: Bounds::new(point(px(4.), px(4.)), size(px(55.), px(28.))),
+            to: Bounds::new(point(px(59.), px(4.)), size(px(79.), px(28.))),
+            started: Instant::now(),
+        };
+
+        // -- Exec
+        let middle = slide.bounds(0.5);
+
+        // -- Check
+        assert_eq!(slide.bounds(0.), slide.from);
+        assert_eq!(middle.origin.x, px(31.5));
+        assert_eq!(middle.size.width, px(67.));
+        assert_eq!(slide.bounds(1.), slide.to);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_control_light_uses_a_stronger_share_on_the_top_bar() -> Result<()> {
+        // -- Setup & Fixtures
+        let tokens = Tokens::default();
+
+        // -- Exec & Check
+        assert!(tokens.clone().with_bar_lighting().control_light() > tokens.control_light());
+
+        Ok(())
     }
 
     #[test]
@@ -800,8 +2194,8 @@ mod tests {
             focus_rings(FocusShape::Droplet, &tokens),
             [ring(2., 3.5, 65), ring(2., 6., 18)]
         );
-        // Section 8: a 3 px ring at 35%, which starts at the input's edge.
-        assert_eq!(focus_rings(FocusShape::Input, &tokens), [ring(3., 0., 35)]);
+        // Section 8: a 2 px halo at 22%, which starts at the input's edge.
+        assert_eq!(focus_rings(FocusShape::Input, &tokens), [ring(2., 0., 22)]);
 
         Ok(())
     }
@@ -931,6 +2325,81 @@ mod tests {
         assert_eq!(other.a, 0.);
         assert_eq!(other_edge, None);
         assert_ne!(other_ink, ink);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_droplet_style_neutral_has_no_wash_and_the_accent_does() -> Result<()> {
+        // -- Setup & Fixtures
+        let tokens = Tokens::default();
+
+        // -- Exec
+        let neutral = droplet_style(Tone::Neutral, ControlState::Resting, &tokens);
+        let accent = droplet_style(Tone::Accent, ControlState::Resting, &tokens);
+        let danger = droplet_style(Tone::Danger, ControlState::Resting, &tokens);
+        let hovered = droplet_style(Tone::Accent, ControlState::Hovered, &tokens);
+
+        // -- Check
+        // A neutral droplet is white glass, so its channels agree. A tinted
+        // one leans toward its tone.
+        assert_eq!(neutral.body_top.r, neutral.body_top.g);
+        assert_eq!(neutral.body_top.g, neutral.body_top.b);
+        assert!(accent.body_top.b > accent.body_top.r);
+        assert!(danger.body_top.r > danger.body_top.b);
+        // The hover raises the body and the sheen, not the ink.
+        assert!(hovered.body_top.a > accent.body_top.a);
+        assert!(hovered.sheen.a >= accent.sheen.a);
+        assert_eq!(hovered.ink, accent.ink);
+        // A tinted droplet's shine is its tone lightened toward white, never
+        // plain white, so it keeps the tone's hue.
+        assert!(accent.sheen.b > accent.sheen.r);
+        assert!(danger.sheen.r > danger.sheen.b);
+        assert_eq!(neutral.sheen.r, neutral.sheen.g);
+        assert_eq!(neutral.sheen.g, neutral.sheen.b);
+        // The label takes the tone's ink.
+        assert_eq!(to_color(accent.ink), tokens.accent_ink);
+        assert_eq!(to_color(danger.ink), tokens.colors.danger);
+        assert_eq!(to_color(neutral.ink), tokens.colors.ink);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_droplet_style_ink_reads_on_every_tone_over_frost() -> Result<()> {
+        // -- Setup & Fixtures
+        let tokens = Tokens::default();
+
+        // -- Exec & Check
+        // The droplet's glass is thin, so the darkest backdrop shows through
+        // its body. Every tone's ink must still read on it.
+        for tone in [Tone::Neutral, Tone::Accent, Tone::Danger] {
+            for state in [ControlState::Resting, ControlState::Hovered] {
+                let style = droplet_style(tone, state, &tokens);
+                let ink = to_color(style.ink);
+                for body in [style.body_top, style.body_bottom] {
+                    let ratio = ink.contrast_ratio(on_frost(body, &tokens));
+                    assert!(ratio >= MIN_TEXT_CONTRAST, "{tone:?} {state:?}: {ratio:.2}");
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_level_at_reads_the_track_and_clamps() -> Result<()> {
+        // -- Setup & Fixtures
+        let bounds = Bounds::new(point(px(40.), px(10.)), size(px(100.), px(6.)));
+
+        // -- Exec & Check
+        assert_eq!(level_at(bounds, point(px(40.), px(13.)), 100), 0);
+        assert_eq!(level_at(bounds, point(px(90.), px(13.)), 100), 50);
+        assert_eq!(level_at(bounds, point(px(90.), px(13.)), 14), 7);
+        assert_eq!(level_at(bounds, point(px(140.), px(13.)), 100), 100);
+        // A pointer beside the track names its nearest end.
+        assert_eq!(level_at(bounds, point(px(10.), px(13.)), 100), 0);
+        assert_eq!(level_at(bounds, point(px(400.), px(13.)), 100), 100);
 
         Ok(())
     }

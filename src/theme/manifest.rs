@@ -20,10 +20,10 @@ use toml::{Table, Value};
 
 use crate::theme::color::{Color, MIN_TEXT_CONTRAST, Opacity};
 use crate::theme::meniscus::{
-    Caustic, Contrast, Controls, DarkFrost, Droplet, DropletFocus, DropletLabel, DropletSizes,
-    Fallbacks, FocusRing, Frost, Glass, Glint, Gradient, InputFocus, Meniscus, Nub, Osd, Palette,
-    Paper, Pressed, Radii, Refraction, Rim, RimLight, Segmented, Selection, Shadow, ShadowLayer,
-    Sheen, Spacing, Toggle, Tooltip,
+    Caustic, Contrast, ControlLighting, Controls, DarkFrost, Droplet, DropletFocus, DropletLabel,
+    DropletSizes, Fallbacks, FocusRing, Frost, Glass, Glint, Gradient, InputFocus, Meniscus, Nub,
+    Osd, Palette, Paper, Pressed, Radii, Refraction, Rim, RimLight, Segmented, Selection, Shadow,
+    ShadowLayer, Sheen, Slider, Spacing, Toggle, Tooltip,
 };
 use crate::theme::motion::{
     CubicBezier, DockMotion, DragMotion, MarqueeMotion, Motion, Overshoot, PopoverMotion, Spring,
@@ -208,6 +208,9 @@ impl Override for Paper {
         each(key, value, |name, key, value| {
             match name {
                 "edge" => self.edge = color(key, value)?,
+                "field_fill" => self.field_fill = solid_color(key, value)?,
+                "field_edge" => self.field_edge = color(key, value)?,
+                "field_inset" => self.field_inset.apply(key, value)?,
                 "shadow" => self.shadow.apply(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
@@ -270,6 +273,8 @@ impl Override for Droplet {
                 "underlay" => self.underlay = opacity(key, value)?,
                 "gradient" => self.gradient.apply(key, value)?,
                 "hover_gradient" => self.hover_gradient.apply(key, value)?,
+                "tinted_gradient" => self.tinted_gradient.apply(key, value)?,
+                "tinted_hover_gradient" => self.tinted_hover_gradient.apply(key, value)?,
                 "wash" => self.wash = opacity(key, value)?,
                 "tone_wash" => self.tone_wash = opacity(key, value)?,
                 "hover_wash_scale" => self.hover_wash_scale = length(key, value)?,
@@ -594,8 +599,54 @@ impl Override for Controls {
                 "input_focus" => self.input_focus.apply(key, value)?,
                 "toggle" => self.toggle.apply(key, value)?,
                 "segmented" => self.segmented.apply(key, value)?,
+                "slider" => self.slider.apply(key, value)?,
+                "lighting" => self.lighting.apply(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
+            Ok(())
+        })
+    }
+}
+
+impl Override for ControlLighting {
+    fn apply(&mut self, key: &str, value: &Value) -> Result<()> {
+        each(key, value, |name, key, value| {
+            let target = match name {
+                "press_shade" => &mut self.press_shade,
+                "panel_press_shade" => &mut self.panel_press_shade,
+                "panel_wash" => &mut self.panel_wash,
+                "cursor_halo" => &mut self.cursor_halo,
+                "level_well" => &mut self.level_well,
+                "press_light_travel" => &mut self.press_light_travel,
+                "button_glow_white" => &mut self.button_glow_white,
+                "refraction_opacity" => &mut self.refraction_opacity,
+                "refraction_width" => {
+                    self.refraction_width = length(key, value)?;
+                    return Ok(());
+                }
+                "refraction_shift" => {
+                    self.refraction_shift = length(key, value)?;
+                    return Ok(());
+                }
+                "press_offset" => {
+                    self.press_offset = length(key, value)?;
+                    return Ok(());
+                }
+                "panel_press_offset" => {
+                    self.panel_press_offset = length(key, value)?;
+                    return Ok(());
+                }
+                "cursor_halo_radius" => {
+                    self.cursor_halo_radius = length(key, value)?;
+                    return Ok(());
+                }
+                "panel_rim" => &mut self.panel_rim,
+                "nested_rim" => &mut self.nested_rim,
+                "button_share" => &mut self.button_share,
+                "bar_button_share" => &mut self.bar_button_share,
+                _ => return Err(Error::UnknownKey(key.to_owned())),
+            };
+            *target = opacity(key, value)?;
             Ok(())
         })
     }
@@ -662,6 +713,24 @@ impl Override for Segmented {
         each(key, value, |name, key, value| {
             match name {
                 "padding" => self.padding = length(key, value)?,
+                _ => return Err(Error::UnknownKey(key.to_owned())),
+            }
+            Ok(())
+        })
+    }
+}
+
+impl Override for Slider {
+    fn apply(&mut self, key: &str, value: &Value) -> Result<()> {
+        each(key, value, |name, key, value| {
+            match name {
+                "track" => self.track = length(key, value)?,
+                "thumb" => self.thumb = length(key, value)?,
+                "off" => self.off = color(key, value)?,
+                "fill_shade" => self.fill_shade = opacity(key, value)?,
+                "fill_sheen" => self.fill_sheen = opacity(key, value)?,
+                "shadow" => self.shadow.apply(key, value)?,
+                "stretch" => self.stretch = length(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
             Ok(())
@@ -811,6 +880,7 @@ fn validate_colors(tokens: &Meniscus) -> Result<()> {
         (ink, paper),
         (ink, ("colors.paper_tab", colors.paper_tab)),
         (ink, ("colors.paper_empty", colors.paper_empty)),
+        (ink, ("paper.field_fill", tokens.paper.field_fill)),
         (ink, ("colors.current_line", colors.current_line)),
         (ink_2, paper),
         (accent_ink, paper),
@@ -1214,7 +1284,15 @@ fn validate_controls(controls: &Controls) -> Result<()> {
         input_focus,
         toggle,
         segmented,
+        slider,
+        lighting,
     } = *controls;
+    if lighting.bar_button_share.percent() < lighting.button_share.percent() {
+        return Err(Error::BrokenRule {
+            key: "controls.lighting.bar_button_share",
+            rule: "the top bar's button highlight must be at least as strong as a panel's",
+        });
+    }
     // Section 8: no target is under 28 px.
     if target < 28. {
         return Err(Error::BrokenRule {
@@ -1267,6 +1345,30 @@ fn validate_controls(controls: &Controls) -> Result<()> {
         return Err(Error::BrokenRule {
             key: "controls.segmented.padding",
             rule: "a segment must fit in the group, so twice the padding must be under the target",
+        });
+    }
+    // A slider is a pill track with a droplet thumb. The thumb covers the
+    // track, so the track stays under the thumb, and the thumb fits in the
+    // row's target height.
+    ordered([
+        ("controls.slider.track", slider.track),
+        ("controls.slider.thumb", slider.thumb),
+    ])?;
+    ordered([
+        ("controls.slider.thumb", slider.thumb),
+        ("controls.target", target),
+    ])?;
+    if slider.shadow.color.alpha == 255 {
+        return Err(Error::BrokenRule {
+            key: "controls.slider.shadow.color",
+            rule: "the track shadow must be translucent",
+        });
+    }
+    // Keep validating the legacy stretch value in existing manifests.
+    if slider.stretch <= 1. {
+        return Err(Error::BrokenRule {
+            key: "controls.slider.stretch",
+            rule: "the legacy stretch value must be over 1",
         });
     }
     Ok(())
@@ -1739,6 +1841,14 @@ mod tests {
                 "[frost.nub]\nheight = 30",
                 ("frost.nub.height", "frost.nub.width"),
             ),
+            (
+                "[controls.slider]\ntrack = 20",
+                ("controls.slider.track", "controls.slider.thumb"),
+            ),
+            (
+                "[controls.slider]\nthumb = 40",
+                ("controls.slider.thumb", "controls.target"),
+            ),
         ] {
             let Err(Error::OutOfOrder { lesser, greater }) = parse(text) else {
                 return Err(format!("{text} should be out of order").into());
@@ -1756,6 +1866,10 @@ mod tests {
             (
                 "[motion.popover]\npage_fade_end = 0",
                 "motion.popover.page_fade_end",
+            ),
+            (
+                "[controls.slider]\nstretch = 1.0",
+                "controls.slider.stretch",
             ),
         ] {
             let Err(Error::BrokenRule { key: path, .. }) = parse(text) else {
@@ -1775,6 +1889,7 @@ mod tests {
             wash = 30
             sheen = { hover = 85 }
             glint = { x = 0.25 }
+            tinted_gradient = { bottom = 80 }
             pressed = { shadow = { sigma = 3 } }
 
             [contrast]
@@ -1790,6 +1905,11 @@ mod tests {
         assert_eq!(tokens.droplet.sheen.hover.percent(), 85);
         assert_eq!(tokens.droplet.sheen.opacity, built_in.droplet.sheen.opacity);
         assert_eq!(tokens.droplet.glint.x, 0.25);
+        assert_eq!(tokens.droplet.tinted_gradient.bottom.percent(), 80);
+        assert_eq!(
+            tokens.droplet.tinted_gradient.top,
+            built_in.droplet.tinted_gradient.top
+        );
         assert_eq!(tokens.droplet.pressed.shadow.sigma, 3.);
         assert_eq!(
             tokens.droplet.pressed.shadow.y,
@@ -1855,6 +1975,7 @@ mod tests {
             focus = { width = 3, gap = 2, opacity = 80 }
             toggle = { width = 40, height = 24, inset = 3, off = "#00000033" }
             segmented = { padding = 3 }
+            slider = { track = 8, thumb = 20, off = "#00000022", stretch = 1.2 }
         "##;
 
         // -- Exec
@@ -1877,6 +1998,15 @@ mod tests {
         );
         assert_eq!(controls.toggle.off, Color::new(0, 0, 0, 0x33));
         assert_eq!(controls.segmented.padding, 3.);
+        assert_eq!(
+            (
+                controls.slider.track,
+                controls.slider.thumb,
+                controls.slider.stretch
+            ),
+            (8., 20., 1.2),
+        );
+        assert_eq!(controls.slider.off, Color::new(0, 0, 0, 0x22));
 
         Ok(())
     }

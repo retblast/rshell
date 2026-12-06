@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rshell Meniscus control comparison</title>
+<style>
+:root{font:14px system-ui;color:#263239;--frost:#e7eef2c9;--accent:#1769b2;--edge:#ffffffc4}
+*{box-sizing:border-box}
+body{margin:0;padding:30px 20px 100px;background:radial-gradient(at 70% 12%,#9db3c5,transparent 55%),linear-gradient(135deg,#354e65,#21333c);min-height:100vh}
+#wallpaper{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+main{max-width:960px;margin:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:20px;align-items:start}
+.demo-controls{grid-column:1/-1;display:flex;justify-content:flex-end;align-items:center;gap:12px;color:#f2f8ff;text-shadow:0 1px 3px #1b283a}
+.demo-controls button{padding:4px 10px;border:1px solid #ffffff66;border-radius:8px;background:#263b56dd;color:inherit}
+.demo-controls button[aria-pressed=true]{background:#d8e9f6;color:#153952}
+[data-drag-handle]{cursor:grab;touch-action:none;user-select:none}
+[data-dragging] [data-drag-handle],[data-dragging][data-drag-handle]{cursor:grabbing}
+[data-drag-handle]:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+.frost{position:relative;--light-x:15%;--light-y:0%;background:#e7eef265;backdrop-filter:blur(14px);border:1px solid transparent;box-shadow:0 3px 5px #0002,0 14px 28px #0003}
+.frost::before,.edge::before,.edge::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude
+}
+.frost::before{inset:-1px;padding:2px;background:radial-gradient(circle min(125px, 36vw) at var(--press-light-x,var(--light-x)) var(--press-light-y,var(--light-y)),var(--rim-core,#ffffff8a),var(--rim-falloff,#ffffff39) 38%,transparent 100%);transition:opacity 90ms}
+.frost::after{content:"";position:absolute;inset:-1px;border-radius:inherit;background:var(--frost);opacity:.56;pointer-events:none;z-index:-1}
+.defined-edges .frost::before{inset:0;padding:1px}
+.defined-edges .frost::after{inset:0;mask:linear-gradient(90deg,#000d,#000 2px,#000 calc(100% - 2px),#000d),linear-gradient(#000d,#000 2px,#000 calc(100% - 2px),#000d);mask-composite:intersect}
+.defined-edges .drop{box-shadow:0 0 0 1px #0002,0 2px 4px #0003}
+.frost{isolation:isolate}
+.edge-refraction{position:absolute;inset:-1px;width:calc(100% + 2px);height:calc(100% + 2px);z-index:-2;pointer-events:none;border-radius:inherit}
+@media(prefers-reduced-transparency:reduce){.edge-refraction{display:none}}
+.card{border-radius:18px;padding:16px}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-size:16px}p{line-height:1.5}section>:not(.edge-refraction)~*{margin-top:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.edge{position:relative;border-radius:12px;padding:10px 12px;--light-x:15%;--light-y:0%;box-shadow:0 2px 4px #253b4b26}
+.edge::before{background:linear-gradient(145deg,#ffffff52,#ffffff18 45%,#253b4b24)}
+.edge::after{background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--rim-core,#ffffffb0),var(--rim-falloff,#ffffff32) 28%,transparent 62%);transition:opacity 90ms}
+.level-track{--track-ink:linear-gradient(90deg,#438dce var(--level),#51657855 var(--level));--track-glint:#b6e0fb9c;border-radius:999px;background:radial-gradient(ellipse 21px 4px at var(--light-x) var(--light-y),var(--track-glint),transparent),linear-gradient(180deg,#fffb,#fff4 40%,#244a6b22 52%,#0000),var(--track-ink);box-shadow:inset 0 1px 2px #1b3a4b55,inset 0 -1px 0 #fffa}
+.level-track{
+  --gradient-level-paint:
+    linear-gradient(#ffffff73,transparent 50%) left/var(--level) 100% no-repeat,
+    linear-gradient(#3584e4,#2d70c2) left/var(--level) 100% no-repeat,
+    #0000001a
+}
+input[type=range]{
+  appearance:none;width:100%;height:6px;margin:9px 0 2px;cursor:pointer;
+  --thumb-size:18px;--thumb-x:27%;--thumb-y:30%;
+  --thumb-body:linear-gradient(#fffffff0,#ffffff94);
+  --thumb-face:
+    radial-gradient(circle 5px at 27% 30%,#fffffff2,transparent),
+    linear-gradient(#ffffff9e,transparent 50%) center/calc(100% - 4px) calc(100% - 4px) no-repeat,
+    var(--thumb-body);
+  --thumb-rim:#fffffffa;--thumb-shadow:0 0 0 1px #0002,0 1px 3px #0002;
+  --slider-paint:var(--gradient-level-paint);
+  background:none;box-shadow:none
+}
+input[type=range]::-moz-range-track{height:100%;border-radius:999px;background:var(--slider-paint);box-shadow:var(--slider-shadow,none)}
+input[type=range]::-webkit-slider-runnable-track{height:100%;border-radius:999px;background:var(--slider-paint);box-shadow:var(--slider-shadow,none)}
+input[type=range]::-moz-range-thumb{
+  width:var(--thumb-size);height:var(--thumb-size);box-sizing:border-box;
+  border:1px solid var(--thumb-rim);border-radius:50%;background:var(--thumb-face);
+  box-shadow:var(--thumb-shadow);transform:var(--thumb-transform,none)
+}
+input[type=range]::-webkit-slider-thumb{
+  appearance:none;width:var(--thumb-size);height:var(--thumb-size);margin-top:-6px;
+  border:1px solid var(--thumb-rim);border-radius:50%;background:var(--thumb-face);
+  box-shadow:var(--thumb-shadow);transform:var(--thumb-transform,none)
+}
+.current input[type=range]:active{--thumb-transform:scale(1.18)}
+.frost:has(button:hover:not(:disabled))::before,.frost:has(button:hover:not(:disabled)) .edge::after{opacity:.6}
+button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
+button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff5c,transparent 45%);transition:opacity 90ms}
+button:hover:not(:disabled)::after{opacity:1}
+.drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid transparent;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 1px 6px #20364018;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
+.drop:hover{filter:brightness(1.07)}.drop:active{transform:scale(1.045,.93);transition-duration:65ms}
+.accent{--tone:#8cc6f780;--shine:#d5eeff;color:#124f87}
+.danger{--tone:#ef9ca880;--shine:#ffe0e7;color:#90182a}
+.tool{border:0;background:transparent;border-radius:8px;min-width:34px;transition:background 90ms}
+.tool:hover{background:#ffffff4d}.tool:active{background:#8eb3d577}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
+.mode{display:inline-flex;gap:2px;padding:3px;border:1px solid #253b4b2e;border-radius:11px;background:#1e3b5010}
+.mode .tool{padding:4px 12px;border:1px solid transparent;border-radius:7px}
+.mode button[aria-pressed=true]{background:linear-gradient(155deg,#f8fbfe,#d3e5f4);color:#124f87;box-shadow:0 1px 3px #263d5640}
+.fields{min-height:90px}label{display:block;margin:8px 0 4px}
+.paper-field{
+  width:100%;padding:7px 10px;border:1px solid #82909c73;border-radius:8px;
+  background:#f5f7faf0;color:inherit;box-shadow:inset 0 1px 2px #1c243014;
+  transition:border-color 150ms ease,box-shadow 150ms ease
+}
+.paper-field:focus{
+  outline:none;border-color:#3b82f6;box-shadow:0 0 0 2px #3b82f638
+}
+.top-bar{grid-column:1/-1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:4px 10px;border-radius:3px;border-color:#20364038;color:#1b303d}
+.top-bar .tool{min-height:26px;padding:0 7px;white-space:nowrap}
+.top-bar .active-workspace{background:#edf6fcaa;color:#124f87}
+.top-bar .status-tools{justify-self:end;display:flex;gap:3px}
+.top-bar time{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill{display:flex;gap:10px;align-items:center;border-radius:999px;padding:8px 14px;margin-bottom:12px}
+.track{flex:1;height:6px;--level:65%}
+.dock{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);border-radius:16px;padding:7px;display:flex;gap:6px}
+.dock button{width:40px;height:40px;font-size:20px}
+@media(prefers-reduced-motion:reduce){.drop,.tool{transition:filter 120ms,background 120ms}.drop:active{transform:none}}
+
+body{padding:24px 20px 40px;font-variant-numeric:tabular-nums}
+main{max-width:880px;display:block}
+.demo-controls{justify-content:space-between;flex-wrap:wrap;margin-bottom:18px}
+.demo-controls h1{font-size:21px;line-height:1.25}
+.demo-controls span{font-size:12px}
+.comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.specimen{display:grid;gap:12px;align-content:start}
+.specimen>h2{font-size:13px;color:#f2f8ff;text-shadow:0 1px 3px #1b283a}
+.specimen .top-bar{grid-column:auto;padding-inline:8px}
+.top-bar .tool{min-width:24px;padding-inline:5px}
+.specimen .dock{position:relative;bottom:auto;left:auto;transform:none;justify-self:center}
+.specimen .pill{margin-bottom:0}
+.specimen .notification{border-radius:14px}
+.specimen .wallpaper{min-height:195px}
+.specimen .fields{min-height:58px}
+.preview-status{margin:0;font-size:12px}
+.preview-status:not(:empty){margin-top:8px}
+.modern .frost{--rim-core:#fff;--rim-falloff:#ffffff6b;--button-glint:color-mix(in srgb,var(--rim-falloff) 65%,transparent)}
+.modern .top-bar{--button-glint:var(--rim-falloff)}
+.modern .drop{--tone:#bfd9eb;--shine:#ffffff56;color:#173e59;border:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 70%),var(--tone);box-shadow:0 1px 5px #20364017;padding:5px 14px}
+.modern .danger{--tone:#ebccd1;color:#781c2d}
+.modern .drop:hover{filter:none}
+.modern :is(button,input[type=range],.card){
+  --press-strength:1;
+  --pressure-transform:perspective(180px) translateZ(calc(-4px * var(--press-strength))) rotateX(var(--press-tilt-x,0deg)) rotateY(var(--press-tilt-y,0deg));
+  --pressure-shade:radial-gradient(ellipse at var(--press-x,50%) var(--press-y,50%),
+    color-mix(in srgb,#253b4b46 calc(100% * var(--press-strength)),transparent),transparent 80%)
+}
+.modern button{
+  transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),background-color 90ms
+}
+.modern button::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;
+  background:var(--pressure-shade);
+  transition:opacity 90ms
+}
+.modern button::after{background:radial-gradient(ellipse at var(--press-light-x,var(--light-x)) var(--press-light-y,var(--light-y)),var(--button-glint),transparent 60%)}
+@property --sweep-progress {
+  syntax:"<number>";
+  inherits:true;
+  initial-value:0;
+}
+.modern :is(button,input[type=range],.card)[data-light-sweep]{
+  --press-light-x:calc(var(--sweep-from-x) + (var(--sweep-to-x) - var(--sweep-from-x)) * var(--sweep-progress));
+  --press-light-y:calc(var(--sweep-from-y) + (var(--sweep-to-y) - var(--sweep-from-y)) * var(--sweep-progress))
+}
+.modern button:is(:active,[data-pressing]):not(:disabled){
+  transform:var(--pressure-transform)
+}
+.modern button:is(:active,[data-pressing]):not(:disabled)::before{opacity:1}
+.modern button:is(:active,[data-pressing]):not(:disabled)::after{opacity:.55}
+.modern .mode{position:relative;display:inline-grid;grid-template-columns:repeat(2,1fr);border:0;padding:4px;background:#233b4c15}
+.modern .mode::before{
+  content:"";position:absolute;inset:4px auto 4px 4px;width:calc((100% - 10px) / 2);
+  border-radius:7px;background:#f0f6f8d9;box-shadow:0 1px 3px #263d5626;pointer-events:none;
+  transform:translateX(0);transition:transform 260ms cubic-bezier(.65,0,.35,1)
+}
+.modern .mode:has(>button:last-child[aria-pressed=true])::before{transform:translateX(calc(100% + 2px))}
+.modern .mode button[aria-pressed=true]{background:transparent;color:#173e59;box-shadow:none}
+@media(prefers-reduced-motion:reduce){
+  .modern :is(button,input[type=range],.card){--pressure-transform:none}
+  .modern button{transform:none;transition:background-color 120ms}
+  .modern button::before,.modern button::after{transition:opacity 120ms}
+  .modern .mode::before{content:none}
+  .modern .mode button{transition:background-color 120ms,box-shadow 120ms}
+  .modern .mode button[aria-pressed=true]{background:#f0f6f8d9;box-shadow:0 1px 3px #263d5626}
+}
+.modern .edge{background:#e8f2f63d;--rim-core:#fffffff2;--rim-falloff:#ffffff45;box-shadow:0 2px 5px #253b4b1c}
+.modern .edge::before{background:linear-gradient(145deg,#ffffff38,#ffffff12 52%,#253b4b20)}
+/* Installed GPUI slider. Its fill is flat and the hover shine is narrow. */
+.modern .level-track{
+  --track-ink:linear-gradient(90deg,#3584e4 var(--level),#0000001a var(--level));
+  --level-paint:radial-gradient(ellipse 15px 2px at var(--light-x) var(--light-y),var(--track-glint),transparent),var(--track-ink);
+  background:var(--level-paint);box-shadow:var(--slider-shadow,none)
+}
+.gradient-bars .modern .level-track{--level-paint:var(--gradient-level-paint)}
+.modern input[type=range]{
+  --track-glint:transparent;--thumb-glint:transparent;
+  --slider-paint:var(--level-paint);
+  --thumb-face:radial-gradient(circle 5px at var(--press-light-x,var(--thumb-x)) var(--press-light-y,var(--thumb-y)),var(--thumb-glint),transparent),var(--thumb-body);
+  --thumb-rim:transparent;--thumb-shadow:0 1px 3px #0002;
+  background:none;box-shadow:none
+}
+.modern input[type=range]:hover{--track-glint:#90bbed73;--thumb-glint:#ffffff65}
+.modern input[type=range]::-moz-range-thumb{
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1)
+}
+.modern input[type=range]::-webkit-slider-thumb{
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1)
+}
+.modern input[type=range]:is(:active,[data-pressing]):not(:disabled){
+  --thumb-transform:var(--pressure-transform);
+  --thumb-shadow:0 .5px 2px #0002;
+  --thumb-face:
+    radial-gradient(circle 5px at var(--press-light-x,var(--thumb-x)) var(--press-light-y,var(--thumb-y)),var(--thumb-glint),transparent),
+    linear-gradient(var(--press-angle,90deg),#00000038,transparent 85%),var(--thumb-body)
+}
+@media(prefers-reduced-motion:reduce){
+  .current input[type=range]:active{--thumb-transform:none}
+  .modern input[type=range]:is(:active,[data-pressing]):not(:disabled){
+    --thumb-face:linear-gradient(#00000038,#00000038),var(--thumb-body)
+  }
+}
+.track-shadow-study .modern .level-track{--slider-shadow:0 1px 2px #2036403a}
+.pill[data-output-light]{pointer-events:none}
+.frost[data-output-light]:not([data-output-hover])::before{opacity:0}
+[data-output-light]:not([data-output-hover]) [data-osd-track]{--track-glint:transparent}
+@media(max-width:690px){.comparison{grid-template-columns:minmax(0,1fr);gap:24px}.specimen{min-width:0}}
+@media(max-width:360px){body{padding-inline:10px}.top-bar .tool,.top-bar time{font-size:12px}}
+.modern .frost{background:linear-gradient(135deg,#e4faf776,#c8e5e331 62%,#7aadad32)}
+@property --halo {syntax:"<color>";inherits:true;initial-value:transparent}
+.modern .frost{transition:--halo 600ms ease-out}
+.cursor-halo .modern .frost:is(:hover,[data-output-hover]){transition:--halo 90ms ease-out}
+.cursor-halo .modern .frost:is(:hover,[data-output-hover]){--halo:#ffffff24}
+.cursor-halo .modern .frost[data-output-light]:not([data-output-hover]){--halo:transparent}
+.modern .frost::after{background:
+  var(--panel-press-fill,linear-gradient(transparent,transparent)),
+  radial-gradient(circle 85px at var(--press-light-x,var(--light-x)) var(--press-light-y,var(--light-y)),var(--halo),transparent),
+  var(--frost)}
+.modern .frost.card{
+  --press-strength:.3;
+  transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1),--halo 600ms ease-out
+}
+.cursor-halo .modern .frost.card:is(:hover,[data-output-hover]){
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1),--halo 90ms ease-out
+}
+.modern .card[data-pressing]{
+  --panel-press-fill:var(--pressure-shade);
+  transform:var(--pressure-transform);
+  box-shadow:0 .7px 3px #12292c24,0 9.7px 23px #0a26293d,
+    inset 0 1px 3px #17313b0b
+}
+@media(prefers-reduced-motion:reduce){
+  .cursor-halo .modern .frost:is(:hover,[data-output-hover]){--halo:transparent}
+  .modern .card{transform:none;transition:box-shadow 120ms linear}
+  .modern .card[data-pressing]{box-shadow:0 1px 3px #12292c24,0 10px 23px #0a26293d,inset 0 1px 3px #17313b0b}
+}
+</style>
+</head>
+<body class="gradient-bars track-shadow-study">
+<canvas id="wallpaper" aria-hidden="true"></canvas>
+<main>
+  <header class="demo-controls">
+    <h1>Meniscus control comparison</h1>
+    <span>Drag panel titles · Sliders stay in sync · Surrounding panels are illustrative</span>
+    <button id="gradient-bars" type="button" aria-pressed="true">Gradient bars</button>
+    <button id="track-shadow" type="button" aria-pressed="true">Preview track shadow</button>
+    <button id="cursor-halo" type="button" aria-pressed="false">Cursor halo</button>
+    <button id="defined-edges" type="button" aria-pressed="false">Defined edges</button>
+  </header>
+  <div class="comparison" id="comparison"></div>
+</main>
+<template id="specimen">
+  <article class="specimen">
+    <h2 data-title></h2>
+    <header class="frost top-bar" data-pointer-light aria-label="Top bar preview">
+      <nav aria-label="Workspaces"><button class="tool active-workspace" aria-current="true">1</button><button class="tool">2</button><button class="tool">3</button></nav>
+      <time datetime="18:42">Fri 4 Dec · 18:42</time>
+      <div class="status-tools"><button class="tool">Sensors</button><button class="tool">System</button></div>
+    </header>
+    <section class="frost card" data-pointer-light data-draggable>
+    <div class="row"><h3 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">System menu</h3><div><button class="tool" aria-label="Settings">⚙</button><button class="tool" aria-label="Close">×</button></div></div>
+    <div class="edge" data-pointer-light><div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">48%</output></div><input class="level-track" id="volume" type="range" value="48" style="--level:48%"></div>
+    <div class="edge" data-pointer-light><div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">65%</output></div><input class="level-track" id="brightness" type="range" value="65" style="--level:65%"></div>
+    <div class="row"><button class="drop">Lock</button><button class="drop danger">Log Out</button></div>
+    </section>
+    <section class="frost card wallpaper" data-pointer-light data-draggable>
+    <h3 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">Wallpaper</h3>
+    <div class="mode" role="group" aria-label="Wallpaper mode"><button class="tool" id="choose-static" aria-pressed="true">Static</button><button class="tool" id="choose-slideshow" aria-pressed="false">Slideshow</button></div>
+    <div class="fields">
+    <div id="static-fields"><label for="image">Image path</label><input class="paper-field" id="image" value="~/Pictures/wallpaper.jpg"></div>
+    <div id="slideshow-fields" hidden><label for="folder">Folder</label><input class="paper-field" id="folder" value="~/Pictures/Wallpapers"><label for="interval">Interval (seconds)</label><input class="paper-field" id="interval" type="number" min="1" value="60"></div>
+    </div>
+    <button class="drop accent" id="apply">Apply Wallpaper</button>
+    <p class="preview-status" id="status" role="status"></p>
+    </section>
+    <div class="frost pill" data-output-light aria-label="Level indicator"><span data-osd-name>Brightness</span><span class="level-track track" data-osd-track></span><strong data-osd-value>65%</strong></div>
+    <section class="frost card notification" data-output-light data-draggable aria-label="Notification">
+    <div class="row"><h3 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">Download complete</h3><button class="tool" aria-label="Dismiss">×</button></div>
+    <p>The report is ready to open.</p>
+    </section>
+    <nav class="frost dock" data-pointer-light aria-label="Dock"><button class="tool" aria-label="Apps">▦</button><button class="tool" aria-label="Files">▱</button><button class="tool" aria-label="Terminal">›_</button></nav>
+  </article>
+</template>
+<script>
+const byId = id => document.getElementById(id);
+const specimens = [
+  {id: 'current', title: 'Previous Meniscus'},
+  {id: 'modern', title: 'Meniscus'},
+];
+for (const {id, title} of specimens) {
+  const clone = byId('specimen').content.cloneNode(true);
+  clone.querySelector('article').classList.add(id);
+  clone.querySelector('[data-title]').textContent = title;
+  for (const node of clone.querySelectorAll('[id], [for]')) {
+    for (const attribute of ['id', 'for']) {
+      if (node.hasAttribute(attribute)) node.setAttribute(attribute, id + '-' + node.getAttribute(attribute));
+    }
+  }
+  byId('comparison').append(clone);
+}
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+byId('defined-edges').onclick = event => {
+  const enabled = document.body.classList.toggle('defined-edges');
+  event.currentTarget.setAttribute('aria-pressed', String(enabled));
+};
+byId('track-shadow').onclick = event => {
+  const enabled = document.body.classList.toggle('track-shadow-study');
+  event.currentTarget.setAttribute('aria-pressed', String(enabled));
+};
+byId('gradient-bars').onclick = event => {
+  const enabled = document.body.classList.toggle('gradient-bars');
+  event.currentTarget.setAttribute('aria-pressed', String(enabled));
+};
+byId('cursor-halo').onclick = event => {
+  const enabled = document.body.classList.toggle('cursor-halo');
+  event.currentTarget.setAttribute('aria-pressed', String(enabled));
+};
+const wallpaper = byId('wallpaper');
+const background = wallpaper.getContext('2d', {willReadFrequently: true});
+const edgeCanvases = Array.from(document.querySelectorAll('.frost'), surface => {
+  const canvas = document.createElement('canvas');
+  canvas.className = 'edge-refraction';
+  canvas.setAttribute('aria-hidden', 'true');
+  surface.prepend(canvas);
+  return canvas;
+});
+let backdrop;
+let redrawFrame = 0;
+const refractedAt = new WeakMap();
+
+function drawWallpaper() {
+  const width = wallpaper.width = wallpaper.clientWidth;
+  const height = wallpaper.height = wallpaper.clientHeight;
+  const base = background.createLinearGradient(0, 0, width, height);
+  base.addColorStop(0, '#22304d');
+  base.addColorStop(.5, '#25646c');
+  base.addColorStop(1, '#172b40');
+  background.fillStyle = base;
+  background.fillRect(0, 0, width, height);
+  for (const [x, y, radius, color] of [
+    [.16, .66, .44, '#397c9d'],
+    [.74, .14, .48, '#bd937d'],
+    [.88, .67, .35, '#414e88'],
+  ]) {
+    const wash = background.createRadialGradient(width * x, height * y, 0, width * x, height * y, width * radius);
+    wash.addColorStop(0, color);
+    wash.addColorStop(1, color + '00');
+    background.fillStyle = wash;
+    background.fillRect(0, 0, width, height);
+  }
+
+  for (let band = 0; band < 30; band++) {
+    const dark = band % 6 === 0;
+    background.beginPath();
+    for (let x = 0; x <= width + 8; x += 8) {
+      const t = x / width;
+      const y = height * (band / 24 - .18 + .14 * Math.sin(t * 8.6 + band * .13) + .04 * Math.cos(t * 19 - band * .18));
+      if (x === 0) background.moveTo(0, y);
+      else background.lineTo(x, y);
+    }
+    background.lineWidth = dark ? 5 : 1;
+    background.strokeStyle = dark ? '#14253876' : '#d3f3f050';
+    background.stroke();
+  }
+
+  background.strokeStyle = '#ffebd72c';
+  background.lineWidth = 1;
+  background.beginPath();
+  for (let x = -height; x < width; x += 49) {
+    background.moveTo(x, 0);
+    background.lineTo(x + height, height);
+  }
+  background.stroke();
+  backdrop = background.getImageData(0, 0, width, height);
+}
+
+function drawRefraction(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 1 || rect.height < 1) return;
+  const previous = refractedAt.get(canvas);
+  if (previous?.backdrop === backdrop && previous.rect.left === rect.left &&
+      previous.rect.top === rect.top && previous.rect.width === rect.width &&
+      previous.rect.height === rect.height) return;
+  refractedAt.set(canvas, {backdrop, rect});
+  const width = canvas.width = Math.ceil(rect.width);
+  const height = canvas.height = Math.ceil(rect.height);
+  const context = canvas.getContext('2d');
+  const image = context.createImageData(width, height);
+  const radius = Math.min(parseFloat(getComputedStyle(canvas).borderTopLeftRadius), width / 2, height / 2);
+  const band = 6;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (Math.min(x, y, width - x, height - y) >= radius + band) continue;
+      const dx = x + .5 - width / 2;
+      const dy = y + .5 - height / 2;
+      const qx = Math.abs(dx) - width / 2 + radius;
+      const qy = Math.abs(dy) - height / 2 + radius;
+      const corner = Math.hypot(Math.max(0, qx), Math.max(0, qy));
+      const depth = radius - corner - Math.min(0, Math.max(qx, qy));
+      if (depth < 0 || depth >= band) continue;
+      const nx = Math.sign(dx) * (corner ? Math.max(0, qx) / corner : Number(qx > qy));
+      const ny = Math.sign(dy) * (corner ? Math.max(0, qy) / corner : Number(qy >= qx));
+      const weight = (1 - depth / band) ** 2;
+      const sampleX = clamp(Math.round(rect.left + x + nx * 3 * weight), 0, backdrop.width - 1);
+      const sampleY = clamp(Math.round(rect.top + y + ny * 3 * weight), 0, backdrop.height - 1);
+      const source = (sampleY * backdrop.width + sampleX) * 4;
+      const dest = (y * width + x) * 4;
+      image.data[dest] = backdrop.data[source];
+      image.data[dest + 1] = backdrop.data[source + 1];
+      image.data[dest + 2] = backdrop.data[source + 2];
+      image.data[dest + 3] = 130 * weight;
+    }
+  }
+  context.putImageData(image, 0, 0);
+}
+
+function scheduleRefraction() {
+  if (redrawFrame) return;
+  redrawFrame = requestAnimationFrame(() => {
+    redrawFrame = 0;
+    if (!backdrop || backdrop.width !== wallpaper.clientWidth || backdrop.height !== wallpaper.clientHeight) drawWallpaper();
+    edgeCanvases.forEach(drawRefraction);
+  });
+}
+const panelSizes = new ResizeObserver(scheduleRefraction);
+edgeCanvases.forEach(canvas => panelSizes.observe(canvas.parentElement));
+addEventListener('resize', scheduleRefraction);
+addEventListener('scroll', scheduleRefraction, {passive: true});
+scheduleRefraction();
+
+let front = 1;
+for (const panel of document.querySelectorAll('[data-draggable]')) {
+  const handle = panel.matches('[data-drag-handle]') ? panel : panel.querySelector('[data-drag-handle]');
+  let left = 0;
+  let top = 0;
+  let drag;
+
+  function move(dx, dy) {
+    const bounds = panel.getBoundingClientRect();
+    const minX = 8 - bounds.left;
+    const minY = 8 - bounds.top;
+    left += clamp(dx, minX, Math.max(minX, innerWidth - bounds.right - 8));
+    top += clamp(dy, minY, Math.max(minY, innerHeight - bounds.bottom - 8));
+    panel.style.translate = `${left}px ${top}px`;
+    scheduleRefraction();
+  }
+
+  handle.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || drag) return;
+    panel.style.zIndex = ++front;
+    panel.setAttribute('data-dragging', '');
+    drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
+    handle.setPointerCapture(event.pointerId);
+  });
+  handle.addEventListener('pointermove', event => {
+    if (drag?.id !== event.pointerId) return;
+    move(event.clientX - drag.x, event.clientY - drag.y);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  });
+  handle.addEventListener('lostpointercapture', event => {
+    if (drag?.id !== event.pointerId) return;
+    drag = undefined;
+    panel.removeAttribute('data-dragging');
+  });
+  handle.addEventListener('keydown', event => {
+    const direction = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+    }[event.key];
+    if (!direction) return;
+    event.preventDefault();
+    panel.style.zIndex = ++front;
+    const step = event.shiftKey ? 32 : 8;
+    move(direction[0] * step, direction[1] * step);
+  });
+}
+
+let mode = 'static';
+function choose(next) {
+  mode = next;
+  for (const {id} of specimens) {
+    for (const item of ['static', 'slideshow']) {
+      byId(id + '-choose-' + item).setAttribute('aria-pressed', String(item === mode));
+      byId(id + '-' + item + '-fields').hidden = item !== mode;
+    }
+    byId(id + '-status').textContent = '';
+  }
+}
+
+function showLevel(name, value) {
+  const percent = value + '%';
+  for (const {id} of specimens) {
+    const side = document.querySelector('.specimen.' + id);
+    const slider = byId(id + '-' + name);
+    slider.value = value;
+    slider.style.setProperty('--level', percent);
+    byId(id + '-' + name + '-value').value = percent;
+    side.querySelector('[data-osd-name]').textContent = name === 'volume' ? 'Volume' : 'Brightness';
+    side.querySelector('[data-osd-value]').textContent = percent;
+    side.querySelector('[data-osd-track]').style.setProperty('--level', percent);
+  }
+}
+
+for (const {id} of specimens) {
+  byId(id + '-choose-static').onclick = () => choose('static');
+  byId(id + '-choose-slideshow').onclick = () => choose('slideshow');
+  byId(id + '-apply').onclick = () => {
+    byId(id + '-status').textContent = mode === 'static' ? 'Static image applied in preview.' : 'Slideshow applied in preview.';
+  };
+  for (const name of ['volume', 'brightness']) {
+    byId(id + '-' + name).oninput = event => showLevel(name, event.target.value);
+  }
+}
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const lightSweeps = new WeakMap();
+let press;
+
+function sweepPressLight(surface, clientX, clientY, bounds, strength) {
+  if (reducedMotion.matches) return;
+  lightSweeps.get(surface)?.cancel();
+  const light = getComputedStyle(surface);
+  const axes = [
+    ['x', clamp((clientX - bounds.left) / bounds.width, 0, 1)],
+    ['y', clamp((clientY - bounds.top) / bounds.height, 0, 1)],
+  ];
+  for (const [axis, pressed] of axes) {
+    const from = parseFloat(light.getPropertyValue((surface.type === 'range' ? '--thumb-' : '--light-') + axis));
+    surface.style.setProperty('--sweep-from-' + axis, from + '%');
+    surface.style.setProperty('--sweep-to-' + axis, clamp(from + (0.5 - pressed) * 70 * strength, 8, 92) + '%');
+  }
+  surface.setAttribute('data-light-sweep', '');
+  const sweep = surface.animate(
+    [{'--sweep-progress': 0}, {'--sweep-progress': 1, offset: .58}, {'--sweep-progress': 0}],
+    {duration: 260, easing: 'cubic-bezier(.33,1,.68,1)'},
+  );
+  lightSweeps.set(surface, sweep);
+  sweep.finished.then(() => {
+    if (lightSweeps.get(surface) !== sweep) return;
+    surface.removeAttribute('data-light-sweep');
+    lightSweeps.delete(surface);
+  }, () => {});
+}
+
+function pressedFace({control, bounds, thumbSize}) {
+  let {left, top, width, height} = bounds;
+  if (thumbSize) {
+    const ratio = (control.valueAsNumber - Number(control.min || 0)) / (Number(control.max || 100) - Number(control.min || 0));
+    left += (width - thumbSize) * ratio;
+    top += (height - thumbSize) / 2;
+    width = height = thumbSize;
+  }
+  return {left, top, width, height};
+}
+
+function updatePress({clientX, clientY}) {
+  const {control, strength} = press;
+  press.pointer = {clientX, clientY};
+  const {left, top, width, height} = pressedFace(press);
+  const x = reducedMotion.matches ? .5 : clamp((clientX - left) / width, 0, 1);
+  const y = reducedMotion.matches ? .5 : clamp((clientY - top) / height, 0, 1);
+  const angle = 90 + Math.atan2(.5 - y, .5 - x) * 180 / Math.PI;
+  control.style.setProperty('--press-angle', angle + 'deg');
+  control.style.setProperty('--press-x', x * 100 + '%');
+  control.style.setProperty('--press-y', y * 100 + '%');
+  control.style.setProperty('--press-tilt-x', (.5 - y) * 14 * strength + 'deg');
+  control.style.setProperty('--press-tilt-y', (x - .5) * 14 * strength + 'deg');
+}
+
+function releasePress() {
+  if (!press) return;
+  const {control} = press;
+  control.removeAttribute('data-pressing');
+  for (const property of ['--press-angle', '--press-x', '--press-y', '--press-tilt-x', '--press-tilt-y']) {
+    control.style.removeProperty(property);
+  }
+  press = undefined;
+}
+
+const proposedControls = document.querySelector('.modern');
+proposedControls.addEventListener('pointerdown', event => {
+  const control = event.target.closest(':is(button,input[type=range],.card):not(:disabled)') ??
+    (event.target.matches('.card') ? event.target : null);
+  if (!control || event.button !== 0 || !event.isPrimary || press) return;
+  const thumbSize = control.type === 'range' ? parseFloat(getComputedStyle(control).getPropertyValue('--thumb-size')) : 0;
+  const strength = Number(getComputedStyle(control).getPropertyValue('--press-strength'));
+  press = {control, bounds: control.getBoundingClientRect(), thumbSize, strength, id: event.pointerId};
+  updatePress(event);
+  control.setAttribute('data-pressing', '');
+  sweepPressLight(control, event.clientX, event.clientY, pressedFace(press), strength);
+});
+proposedControls.addEventListener('input', event => {
+  if (press?.control === event.target) updatePress(press.pointer);
+});
+addEventListener('pointermove', event => {
+  if (press?.id === event.pointerId) updatePress(event);
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  addEventListener(type, event => {
+    if (press?.id === event.pointerId) releasePress();
+  });
+}
+addEventListener('blur', releasePress);
+
+for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], [data-osd-track], button, .modern input[type=range]')) {
+  const rest = surface.matches('button') ? [32, 7] : [15, 0];
+  const output = surface.closest('[data-output-light]');
+  const pointerTarget = output ? document.documentElement : surface;
+  const slider = surface.matches('input[type=range]');
+  let current = rest;
+  let from = rest;
+  let target = rest;
+  let started = 0;
+  let duration = 0;
+  let frame = 0;
+  let overOutput = false;
+  let lastPointer;
+
+  function sample(now) {
+    if (duration === 0) return target;
+    const progress = Math.min(1, (now - started) / duration);
+    const eased = 1 - (1 - progress) ** 3;
+    return from.map((value, axis) => value + (target[axis] - value) * eased);
+  }
+
+  function draw(now) {
+    current = sample(now);
+    surface.style.setProperty('--light-x', current[0] + '%');
+    surface.style.setProperty('--light-y', current[1] + '%');
+    if (slider) {
+      const offset = (current[0] - surface.valueAsNumber) / 100 * surface.clientWidth;
+      const influence = 1 - clamp(Math.abs(offset) / 18, 0, 1);
+      surface.style.setProperty('--thumb-x', (28 + (clamp(50 + offset * 4, 28, 72) - 28) * influence) + '%');
+      surface.style.setProperty('--thumb-y', (28 + (clamp(current[1], 28, 72) - 28) * influence) + '%');
+    }
+    frame = now - started < duration ? requestAnimationFrame(draw) : 0;
+  }
+
+  function aim(next, time) {
+    if (reducedMotion.matches) return;
+    const now = performance.now();
+    from = sample(now);
+    target = next;
+    started = now;
+    duration = time;
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+  function restLight() {
+    if (output) {
+      if (!overOutput) return;
+      overOutput = false;
+      if (surface === output) output.removeAttribute('data-output-hover');
+    }
+    aim(rest, 600);
+  }
+
+  function followPointer({clientX, clientY}) {
+    if (output) {
+      const box = output.getBoundingClientRect();
+      if (clientX < box.left || clientX >= box.right ||
+          clientY < box.top || clientY >= box.bottom) {
+        restLight();
+        return;
+      }
+      if (!overOutput) {
+        overOutput = true;
+        if (surface === output) output.setAttribute('data-output-hover', '');
+      }
+    }
+    const bounds = surface.getBoundingClientRect();
+    if (!bounds.width || !bounds.height) return;
+    const x = clamp(clientX - bounds.left, 0, bounds.width);
+    const y = clamp(clientY - bounds.top, 0, bounds.height);
+    aim([x / bounds.width * 100, y / bounds.height * 100], 90);
+  }
+
+  pointerTarget.addEventListener('pointermove', event => {
+    if (output) lastPointer = {clientX: event.clientX, clientY: event.clientY};
+    followPointer(event);
+  });
+  pointerTarget.addEventListener('pointerleave', () => {
+    lastPointer = undefined;
+    restLight();
+  });
+  if (output) {
+    addEventListener('scroll', () => {
+      if (lastPointer) followPointer(lastPointer);
+    }, {passive: true});
+  }
+}
+</script>
+</body>
+</html>

@@ -14,15 +14,15 @@ use std::time::Duration;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    Animation, AnimationExt, Context, Div, FontWeight, IntoElement, SharedString, TextRun, Window,
-    div, prelude::*, px,
+    Animation, AnimationExt, Bounds, Context, Div, FontWeight, IntoElement, SharedString, TextRun,
+    Window, div, point, prelude::*, px, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::domain::WorkspaceId;
 use crate::services::state_sync::ConnectionStatus;
-use crate::theme::{ControlState, MaterialType, Tokens, controls, materials};
-use crate::ui::shell::ShellApp;
+use crate::theme::{Card, ControlState, MaterialType, Tokens, controls, materials};
+use crate::ui::shell::{BAR_NAMESPACE, ShellApp};
 use crate::ui::{emerge, system_menu};
 use system_menu::icon;
 
@@ -50,11 +50,31 @@ struct Chip {
 
 /// Render the bar.
 pub fn render(
-    shell: &ShellApp,
+    shell: &mut ShellApp,
     window: &mut Window,
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
     let tokens = shell.bar_tokens(window);
+    let bounds = Bounds::new(
+        point(px(0.), px(0.)),
+        size(window.viewport_size().width, px(BAR_HEIGHT)),
+    );
+    let backdrop = shell.refraction_backdrop(BAR_NAMESPACE, &tokens);
+    let refraction = shell.bar_refraction.image(
+        backdrop,
+        Card {
+            left: 0.,
+            top: 0.,
+            width: bounds.size.width.into(),
+            height: BAR_HEIGHT,
+            radius: 0.,
+            pointer: None,
+        },
+        bounds.size,
+        &tokens,
+        window,
+        cx,
+    );
     let settings = shell.shell_config().shell.clone();
     let chips = workspace_chips(shell);
     let (title, app_name) = focused_window(shell);
@@ -76,17 +96,33 @@ pub fn render(
             )
         });
 
-    div().size_full().font(materials::ui_font(cx)).child(
+    let (rim_dark, rim_light) =
+        materials::panel_rim_lines(tokens.meniscus().glass.rim, tokens.fallbacks.edge, &tokens);
+    let tint = materials::bar_background(&tokens);
+    let refracts = refraction.is_some();
+    let backdrop = refraction.map(|refraction| {
         div()
+            .absolute()
+            .inset_0()
+            .child(materials::refraction_layer(refraction))
+            .child(div().absolute().inset_0().bg(tint))
+    });
+    let bar = shell.bar_light.track(
+        div()
+            .id("bar-light-input")
+            .relative()
             .h(px(BAR_HEIGHT))
             .w_full()
             .flex()
             .items_center()
             .gap_2()
             .px_2()
-            .bg(materials::bar_background(&tokens))
+            .when(!refracts, |bar| bar.bg(tint))
             .border_b_1()
             .border_color(materials::bar_edge(&tokens))
+            .children(backdrop)
+            .children(shell.bar_light.halo(0., &tokens))
+            .children(rim_light.map(|light| shell.bar_light.rim(0., light, rim_dark)))
             .child(render_workspaces(&chips, &tokens, cx))
             .child(render_title(title, app_name, &tokens))
             .children(
@@ -97,7 +133,10 @@ pub fn render(
             .child(render_status(status, media, &tokens, window, cx))
             .child(system_menu::render_sensor_trigger(shell, &tokens, cx))
             .child(system_menu::render_trigger(shell, &tokens, cx)),
-    )
+        bounds,
+        &tokens,
+    );
+    div().size_full().font(materials::ui_font(cx)).child(bar)
 }
 
 /// Build the workspace chips from the confirmed state.
@@ -166,6 +205,7 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
     };
     let (bg, border, text) = materials::resolve_style(ControlState::Resting, kind, tokens);
     let (hover_bg, _, _) = materials::resolve_style(ControlState::Hovered, kind, tokens);
+    let (pressed_bg, _, _) = materials::resolve_style(ControlState::Pressed, kind, tokens);
     // A failed request marks the chip's edge in the danger tone. The OSD
     // pill carries the sentence, so the chip keeps its width.
     let border = if chip.failed {
@@ -189,12 +229,12 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
 
     let element = div()
         .id(("workspace", id.value()))
+        .relative()
         .h(px(CHIP_HEIGHT))
         .px_2()
         .rounded(px(tokens.radii.chip))
         .flex()
         .items_center()
-        .bg(bg)
         .text_color(text)
         .text_size(px(BODY_SIZE))
         .font_weight(if chip.focused {
@@ -205,12 +245,17 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         // The chip keeps its edge, drawn or not, so its ring stands the same
         // distance off it.
         .border_1()
-        .border_color(border.unwrap_or(bg))
-        .cursor_pointer()
-        .hover(move |style| style.bg(hover_bg))
-        .on_click(on_click)
-        .on_key_down(on_key)
-        .child(chip.label.clone());
+        .border_color(border.unwrap_or(bg));
+    let element = controls::control_face(
+        element,
+        tokens.radii.chip,
+        tokens,
+        [bg, hover_bg, pressed_bg],
+    )
+    .cursor_pointer()
+    .on_click(on_click)
+    .on_key_down(on_key)
+    .child(chip.label.clone());
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
     controls::focus_ring(element, tokens.radii.chip, tokens)

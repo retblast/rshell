@@ -21,6 +21,7 @@ pub enum BacklightResult {
     Output {
         name: String,
         value: crate::Result<super::display_brightness::Reading>,
+        adjusted: bool,
     },
 }
 
@@ -58,7 +59,11 @@ impl BacklightWorker {
                         Ok(BacklightCommand::ReadOutputs(outputs)) => {
                             for name in outputs {
                                 let value = displays.read(&name, &*backend);
-                                let _ = res_tx.send(BacklightResult::Output { name, value });
+                                let _ = res_tx.send(BacklightResult::Output {
+                                    name,
+                                    value,
+                                    adjusted: false,
+                                });
                             }
                         }
                         Ok(BacklightCommand::AdjustOutput {
@@ -66,7 +71,11 @@ impl BacklightWorker {
                             delta,
                         }) => {
                             let value = displays.adjust(&name, &*backend, delta);
-                            let _ = res_tx.send(BacklightResult::Output { name, value });
+                            let _ = res_tx.send(BacklightResult::Output {
+                                name,
+                                value,
+                                adjusted: true,
+                            });
                         }
                         Ok(BacklightCommand::Read) => {
                             let devices = crate::services::backlight::discover_with(&*backend);

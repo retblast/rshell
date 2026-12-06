@@ -35,6 +35,7 @@ pub(super) fn open_bar_surface(entity: &Entity<ShellApp>, cx: &mut App) {
             let handle = AnyWindowHandle::from(handle);
             entity.update(cx, |shell, _cx| {
                 shell.bar_window = Some(handle);
+                shell.bar_light = Default::default();
             });
             info!(
                 "bar opened on display_id={display_id:?} monitor={monitor_name:?} namespace={BAR_NAMESPACE} exclusive_zone={}",

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
 
-use crate::theme::{ControlState, MaterialType, materials};
+use crate::theme::{controls, materials};
 use crate::ui::shell::ShellApp;
 use crate::ui::system_menu;
 
@@ -38,36 +38,25 @@ impl Render for DiagnosticsView {
             .surface_tokens(system_menu::NAMESPACE, None, window);
         let (_, ink, secondary) = materials::frost_palette(&tokens);
         let elasticity = self.shell.read(cx).drag_elasticity;
-        let elasticity_button = |id, text, delta: i8| {
-            materials::control(id, &tokens, ControlState::Resting)
-                .aria_label(if delta < 0 {
-                    "Decrease drag elasticity"
-                } else {
-                    "Increase drag elasticity"
-                })
-                .child(text)
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    view.shell.update(cx, |shell, cx| {
-                        shell.drag_elasticity =
-                            shell.drag_elasticity.saturating_add_signed(delta).min(100);
-                        cx.notify();
-                    });
-                    cx.notify();
-                }))
-        };
-        let drag_motion = div()
+        let set_elasticity = cx.listener(|view, value: &u8, _, cx| {
+            view.shell.update(cx, |shell, cx| {
+                shell.drag_elasticity = *value;
+                cx.notify();
+            });
+            cx.notify();
+        });
+        let drag_motion = controls::level_well("drag-elasticity-well", &tokens)
             .flex()
-            .items_center()
+            .flex_col()
             .gap_2()
-            .child(div().flex_1().child("Window shrink elasticity"))
-            .child(elasticity_button("drag-elasticity-down", "−", -10))
-            .child(
-                div()
-                    .min_w(px(32.))
-                    .text_center()
-                    .child(format!("{elasticity}%")),
-            )
-            .child(elasticity_button("drag-elasticity-up", "+", 10));
+            .child(format!("Window shrink elasticity · {elasticity}%"))
+            .child(controls::slider(
+                "drag-elasticity",
+                "Window shrink elasticity",
+                Some(elasticity),
+                move |value, window, cx| set_elasticity(&value, window, cx),
+                &tokens,
+            ));
         let report = self.shell.read(cx).diagnostics_report();
         let accent = materials::to_rgba(tokens.accent_ink);
         let row = || {
@@ -76,10 +65,6 @@ impl Render for DiagnosticsView {
                 .px_2()
                 .py_1()
                 .rounded(px(tokens.inset_radius()))
-                .bg(
-                    materials::resolve_style(ControlState::Resting, MaterialType::Utility, &tokens)
-                        .0,
-                )
         };
 
         let status_row = |name: String, color, status: &'static str, detail: String| {

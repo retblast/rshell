@@ -64,6 +64,37 @@ fn test_ui_osd_failed_volume_change_shows_sentence_in_pill_and_keeps_bar_layout(
 }
 
 #[gpui_kit::test]
+fn test_ui_osd_show_level_draws_a_meter_and_replaces_it_in_place(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config = scenario_path("osd-level");
+        let shell = create_shell(cx, &config)?;
+        let bar = open_bar(cx, &shell)?;
+        let layout = bar_layout(cx, bar)?;
+        let mut previous = None;
+
+        // -- Exec & Check
+        for (label, percent) in [("Volume", 32), ("Brightness", 74)] {
+            cx.update(|cx| shell.update(cx, |shell, _| shell.osd.show_level(label, percent)));
+            let pill = sync_osd(cx, &shell)?.ok_or("Should open the level OSD")?;
+            if let Some(previous) = previous {
+                assert_eq!(pill, previous);
+            }
+            previous = Some(pill);
+            assert_eq!(osd::drawn(pill, cx)?.text, format!("{label} {percent}%"));
+            let meter = gpui_kit::VisualTestContext::from_window(pill, cx)
+                .debug_bounds("osd-level-track")
+                .ok_or("Should lay out the level track")?;
+            assert!(meter.size.width > meter.size.height);
+            assert_eq!(bar_layout(cx, bar)?, layout);
+        }
+        remove_scenario_files(&config);
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
 fn test_ui_osd_new_notice_replaces_the_old_one_in_the_same_pill(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures

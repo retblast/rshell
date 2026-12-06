@@ -12,13 +12,13 @@ use gpui_kit::{
     size,
 };
 
-use crate::theme::{ControlState, DockMotion, MaterialType, Tokens, materials};
+use crate::theme::{Card, ControlState, DockMotion, MaterialType, Tokens, controls, materials};
 use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
 use crate::ui::tooltip::{self, Edge};
 use crate::ui::{emerge, system_menu};
 
 /// The layer-shell namespace of the dock.
-const NAMESPACE: &str = "rshell-dock";
+pub(in crate::ui) const NAMESPACE: &str = "rshell-dock";
 const TILE_WIDTH: u32 = 44;
 const DOCK_HEIGHT: f32 = 60.;
 const DOCK_BOTTOM: f32 = 12.;
@@ -159,6 +159,8 @@ impl ShellApp {
                 cx.new(|cx| {
                     let subscription = cx.observe(&shell, |_, _, cx| cx.notify());
                     Dock {
+                        light: materials::SurfaceLight::default(),
+                        refraction: emerge::RefractionPaint::default(),
                         shell,
                         surface,
                         edge_reveal,
@@ -200,6 +202,8 @@ impl ShellApp {
 }
 
 struct Dock {
+    light: materials::SurfaceLight,
+    refraction: emerge::RefractionPaint,
     shell: Entity<ShellApp>,
     surface: Surface,
 
@@ -282,7 +286,7 @@ impl Dock {
                 Palette {
                     fill,
                     ink,
-                    rim: materials::rim_lines(meniscus.frost.rim, edge, tokens),
+                    rim: materials::panel_rim_lines(meniscus.frost.rim, edge, tokens),
                 }
             }
             _ => {
@@ -291,7 +295,7 @@ impl Dock {
                 Palette {
                     fill,
                     ink,
-                    rim: materials::rim_lines(meniscus.glass.rim, edge, tokens),
+                    rim: materials::panel_rim_lines(meniscus.glass.rim, edge, tokens),
                 }
             }
         }
@@ -371,7 +375,7 @@ impl Render for Dock {
             } else {
                 name.clone()
             };
-            let tile = materials::control(key.clone(), &tokens, ControlState::Resting)
+            let tile = controls::ghost(key.clone(), &tokens, ControlState::Resting)
                 .size(px(TILE_WIDTH as f32))
                 .relative()
                 .justify_center()
@@ -411,7 +415,7 @@ impl Render for Dock {
         if show_launcher {
             let app = self.shell.clone();
             dock = dock.child(emerge::trigger(
-                materials::control("dock-apps", &tokens, ControlState::Resting)
+                controls::ghost("dock-apps", &tokens, ControlState::Resting)
                     .size(px(TILE_WIDTH as f32))
                     .justify_center()
                     .aria_label("Apps")
@@ -436,11 +440,43 @@ impl Render for Dock {
                 },
             ));
         }
+        let bounds = Bounds::new(gpui_kit::point(px(0.), px(0.)), window.viewport_size());
+        let refraction = self.refraction.image(
+            shell.refraction_backdrop(NAMESPACE, &tokens),
+            Card {
+                left: 0.,
+                top: 0.,
+                width: bounds.size.width.into(),
+                height: bounds.size.height.into(),
+                radius,
+                pointer: None,
+            },
+            bounds.size,
+            &tokens,
+            window,
+            cx,
+        );
+        let dock = self
+            .light
+            .track(dock.id("dock-light-input"), bounds, &tokens);
         div()
             .id("dock")
             .size_full()
             .when(edge_reveal, |dock| Self::watch_pointer(dock, cx))
-            .child(materials::rimmed(fill, radius, rim, dock))
+            .child(materials::rimmed(
+                fill,
+                radius,
+                rim,
+                self.light.clone(),
+                (rim.1.is_some() && fill.a < 1.)
+                    .then_some(tokens.meniscus().droplet.rim_light.width),
+                refraction,
+                div()
+                    .relative()
+                    .size_full()
+                    .children(self.light.halo(radius, &tokens))
+                    .child(dock),
+            ))
             .into_any_element()
     }
 }

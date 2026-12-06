@@ -18,7 +18,7 @@ use log::debug;
 use crate::services::hyprland::{Blur, OutputSurfaces, SurfaceLayout};
 use crate::services::output_router::Area;
 use crate::services::wallpaper::{ImageRegion, WallpaperFit};
-use crate::services::wallpaper_runtime::DecodedWallpaper;
+use crate::services::wallpaper_runtime::{DecodedWallpaper, RefractionBackdrop};
 use crate::theme::{Backdrop, Color, Tokens};
 
 /// The layer-shell namespace of the wallpaper surfaces.
@@ -101,8 +101,11 @@ impl Backdrops {
     /// Take the compositor's new layout. Returns whether a surface's
     /// backdrop changed.
     pub(super) fn set_layout(&mut self, layout: Option<SurfaceLayout>, tokens: &Tokens) -> bool {
+        let refraction_changed = self.layout != layout
+            && (self.has_refraction_surfaces(self.layout.as_ref(), tokens)
+                || self.has_refraction_surfaces(layout.as_ref(), tokens));
         self.layout = layout;
-        self.refresh(tokens)
+        self.refresh(tokens) || refraction_changed
     }
 
     /// Take the wallpaper now shown and its fit. Returns whether a surface's
@@ -113,6 +116,11 @@ impl Backdrops {
         fit: WallpaperFit,
         tokens: &Tokens,
     ) -> bool {
+        let same_fit = self
+            .wallpaper
+            .shown
+            .as_ref()
+            .is_some_and(|(_, shown)| *shown == fit);
         let same = match (&self.wallpaper.shown, wallpaper) {
             (Some((shown, _)), Some(wallpaper)) => {
                 std::sync::Arc::ptr_eq(&shown.render_image, &wallpaper.render_image)
@@ -126,7 +134,7 @@ impl Backdrops {
             self.wallpaper.queued.clear();
         }
         self.wallpaper.shown = wallpaper.map(|wallpaper| (wallpaper.clone(), fit));
-        self.refresh(tokens)
+        self.refresh(tokens) || !same || (wallpaper.is_some() && !same_fit)
     }
 
     /// Take how far the card of the surfaces `namespace` sits inside them.
@@ -168,17 +176,102 @@ impl Backdrops {
             .reduce(|(range, moving), (other, also)| (range.union(other), moving || also))
     }
 
-    /// Whether a window that moves or changes size could change a surface's
-    /// tint.
-    ///
-    /// The compositor sends no event for that, so the shell polls the layout
-    /// while this holds. It holds while the wallpaper behind the card of
-    /// some mapped surface, with nothing else there, asks for other tints
-    /// than the assumed backdrop: a window that arrives would raise them,
-    /// and one that leaves would lower them. It never holds while measuring is off, and
-    /// every surface is drawn for the assumed backdrop while it does not.
-    pub(super) fn window_can_change_tint(&self) -> bool {
-        self.wallpaper_matters
+    /// Whether a moving window could affect a surface's tint or refraction.
+    /// The compositor sends no movement event, so the shell polls its layout.
+    pub(super) fn window_can_change_backdrop(&self, tokens: &Tokens) -> bool {
+        self.wallpaper_matters || self.has_refraction_surfaces(self.layout.as_ref(), tokens)
+    }
+
+    fn has_refraction_surfaces(&self, layout: Option<&SurfaceLayout>, tokens: &Tokens) -> bool {
+        self.wallpaper
+            .shown
+            .as_ref()
+            .is_some_and(|(wallpaper, _)| !wallpaper.uniform)
+            && refraction_enabled(tokens)
+            && layout
+                .into_iter()
+                .flat_map(|layout| &layout.outputs)
+                .any(|output| {
+                    output.layers.iter().any(|(name, _)| {
+                        self.card_insets.contains_key(name)
+                            || name == super::BAR_NAMESPACE
+                            || name == crate::ui::dock::NAMESPACE
+                    })
+                })
+    }
+
+    /// The shown wallpaper under a uniquely identified surface. Use the
+    /// real surface position and mask any intervening window or layer.
+    pub(super) fn refraction(
+        &self,
+        namespace: &str,
+        tokens: &Tokens,
+    ) -> Option<RefractionBackdrop> {
+        if !refraction_enabled(tokens) {
+            return None;
+        }
+        let (wallpaper, fit) = self.wallpaper.shown.as_ref()?;
+        if wallpaper.uniform {
+            return None;
+        }
+        let layout = self.layout.as_ref()?;
+        let mut layers = layout.outputs.iter().flat_map(|output| {
+            output
+                .layers
+                .iter()
+                .enumerate()
+                .filter_map(move |(depth, (name, area))| {
+                    (name == namespace).then_some((output, depth, *area))
+                })
+        });
+        let (output, depth, surface) = layers.next()?;
+        let [top, right, bottom, left] =
+            self.card_insets.get(namespace).copied().unwrap_or_default();
+        let nub = if self.card_insets.contains_key(namespace) {
+            tokens.meniscus().frost.nub.height
+        } else {
+            0.
+        };
+        let reach = tokens.controls.lighting.refraction_shift + nub;
+        let sample = Area::new(
+            surface.x + left,
+            surface.y + top,
+            surface.width - left - right,
+            surface.height - top - bottom,
+        )
+        .grown(reach.ceil() as i32)
+        .clipped(output.size)?;
+        if layers.next().is_some() || !wallpaper_covers(output) {
+            return None;
+        }
+        let occlusions: Vec<Area> = output
+            .windows
+            .iter()
+            .chain(
+                output.layers[..depth]
+                    .iter()
+                    .filter(|(name, _)| !UNDRAWN.contains(&name.as_str()))
+                    .map(|(_, bounds)| bounds),
+            )
+            .filter(|bounds| bounds.intersects(&sample))
+            .copied()
+            .collect();
+        if occlusions.iter().any(|bounds| {
+            bounds.x <= sample.x
+                && bounds.y <= sample.y
+                && bounds.x + bounds.width >= sample.x + sample.width
+                && bounds.y + bounds.height >= sample.y + sample.height
+        }) {
+            return None;
+        }
+        Some(RefractionBackdrop {
+            wallpaper: wallpaper.clone(),
+            fit: *fit,
+            output: output.size,
+            surface,
+            sample,
+            occlusions,
+        })
     }
 
     /// Work out every mapped surface's backdrop again and start a fade for
@@ -289,16 +382,7 @@ fn wallpaper_behind(
         Blur::Kawase { reach, xray, tone } => (reach, xray, Some(tone)),
         Blur::Unknown => return None,
     };
-    // A fractional scale can leave the reported surface one px short.
-    let [width, height] = output.size;
-    let covered = output.layers.iter().any(|(name, at)| {
-        name == WALLPAPER_NAMESPACE
-            && at.x <= 0
-            && at.y <= 0
-            && at.x + at.width >= width - 1
-            && at.y + at.height >= height - 1
-    });
-    if !covered {
+    if !wallpaper_covers(output) {
         return None;
     }
     let mut range: Option<Backdrop> = None;
@@ -332,6 +416,30 @@ fn wallpaper_behind(
         None => range?,
     };
     Some((range, alone))
+}
+
+fn wallpaper_covers(output: &OutputSurfaces) -> bool {
+    // A fractional scale can leave the reported surface one px short.
+    let [width, height] = output.size;
+    output.layers.iter().any(|(name, at)| {
+        name == WALLPAPER_NAMESPACE
+            && at.x <= 0
+            && at.y <= 0
+            && at.x + at.width >= width - 1
+            && at.y + at.height >= height - 1
+    })
+}
+
+fn refraction_enabled(tokens: &Tokens) -> bool {
+    let preferences = tokens.preferences();
+    let lighting = tokens.controls.lighting;
+    !preferences.reduced_transparency
+        && !preferences.high_contrast
+        && !preferences.power_saver
+        && tokens.meniscus().contrast.measure_wallpaper
+        && lighting.refraction_width > 0.
+        && lighting.refraction_shift > 0.
+        && lighting.refraction_opacity.percent() > 0
 }
 
 /// The tints the translucent materials are drawn with.
@@ -406,6 +514,64 @@ mod tests {
 
     use super::*;
     use crate::theme::{Color, Meniscus, Preferences};
+
+    #[test]
+    fn test_ui_shell_backdrop_refraction_window_obscures_then_reveals_the_wallpaper() -> Result<()>
+    {
+        // -- Setup & Fixtures
+        let tokens = Tokens::default();
+        let wallpaper = DecodedWallpaper {
+            render_image: std::sync::Arc::new(gpui_kit::RenderImage::new(vec![image::Frame::new(
+                image::RgbaImage::from_fn(64, 64, |x, y| image::Rgba([x as u8, y as u8, 0, 255])),
+            )])),
+            width: 64,
+            height: 64,
+            accent: None,
+            uniform: false,
+        };
+        let namespace = super::super::BAR_NAMESPACE;
+        let surface = Area::new(0, 0, 64, 16);
+        let layout = |windows| SurfaceLayout {
+            blur: Blur::Off,
+            outputs: vec![OutputSurfaces {
+                name: "test-output".into(),
+                size: [64, 64],
+                windows,
+                layers: vec![
+                    (WALLPAPER_NAMESPACE.into(), Area::new(0, 0, 64, 64)),
+                    (namespace.into(), surface),
+                ],
+            }],
+        };
+        let mut backdrops = Backdrops::default();
+        backdrops.set_wallpaper(Some(&wallpaper), WallpaperFit::Fill, &tokens);
+
+        // -- Exec & Check
+        backdrops.set_layout(Some(layout(vec![])), &tokens);
+        let visible = backdrops
+            .refraction(namespace, &tokens)
+            .ok_or("Should see wallpaper")?;
+        assert_eq!(visible.surface, surface);
+        assert!(backdrops.window_can_change_backdrop(&tokens));
+
+        let window = Area::new(30, 10, 20, 30);
+        backdrops.set_layout(Some(layout(vec![window])), &tokens);
+        let masked = backdrops
+            .refraction(namespace, &tokens)
+            .ok_or("Should keep the unobstructed wallpaper")?;
+        assert_eq!(masked.occlusions, [window]);
+        backdrops.set_layout(Some(layout(vec![visible.sample])), &tokens);
+        assert!(backdrops.refraction(namespace, &tokens).is_none());
+        assert!(backdrops.window_can_change_backdrop(&tokens));
+
+        backdrops.set_layout(Some(layout(vec![])), &tokens);
+        assert!(backdrops.refraction(namespace, &tokens).is_some());
+        backdrops.set_layout(None, &tokens);
+        assert!(backdrops.refraction(namespace, &tokens).is_none());
+        assert!(!backdrops.window_can_change_backdrop(&tokens));
+
+        Ok(())
+    }
 
     #[test]
     fn test_ui_shell_backdrop_fade_shown_moves_between_the_backdrops_for_the_medium_duration()

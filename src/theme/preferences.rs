@@ -20,6 +20,9 @@ pub struct Preferences {
     /// Suppress non-essential motion.
     pub reduced_motion: bool,
 
+    /// Add a soft halo under the pointer on translucent surfaces.
+    pub cursor_halo: bool,
+
     /// The least glass tint opacity, or `None` for the token's. The contrast
     /// rule raises it as far as the text on glass needs, never lower.
     pub glass_opacity: Option<Opacity>,
