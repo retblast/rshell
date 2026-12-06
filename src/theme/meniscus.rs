@@ -154,6 +154,11 @@ pub struct Paper {
     /// Edge, 1 px black 8%.
     pub edge: Color,
 
+    /// Cool paper and a neutral edge for writable fields. §2.2
+    pub field_fill: Color,
+    pub field_edge: Color,
+    pub field_inset: ShadowLayer,
+
     /// σ 16, y 10, black 26%, plus σ 3, y 1.5, black 20%.
     pub shadow: Shadow,
 }
@@ -586,6 +591,7 @@ pub struct Controls {
 #[cfg_attr(test, derive(PartialEq))]
 pub struct ControlLighting {
     pub press_shade: Opacity,
+    pub press_offset: f32,
     pub panel_press_shade: Opacity,
     pub panel_press_offset: f32,
     pub panel_wash: Opacity,
@@ -593,6 +599,10 @@ pub struct ControlLighting {
     pub level_well: Opacity,
     pub cursor_halo_radius: f32,
     pub press_light_travel: Opacity,
+    pub button_glow_white: Opacity,
+    pub refraction_width: f32,
+    pub refraction_shift: f32,
+    pub refraction_opacity: Opacity,
     pub panel_rim: Opacity,
     pub nested_rim: Opacity,
     pub button_share: Opacity,
@@ -630,8 +640,8 @@ pub struct FocusRing {
     pub opacity: Opacity,
 }
 
-/// The keyboard focus of a text input: an accent border plus a 3 px accent
-/// ring at 35% that grows in from the input's edge, so it has no gap. §7, §8
+/// Text input focus uses an accent border and a 2 px accent halo at 22%.
+/// The halo starts at the field's edge. §7, §8
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct InputFocus {
@@ -751,6 +761,13 @@ impl Default for Paper {
     fn default() -> Self {
         Self {
             edge: black(8),
+            field_fill: Color::from_rgb(0xF5, 0xF7, 0xFA),
+            field_edge: Color::from_rgb(0x82, 0x90, 0x9C).with_opacity(Opacity::from_percent(45)),
+            field_inset: ShadowLayer {
+                sigma: 1.,
+                y: 1.,
+                color: black(8),
+            },
             shadow: Shadow {
                 key: ShadowLayer {
                     sigma: 16.,
@@ -1008,8 +1025,8 @@ impl Default for Controls {
                 opacity: Opacity::from_percent(60),
             },
             input_focus: InputFocus {
-                width: 3.,
-                opacity: Opacity::from_percent(35),
+                width: 2.,
+                opacity: Opacity::from_percent(22),
             },
             toggle: Toggle {
                 width: 36.,
@@ -1021,13 +1038,18 @@ impl Default for Controls {
             slider: Slider::default(),
             lighting: ControlLighting {
                 press_shade: Opacity::from_percent(22),
-                panel_press_shade: Opacity::from_percent(12),
-                panel_press_offset: 1.,
+                press_offset: 4.,
+                panel_press_shade: Opacity::from_percent(7),
+                panel_press_offset: 1.2,
                 panel_wash: Opacity::from_percent(12),
                 cursor_halo: Opacity::from_percent(10),
                 level_well: Opacity::from_percent(24),
                 cursor_halo_radius: 85.,
                 press_light_travel: Opacity::from_percent(70),
+                button_glow_white: Opacity::from_percent(85),
+                refraction_width: 6.,
+                refraction_shift: 3.,
+                refraction_opacity: Opacity::from_percent(51),
                 panel_rim: Opacity::from_percent(41),
                 nested_rim: Opacity::from_percent(100),
                 button_share: Opacity::from_percent(65),

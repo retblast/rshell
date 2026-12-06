@@ -83,7 +83,11 @@ impl Render for ClipboardHistoryWindow {
                     .child("Clipboard History"),
             )
             .child(div().flex_1().min_h(px(0.)).child(self.page.clone()));
-        self.motion.panel(window, &tokens, content)
+        let backdrop = self
+            .shell
+            .read(cx)
+            .refraction_backdrop(CLIPBOARD_NAMESPACE, &tokens);
+        self.motion.panel(window, &tokens, content, backdrop, cx)
     }
 }
 
@@ -295,6 +299,8 @@ impl Render for ClipboardHistoryView {
                 materials::resolve_style(state, MaterialType::Utility, &tokens);
             let (hover_background, _, _) =
                 materials::resolve_style(ControlState::Hovered, MaterialType::Utility, &tokens);
+            let (pressed_background, _, _) =
+                materials::resolve_style(ControlState::Pressed, MaterialType::Utility, &tokens);
             let shell_entity = self.shell.clone();
             let on_copy = cx.listener(move |_view, _, _, cx| {
                 shell_entity.update(cx, |shell, cx| {
@@ -314,7 +320,6 @@ impl Render for ClipboardHistoryView {
                 .flex()
                 .flex_shrink_0()
                 .items_center()
-                .bg(background)
                 .text_color(text)
                 .text_size(px(13.0))
                 // A row keeps its edge, drawn or not, so the ring stands the
@@ -323,12 +328,16 @@ impl Render for ClipboardHistoryView {
                 .border_color(border.unwrap_or(background))
                 .cursor_pointer()
                 .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
-                .when(!selected, |row| {
-                    row.hover(move |style| style.bg(hover_background))
-                })
                 .on_click(on_copy)
                 .child(div().min_w(px(0.)).truncate().child(preview.clone()));
-            list = list.child(controls::focus_ring(row, tokens.inset_radius(), &tokens));
+            let faces = if selected {
+                [background; 3]
+            } else {
+                [background, hover_background, pressed_background]
+            };
+            let radius = tokens.inset_radius();
+            let row = controls::control_face(row, radius, &tokens, faces);
+            list = list.child(controls::focus_ring(row, radius, &tokens));
         }
 
         let on_clear = cx.listener(|view, _, _, cx| view.clear_history(cx));

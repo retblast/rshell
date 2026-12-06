@@ -235,6 +235,7 @@ pub struct ShellApp {
     pub(in crate::ui) capture_instance: u64,
     pub(in crate::ui) bar_window: Option<AnyWindowHandle>,
     pub(in crate::ui) bar_light: materials::SurfaceLight,
+    pub(in crate::ui) bar_refraction: crate::ui::emerge::RefractionPaint,
 
     /// The bar window that is cleared and input-transparent while the
     /// see-through workspace drag pane covers it.
@@ -1257,6 +1258,7 @@ impl ShellApp {
             capture_instance: 0,
             bar_window: None,
             bar_light: Default::default(),
+            bar_refraction: Default::default(),
             drag_hidden_bar: None,
             tooltips: Default::default(),
             workspace_drag: workspace_drag::WorkspaceDrag::default(),

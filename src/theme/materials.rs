@@ -215,6 +215,14 @@ pub fn control(
     } else {
         radius(kind, tokens)
     };
+    let background = if tokens.draws_on_bar() && !tokens.preferences().high_contrast && !selected {
+        Rgba {
+            a: 0.,
+            ..background
+        }
+    } else {
+        background
+    };
     let control = div()
         .id(id)
         .role(Role::Button)
@@ -225,7 +233,6 @@ pub fn control(
         .items_center()
         .flex_shrink_0()
         .rounded(px(radius))
-        .bg(background)
         .text_color(ink)
         .text_size(px(12.))
         .border_1()
@@ -236,13 +243,16 @@ pub fn control(
         .when(selected, |control| {
             control.font_weight(gpui_kit::FontWeight::BOLD)
         })
-        .when(!selected, |control| {
-            control
-                .hover(move |style| style.bg(hovered))
-                .active(move |style| style.bg(pressed))
+        .when(state == ControlState::Disabled, |control| {
+            control.bg(background)
         });
     let control = control.when(state != ControlState::Disabled, |control| {
-        controls::glass_control_light(control, radius, tokens)
+        let faces = if selected {
+            [background; 3]
+        } else {
+            [background, hovered, pressed]
+        };
+        controls::control_face(control, radius, tokens, faces)
     });
     controls::focus_ring(control, radius, tokens)
 }
@@ -352,7 +362,7 @@ pub(super) fn light_angle([x, y]: [f32; 2]) -> f32 {
 pub(crate) struct SurfaceLight {
     motion: Rc<Cell<Option<LightMove>>>,
     visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
-    hovered: Rc<Cell<bool>>,
+    halo_visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
 }
 
 #[derive(Clone, Copy)]
@@ -412,34 +422,11 @@ impl SurfaceLight {
     }
 
     fn set_visible(&self, visible: bool, duration: Duration, window: &mut Window) {
-        let now = Instant::now();
-        let target = if visible { 1. } else { 0. };
-        if let Some((previous, previous_duration)) = self.visibility.get() {
-            if previous.target() == target {
-                return;
-            }
-            self.visibility.set(Some((
-                controls::HoverFade::new(previous.amount(now, previous_duration), target, now),
-                duration,
-            )));
-            window.refresh();
-        } else {
-            self.visibility.set(Some((
-                controls::HoverFade::new(target, target, now),
-                duration,
-            )));
-        }
+        fade_visibility(&self.visibility, visible, duration, window);
     }
 
     pub(super) fn opacity(&self, window: &mut Window) -> f32 {
-        let Some((fade, duration)) = self.visibility.get() else {
-            return 1.;
-        };
-        let amount = fade.amount(Instant::now(), duration);
-        if amount != fade.target() {
-            window.request_animation_frame();
-        }
-        amount
+        visibility_amount(self.visibility.get(), 1., window)
     }
 
     fn aim_at(
@@ -501,7 +488,8 @@ impl SurfaceLight {
                         radius,
                         pointer: None,
                     };
-                    halo.paint(card, bounds.origin, &direction, window);
+                    let position = direction.position(window);
+                    halo.paint(card, bounds.origin, &direction, position, window);
                 },
             )
             .absolute()
@@ -523,59 +511,64 @@ impl SurfaceLight {
         let leaving = self.clone();
         let follow = tokens.motion.durations.micro;
         let settle = tokens.motion.durations.hero;
+        let has_halo = CursorHalo::from_tokens(tokens).is_some();
         element
             .on_mouse_move(move |event, window, _| {
                 moving.aim_at(bounds, event.position, follow, window);
             })
             .on_hover(move |hovered, window, _| {
-                leaving.hovered.set(*hovered);
+                if has_halo {
+                    let duration = if *hovered { follow } else { settle };
+                    fade_visibility(&leaving.halo_visibility, *hovered, duration, window);
+                }
                 if !*hovered {
                     leaving.aim(REST_LIGHT, settle, window);
                 }
-                window.refresh();
             })
     }
+}
+
+fn fade_visibility(
+    state: &Cell<Option<(controls::HoverFade, Duration)>>,
+    visible: bool,
+    duration: Duration,
+    window: &mut Window,
+) {
+    let now = Instant::now();
+    let target = if visible { 1. } else { 0. };
+    let previous = state.get();
+    if previous.is_some_and(|(previous, _)| previous.target() == target) {
+        return;
+    }
+    let from = previous.map_or(0., |(fade, duration)| fade.amount(now, duration));
+    state.set(Some((
+        controls::HoverFade::new(from, target, now),
+        duration,
+    )));
+    window.refresh();
+}
+
+fn visibility_amount(
+    state: Option<(controls::HoverFade, Duration)>,
+    default: f32,
+    window: &mut Window,
+) -> f32 {
+    let Some((fade, duration)) = state else {
+        return default;
+    };
+    let amount = fade.amount(Instant::now(), duration);
+    if amount != fade.target() {
+        window.request_animation_frame();
+    }
+    amount
 }
 
 pub(crate) fn surface_rim(radius: f32, light: Rgba, dark: Rgba) -> impl IntoElement {
     drawn_surface_rim(radius, light, dark, SurfaceLight::default())
 }
 
-/// Seat an opaque paper field inside a shallow glass bevel (§2.2).
-pub(super) fn paper_bevel(field: Stateful<Div>, radius: f32, tokens: &Tokens) -> Stateful<Div> {
-    let meniscus = tokens.meniscus();
-    let width = meniscus.droplet.rim_light.width;
-    let shade = to_rgba(meniscus.paper.edge);
-    let (dark, light) = soften_rim((
-        to_rgba(meniscus.frost.rim.dark),
-        to_rgba(meniscus.frost.rim.light),
-    ));
-    lit_edge(
-        field,
-        tokens,
-        false,
-        move |bounds, position, _, window, _| {
-            let outline = rounded_outline(bounds, radius);
-            let inner = depth::inset(&outline, width * 2.5);
-            let edge = depth::inset(&outline, width * 1.5);
-            let stroke = || PathBuilder::stroke(px(width));
-            if let Ok(path) = outline_path(bounds.origin, &inner, stroke()) {
-                let recess = linear_gradient(
-                    light_angle(REST_LIGHT),
-                    linear_color_stop(shade, 0.),
-                    linear_color_stop(Rgba { a: 0., ..shade }, 0.65),
-                );
-                window.paint_path(path, recess);
-            }
-            if let Ok(path) = outline_path(bounds.origin, &edge, stroke()) {
-                window.paint_path(path, rim_gloss(light, dark, light_angle(position)));
-            }
-        },
-    )
-}
-
 /// Keep the bright reflection on the upper bevel and sides of a raised row.
-pub(crate) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> Stateful<Div> {
+pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> Stateful<Div> {
     let rim = tokens.meniscus().frost.rim;
     let light = to_rgba(rim.light);
     let dark = to_rgba(rim.dark);
@@ -812,6 +805,7 @@ pub fn rimmed(
     (dark, light): (Rgba, Option<Rgba>),
     direction: SurfaceLight,
     edge_band: Option<f32>,
+    refraction: Option<Arc<RenderImage>>,
     content: impl IntoElement,
 ) -> gpui_kit::Div {
     let (dark, light) = match (edge_band, light) {
@@ -821,14 +815,16 @@ pub fn rimmed(
         }
         _ => (dark, light),
     };
+    let painted = edge_band.is_some() || refraction.is_some();
     div()
         .size_full()
         .relative()
         .rounded(px(radius))
-        .when(edge_band.is_none(), |surface| surface.bg(fill))
+        .when(!painted, |surface| surface.bg(fill))
         .border_1()
         .border_color(dark)
-        .children(edge_band.map(|band| {
+        .children(refraction.map(refraction_layer))
+        .children(painted.then(|| {
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
@@ -840,7 +836,7 @@ pub fn rimmed(
                         radius,
                         pointer: None,
                     };
-                    paint_tint(window, bounds.origin, &card.outline(), fill, Some(band));
+                    paint_tint(window, bounds.origin, &card.outline(), fill, edge_band);
                 },
             )
             .absolute()
@@ -849,6 +845,20 @@ pub fn rimmed(
         }))
         .children(light.map(|light| drawn_surface_rim(radius, light, dark, direction)))
         .child(content)
+}
+
+pub(crate) fn refraction_layer(image: Arc<RenderImage>) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| paint_refraction(window, bounds, image),
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
+fn paint_refraction(window: &mut Window, bounds: Bounds<Pixels>, image: Arc<RenderImage>) {
+    let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
 }
 
 #[derive(Clone, Copy)]
@@ -877,54 +887,79 @@ impl CursorHalo {
         card: Card,
         origin: Point<Pixels>,
         direction: &SurfaceLight,
+        position: [f32; 2],
         window: &mut Window,
     ) {
         let strength = if direction.visibility.get().is_some() {
             direction.opacity(window)
         } else {
-            f32::from(u8::from(direction.hovered.get()))
+            visibility_amount(direction.halo_visibility.get(), 0., window)
         };
         if strength == 0. || card.width <= 0. || card.height <= 0. {
             return;
         }
-        let [x, y] = direction.position(window);
-        let center = [x * card.width, y * card.height];
-        let corner = card.radius.min(card.width.min(card.height) / 2.);
-        let core = f32::from(self.opacity.percent()) / 100. * strength;
-        // Draw nested bands and project their vertices into the rounded card.
-        // This clips the light at the silhouette without a separate blur surface.
-        let mut clear = 1.;
-        for ring in (1_u8..=12).rev() {
-            let share = f32::from(ring) / 12.;
-            let radius = self.radius * share;
-            let target = 1. - core * (1. - share * 0.94).powi(2);
-            let alpha = 1. - target / clear;
-            clear = target;
-            let points: Vec<_> = (0..48)
-                .map(|step| {
-                    let theta = std::f32::consts::TAU * step as f32 / 48.;
-                    let (sin, cos) = theta.sin_cos();
-                    let mut x = (center[0] + cos * radius).clamp(0., card.width);
-                    let mut y = (center[1] + sin * radius).clamp(0., card.height);
-                    let cx = x.clamp(corner, card.width - corner);
-                    let cy = y.clamp(corner, card.height - corner);
-                    let distance = (x - cx).hypot(y - cy);
-                    if distance > corner {
-                        x = cx + (x - cx) * corner / distance;
-                        y = cy + (y - cy) * corner / distance;
-                    }
-                    [x + card.left, y + card.top]
-                })
-                .collect();
-            if let Ok(path) = outline_path(origin, &points, PathBuilder::fill()) {
-                window.paint_path(
-                    path,
-                    Rgba {
-                        a: alpha,
-                        ..to_rgba(Color::white())
-                    },
-                );
+        paint_soft_light(
+            window,
+            Bounds::new(
+                origin + point(px(card.left), px(card.top)),
+                gpui_kit::size(px(card.width), px(card.height)),
+            ),
+            card.radius,
+            position,
+            [self.radius; 2],
+            Rgba {
+                a: f32::from(self.opacity.percent()) / 100. * strength,
+                ..to_rgba(Color::white())
+            },
+        );
+    }
+}
+
+/// Paint one soft reflection clipped to the rounded face.
+pub(super) fn paint_soft_light(
+    window: &mut Window,
+    bounds: Bounds<Pixels>,
+    radius: f32,
+    position: [f32; 2],
+    reach: [f32; 2],
+    color: Rgba,
+) {
+    const SIDES: usize = 48;
+    const BANDS: u8 = 12;
+    static DIRECTIONS: std::sync::LazyLock<[(f32, f32); SIDES]> = std::sync::LazyLock::new(|| {
+        std::array::from_fn(|index| (std::f32::consts::TAU * index as f32 / SIDES as f32).sin_cos())
+    });
+    let width = f32::from(bounds.size.width);
+    let height = f32::from(bounds.size.height);
+    if color.a <= 0. || width <= 0. || height <= 0. {
+        return;
+    }
+    let [x, y] = position;
+    let center = [x * width, y * height];
+    let corner = radius.min(width.min(height) / 2.);
+    let mut clear = 1.;
+    for ring in (1..=BANDS).rev() {
+        let share = f32::from(ring) / f32::from(BANDS);
+        let target = 1. - color.a * (1. - share * 0.94).powi(2);
+        let alpha = 1. - target / clear;
+        clear = target;
+        let points = DIRECTIONS.map(|(sin, cos)| {
+            let x = (center[0] + cos * reach[0] * share).clamp(0., width);
+            let y = (center[1] + sin * reach[1] * share).clamp(0., height);
+            let cx = x.clamp(corner, width - corner);
+            let cy = y.clamp(corner, height - corner);
+            let distance = (x - cx).hypot(y - cy);
+            if distance > corner {
+                [
+                    cx + (x - cx) * corner / distance,
+                    cy + (y - cy) * corner / distance,
+                ]
+            } else {
+                [x, y]
             }
+        });
+        if let Ok(path) = outline_path(bounds.origin, &points, PathBuilder::fill()) {
+            window.paint_path(path, Rgba { a: alpha, ..color });
         }
     }
 }
@@ -973,7 +1008,8 @@ impl FrostDepth {
         surface: Size<Pixels>,
         tokens: &Tokens,
         window: &mut Window,
-        press: Option<Rc<Cell<f32>>>,
+        press: Option<Rc<Cell<controls::PressVisual>>>,
+        refraction: Option<Arc<RenderImage>>,
     ) -> impl IntoElement + use<> {
         let frost = tokens.meniscus().frost;
         let outline = card.outline();
@@ -997,14 +1033,44 @@ impl FrostDepth {
         } else {
             tokens.controls.lighting.panel_press_offset
         };
+        let light_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+        let lighting = tokens.controls.lighting;
+        let light_travel = f32::from(lighting.press_light_travel.percent()) / 100.
+            * (sink / lighting.press_offset.max(sink).max(1.));
         canvas(
             |_, _, _| (),
             move |bounds, _, window, cx| {
+                let visual = press
+                    .as_ref()
+                    .map_or_else(controls::PressVisual::default, |press| press.get());
+                let outer = Bounds::new(
+                    bounds.origin + point(px(card.left), px(card.top)),
+                    gpui_kit::size(px(card.width), px(card.height)),
+                );
+                let face = visual.recessed(outer, sink);
+                let pressed_outline;
+                let mut drawn = card;
+                let outline = if face == outer {
+                    outline.as_slice()
+                } else {
+                    let ratio = f32::from(face.size.width) / card.width;
+                    let offset = face.origin - bounds.origin;
+                    drawn.left = f32::from(offset.x);
+                    drawn.top = f32::from(offset.y);
+                    drawn.width = f32::from(face.size.width);
+                    drawn.height = f32::from(face.size.height);
+                    drawn.radius *= ratio;
+                    if let Some(pointer) = &mut drawn.pointer {
+                        pointer.at *= ratio;
+                        pointer.width *= ratio;
+                        pointer.height *= ratio;
+                    }
+                    pressed_outline = drawn.outline();
+                    pressed_outline.as_slice()
+                };
                 if let Some(shadow) = shadow {
                     let mut shadow_bounds = bounds;
-                    if let Some(press) = &press {
-                        shadow_bounds.origin.y -= px(sink * press.get());
-                    }
+                    shadow_bounds.origin.y -= px(sink * visual.amount);
                     let _ = window.paint_image(
                         shadow_bounds,
                         bounds,
@@ -1014,38 +1080,48 @@ impl FrostDepth {
                         false,
                     );
                 }
-                paint_tint(window, bounds.origin, &outline, tint, None);
+                if face == outer
+                    && let Some(image) = refraction
+                {
+                    paint_refraction(window, bounds, image);
+                }
+                paint_tint(window, bounds.origin, outline, tint, None);
                 if high_contrast {
                     if let Ok(path) = outline_path(
                         bounds.origin,
-                        &depth::inset(&outline, 0.5),
+                        &depth::inset(outline, 0.5),
                         PathBuilder::stroke(px(1.)),
                     ) {
                         window.paint_path(path, edge);
                     }
                 } else {
-                    if let Ok(path) = outline_path(bounds.origin, &outline, PathBuilder::fill()) {
+                    if let Ok(path) = outline_path(bounds.origin, outline, PathBuilder::fill()) {
                         paint_edge_glint(window, path, wash, REST_LIGHT);
                     }
+                    let position = direction.position(window);
+                    let position = if light_travel > 0. {
+                        visual.light(window, outer, position, light_motion, light_travel)
+                    } else {
+                        position
+                    };
                     if let Some(halo) = halo {
-                        halo.paint(card, bounds.origin, &direction, window);
+                        halo.paint(drawn, bounds.origin, &direction, position, window);
                     }
                     let opacity = direction.opacity(window);
                     if opacity == 0. {
                         return;
                     }
-                    let position = direction.position(window);
                     let light = Rgba {
                         a: light.a * controls::rim_light_scale(window, cx) * gain * opacity,
                         ..light
                     };
-                    let outer = outline_points(bounds.origin, &outline);
+                    let outer = outline_points(bounds.origin, outline);
                     // The bands overlap at the silhouette. Fewer layers reach
                     // the interior, so the light fades into the same frost.
                     for step in 1..=3 {
                         let mut inner = outline_points(
                             bounds.origin,
-                            &depth::inset(&outline, band * step as f32),
+                            &depth::inset(outline, band * step as f32),
                         );
                         inner.reverse();
                         let mut brush = PathBuilder::fill();

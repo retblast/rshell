@@ -715,6 +715,8 @@ impl SystemMenu {
         self.clipboard = None;
         self.quick_controls = None;
         self.quick_pending = false;
+        self.quick_request = self.quick_request.wrapping_add(1);
+        self.confirm_logout = false;
         self.showing_sensors = false;
         self.showing_notifications = false;
         self.focus.focus(window, cx);
@@ -797,24 +799,43 @@ impl SystemMenu {
         self.quick_error = None;
         self.quick_request = self.quick_request.wrapping_add(1);
         let request = self.quick_request;
+        let mishap = match &action {
+            Some(quick_controls::Action::Session(quick_controls::SessionAction::Lock)) => {
+                Some(crate::ui::osd::Mishap::LockSession)
+            }
+            Some(quick_controls::Action::Session(quick_controls::SessionAction::LogOut)) => {
+                Some(crate::ui::osd::Mishap::LogOut)
+            }
+            _ => None,
+        };
         let update = cx
             .background_executor()
             .spawn(async move { quick_controls::run(action) });
         cx.spawn(async move |view, cx| {
             let result = update.await;
             let _ = view.update(cx, |view, cx| {
-                if view.quick_request != request || view.quick_controls.is_none() {
+                if view.quick_request != request {
                     return;
                 }
                 view.quick_pending = false;
                 match result {
                     Ok((state, error)) => {
-                        if let Some(state) = state {
+                        if view.quick_controls.is_some()
+                            && let Some(state) = state
+                        {
                             view.quick_controls = Some(state);
                         }
                         view.quick_error = error;
                     }
                     Err(error) => view.quick_error = Some(error),
+                }
+                if let Some(mishap) = mishap
+                    && let Some(error) = view.quick_error.take()
+                {
+                    view.shell.update(cx, |shell, cx| {
+                        shell.osd.fail(mishap, error, &mut shell.failure_history);
+                        cx.notify();
+                    });
                 }
                 cx.notify();
             });
@@ -946,9 +967,14 @@ impl SystemMenu {
         if let Some(error) = &self.quick_error {
             list = list.child(div().text_color(secondary).child(error.to_string()));
         }
-        list = list.child(
+        list.child(self.session_actions(tokens, cx))
+    }
+
+    fn session_actions(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let mut actions = div().flex().flex_col().gap_2().child(
             div()
                 .flex()
+                .justify_between()
                 .gap_2()
                 .child(
                     controls::droplet_button(
@@ -988,7 +1014,7 @@ impl SystemMenu {
                 ),
         );
         if self.confirm_logout {
-            list = list.child(
+            actions = actions.child(
                 div()
                     .flex()
                     .gap_2()
@@ -1025,7 +1051,7 @@ impl SystemMenu {
                     ),
             );
         }
-        list
+        actions
     }
 
     #[expect(clippy::disallowed_methods, reason = "legacy: lane 9")]
@@ -1476,11 +1502,6 @@ impl SystemMenu {
         } else {
             name.clone()
         };
-        // A row's fill is the ghost's: nothing at rest, and the hover's wash
-        // when the pointer is over it. The row scrolls to adjust, so it shows
-        // the hover, but it is not a tab stop of its own.
-        let (resting, _, _) = controls::ghost_style(ControlState::Resting, tokens);
-        let (hovered, _, _) = controls::ghost_style(ControlState::Hovered, tokens);
         let scroll_output = output.map(str::to_owned);
         let change_output = output.map(str::to_owned);
         let change = cx.listener(move |view, percent: &u8, _, cx| {
@@ -1499,16 +1520,7 @@ impl SystemMenu {
         let on_change = move |percent: u8, window: &mut Window, cx: &mut App| {
             change(&percent, window, cx);
         };
-        div()
-            .id(name.clone())
-            .relative()
-            .p_2()
-            .rounded(px(tokens.inset_radius()))
-            .bg(resting)
-            .hover(move |style| style.bg(hovered))
-            .when(!tokens.preferences().high_contrast, |row| {
-                materials::raised_rim(row, tokens.inset_radius(), tokens)
-            })
+        controls::level_well(name.clone(), tokens)
             .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
                 view.shell.update(cx, |shell, _| {
                     if let Some(output) = &scroll_output {
@@ -1778,13 +1790,17 @@ impl Render for SystemMenu {
                     .child(self.network_status(&tokens, cx))
                     .child(self.shortcuts_and_tray(&tokens, cx));
                 menu.child(controls_page)
+                    .child(self.session_actions(&tokens, cx))
             });
         let page_size = self.motion.content_size(window.viewport_size());
         let content = self.page_motion.page(window, &tokens, page_size, content);
+        let backdrop = self.shell.read(cx).refraction_backdrop(NAMESPACE, &tokens);
         self.motion.panel(
             window,
             &tokens,
             emerge::frost_surface(&tokens, cx).child(content),
+            backdrop,
+            cx,
         )
     }
 }

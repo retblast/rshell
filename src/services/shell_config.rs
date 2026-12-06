@@ -13,6 +13,7 @@ use crate::theme::{Opacity, Preferences};
 
 /// The largest `min_corner_radius` in px: the container radius.
 pub const MAX_MIN_CORNER_RADIUS: u8 = 14;
+pub const MAX_DOCK_ITEMS: u8 = 20;
 
 /// The clock format shown in the bar.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -241,9 +242,9 @@ impl ShellSettings {
         {
             return Err("bar output must not be empty".into());
         }
-        if self.dock_max_items == 0 || self.dock_max_items > 20 {
+        if self.dock_max_items == 0 || self.dock_max_items > u32::from(MAX_DOCK_ITEMS) {
             return Err(format!(
-                "dock item limit must be between 1 and 20, got {}",
+                "dock item limit must be between 1 and {MAX_DOCK_ITEMS}, got {}",
                 self.dock_max_items
             )
             .into());

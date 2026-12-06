@@ -7,13 +7,15 @@ use gpui_kit::{
     prelude::*, px, size,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::Rc,
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use crate::services::display_socket::DisplaySocket;
 use crate::services::popup_blur::{Mask as BlurMask, Placement as BlurPlacement, PopupBlur};
+use crate::services::wallpaper_runtime::RefractionBackdrop;
 use crate::theme::materials::FrostDepth;
 use crate::theme::{Card, CubicBezier, Margin, MaterialType, Pointer, Tokens, materials};
 
@@ -130,7 +132,6 @@ pub(in crate::ui) fn bar_trigger(
             .border_color(materials::blend_toward(rest_edge, edge, progress))
     };
     let target = if open { 1.0 } else { 0.0 };
-    let control = crate::theme::controls::glass_control_light(control, tokens.radii.button, tokens);
     trigger_with(control, cx, activate, move |control| {
         if reduced {
             colors(control, target).into_any_element()
@@ -292,7 +293,98 @@ pub(in crate::ui) struct Emerge {
     blur_origin: Option<(DisplaySocket, uuid::Uuid, Point<Pixels>)>,
     blur: Option<(BlurPlacement, PopupBlur, BlurMask)>,
     depth: FrostDepth,
+    refraction: RefractionPaint,
     output_light: bool,
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct RefractionPaint {
+    edge: Option<CachedRefraction>,
+}
+
+struct CachedRefraction {
+    key: RefractionKey,
+    image: Rc<RefCell<Option<Arc<gpui_kit::RenderImage>>>>,
+}
+
+#[derive(PartialEq)]
+struct RefractionKey {
+    backdrop: RefractionBackdrop,
+    card: Card,
+    size: [u32; 2],
+    scale: f32,
+    optics: [f32; 3],
+}
+
+impl RefractionPaint {
+    /// Cache one edge image. A previous worker keeps only a weak reference,
+    /// so it cannot publish an image after the backdrop changes.
+    pub(in crate::ui) fn image<V: 'static>(
+        &mut self,
+        backdrop: Option<RefractionBackdrop>,
+        card: Card,
+        surface: Size<Pixels>,
+        tokens: &Tokens,
+        window: &mut Window,
+        cx: &mut Context<V>,
+    ) -> Option<Arc<gpui_kit::RenderImage>> {
+        let scale = window.scale_factor();
+        let logical = [f32::from(surface.width), f32::from(surface.height)];
+        let size = logical.map(|side| (side * scale).ceil() as u32);
+        let lighting = tokens.controls.lighting;
+        let request = backdrop
+            .filter(|backdrop| {
+                let reported = [
+                    backdrop.surface.width as f32,
+                    backdrop.surface.height as f32,
+                ];
+                !size.contains(&0)
+                    && logical
+                        .into_iter()
+                        .zip(reported)
+                        .all(|(a, b)| (a - b).abs() <= 1.)
+            })
+            .map(|backdrop| RefractionKey {
+                backdrop,
+                card,
+                size,
+                scale,
+                optics: [
+                    lighting.refraction_width,
+                    lighting.refraction_shift,
+                    f32::from(lighting.refraction_opacity.percent()) / 100.,
+                ],
+            });
+        if let Some(cached) = &self.edge
+            && Some(&cached.key) == request.as_ref()
+        {
+            return cached.image.borrow().clone();
+        }
+        if let Some(cached) = self.edge.take()
+            && let Some(image) = cached.image.borrow_mut().take()
+        {
+            let _ = window.drop_image(image);
+        }
+        let key = request?;
+        let outline = key.card.outline();
+        let backdrop = key.backdrop.clone();
+        let optics = key.optics;
+        let worker = cx
+            .background_executor()
+            .spawn(async move { backdrop.edge_image(&outline, size, scale, optics) });
+        let image = Rc::new(RefCell::new(None));
+        let weak = Rc::downgrade(&image);
+        cx.spawn(async move |view, cx| {
+            let result = worker.await;
+            if let Some(image) = weak.upgrade() {
+                *image.borrow_mut() = result;
+                let _ = view.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
+        self.edge = Some(CachedRefraction { key, image });
+        None
+    }
 }
 
 /// Where a frost card and the layer surface that carries it sit on their
@@ -448,6 +540,7 @@ impl Emerge {
             blur_origin: None,
             blur: None,
             depth: FrostDepth::default(),
+            refraction: RefractionPaint::default(),
             output_light: false,
         }
     }
@@ -653,11 +746,13 @@ impl Emerge {
     /// Draw the panel on its surface: the frost card with its shadow, rims,
     /// and nub, and `content` on the card. While the panel emerges, the card
     /// is the blob that grows from its control.
-    pub fn panel(
+    pub fn panel<V: 'static>(
         &mut self,
         window: &mut Window,
         tokens: &Tokens,
         content: impl IntoElement,
+        backdrop: Option<RefractionBackdrop>,
+        cx: &mut Context<V>,
     ) -> AnyElement {
         let viewport = window.viewport_size();
         let surface = self.panel_size(viewport);
@@ -732,7 +827,17 @@ impl Emerge {
         } else {
             (content, None)
         };
-        let depth = self.depth.element(shape, surface, tokens, window, press);
+        let refraction = self.refraction.image(
+            backdrop.filter(|_| blob.is_none() && progress == 1.),
+            shape,
+            surface,
+            tokens,
+            window,
+            cx,
+        );
+        let depth = self
+            .depth
+            .element(shape, surface, tokens, window, press, refraction);
         let content = content.when(!self.output_light, |content| {
             self.depth.light.track(content, card, tokens)
         });

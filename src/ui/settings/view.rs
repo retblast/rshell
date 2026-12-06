@@ -8,7 +8,9 @@ use log::{error, warn};
 use super::default_apps_page::DefaultAppsPage;
 use crate::services::file_chooser::{self, Choice};
 use crate::services::night_light;
-use crate::services::shell_config::{AppearanceSettings, Knob, MAX_MIN_CORNER_RADIUS};
+use crate::services::shell_config::{
+    AppearanceSettings, Knob, MAX_DOCK_ITEMS, MAX_MIN_CORNER_RADIUS,
+};
 use crate::services::wallpaper::WallpaperMode;
 use crate::theme::{ControlState, Tokens, controls, materials};
 use crate::ui::osd::Mishap;
@@ -39,7 +41,6 @@ pub(in crate::ui) struct SettingsPanel {
     static_path_state: Entity<gpui_kit::component::input::InputState>,
     slideshow_folder_state: Entity<gpui_kit::component::input::InputState>,
     interval_state: Entity<gpui_kit::component::input::InputState>,
-    dock_limit_state: Entity<gpui_kit::component::input::InputState>,
     bar_output_state: Entity<gpui_kit::component::input::InputState>,
 
     /// The pending wallpaper fit.
@@ -103,10 +104,6 @@ impl SettingsPanel {
             gpui_kit::component::input::InputState::new(window, cx)
                 .default_value(settings.interval_seconds.to_string())
         });
-        let dock_limit_state = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
-                .default_value(config.shell.dock_max_items.to_string())
-        });
         let bar_output_state = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
                 .default_value(config.shell.bar_output.clone().unwrap_or_default())
@@ -155,7 +152,6 @@ impl SettingsPanel {
             static_path_state,
             slideshow_folder_state,
             interval_state,
-            dock_limit_state,
             bar_output_state,
             wallpaper_fit: settings.fit,
             wallpaper_mode: settings.mode,
@@ -750,34 +746,43 @@ impl SettingsPanel {
                 )
                 .finish(),
             )
-            .child(div().text_color(ink).text_size(px(12.0)).child("Fit:"))
             .child(
-                controls::segmented("wallpaper-fit", tokens)
-                    .with_choice(
-                        "fit-fill",
-                        "Fill",
-                        self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Fill,
-                        on_fit_fill,
-                    )
-                    .with_choice(
-                        "fit-fit",
-                        "Fit",
-                        self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Fit,
-                        on_fit_fit,
-                    )
-                    .with_choice(
-                        "fit-cover",
-                        "Cover",
-                        self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Cover,
-                        on_fit_cover,
-                    )
-                    .with_choice(
-                        "fit-center",
-                        "Center",
-                        self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Center,
-                        on_fit_center,
-                    )
-                    .finish(),
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_color(ink).text_size(px(12.0)).child("Fit"))
+                    .child(
+                        controls::segmented("wallpaper-fit", tokens)
+                            .with_choice(
+                                "fit-fill",
+                                "Fill",
+                                self.wallpaper_fit
+                                    == crate::services::wallpaper::WallpaperFit::Fill,
+                                on_fit_fill,
+                            )
+                            .with_choice(
+                                "fit-fit",
+                                "Fit",
+                                self.wallpaper_fit == crate::services::wallpaper::WallpaperFit::Fit,
+                                on_fit_fit,
+                            )
+                            .with_choice(
+                                "fit-cover",
+                                "Cover",
+                                self.wallpaper_fit
+                                    == crate::services::wallpaper::WallpaperFit::Cover,
+                                on_fit_cover,
+                            )
+                            .with_choice(
+                                "fit-center",
+                                "Center",
+                                self.wallpaper_fit
+                                    == crate::services::wallpaper::WallpaperFit::Center,
+                                on_fit_center,
+                            )
+                            .finish(),
+                    ),
             )
             .when(self.wallpaper_mode == WallpaperMode::Static, |page| {
                 page.child(
@@ -972,7 +977,7 @@ impl SettingsPanel {
             )
     }
 
-    /// One tuning setting: its value, steps down and up, a way back to auto,
+    /// One tuning setting: its value, slider, a way back to auto,
     /// and what the shell draws with it now.
     fn tuning_row(
         &self,
@@ -996,23 +1001,12 @@ impl SettingsPanel {
             Knob::Set(value) => format!("{value}{unit}"),
         };
         let label = tuning.label();
-        let step = |id: &'static str, text: &'static str, name: &'static str, up: bool| {
-            controls::ghost(id, tokens, ControlState::Resting)
-                .aria_label(format!("{name} {label}"))
-                .child(text)
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    let current = tuning.knob(&panel.appearance).value().unwrap_or(auto);
-                    let next = if up {
-                        current.saturating_add(tuning.step()).min(tuning.max())
-                    } else {
-                        current.saturating_sub(tuning.step())
-                    };
-                    *tuning.knob_mut(&mut panel.appearance) = Knob::Set(next);
-                    cx.notify();
-                }))
-        };
-        let (down_id, up_id, auto_id) = tuning.ids();
-        div()
+        let (slider_id, auto_id) = tuning.ids();
+        let set_level = cx.listener(move |panel, value: &u8, _, cx| {
+            *tuning.knob_mut(&mut panel.appearance) = Knob::Set(*value);
+            cx.notify();
+        });
+        controls::level_well(format!("{slider_id}-well"), tokens)
             .flex()
             .flex_col()
             .gap_1()
@@ -1031,8 +1025,6 @@ impl SettingsPanel {
                             .text_color(secondary)
                             .child(value),
                     )
-                    .child(step(down_id, "−", "Decrease", false))
-                    .child(step(up_id, "+", "Increase", true))
                     .child(
                         controls::ghost(
                             auto_id,
@@ -1052,6 +1044,14 @@ impl SettingsPanel {
                         })),
                     ),
             )
+            .child(controls::ranged_slider(
+                slider_id,
+                label,
+                Some(knob.value().unwrap_or(auto)),
+                0..=tuning.max(),
+                move |value, window, cx| set_level(&value, window, cx),
+                tokens,
+            ))
             .child(
                 div()
                     .text_size(px(12.0))
@@ -1069,21 +1069,19 @@ impl SettingsPanel {
     ) -> impl IntoElement {
         let (_, ink, secondary) = materials::frost_palette(tokens);
         let on_apply = cx.listener(|panel, _, _, cx| {
-            let limit = panel.dock_limit_state.read(cx).value().trim().to_string();
-            match limit.parse::<u32>() {
-                Ok(value) => {
-                    panel.shell_settings.dock_max_items = value;
-                    let output = panel.bar_output_state.read(cx).value().trim().to_owned();
-                    panel.shell_settings.bar_output = (!output.is_empty()).then_some(output);
-                    panel.apply_pending_config(cx);
-                }
-                Err(_) => {
-                    panel.status = Some("Error: the dock item limit must be a number".to_owned());
-                    cx.notify();
-                }
-            }
+            let output = panel.bar_output_state.read(cx).value().trim().to_owned();
+            panel.shell_settings.bar_output = (!output.is_empty()).then_some(output);
+            panel.apply_pending_config(cx);
         });
 
+        let dock_max_items = self
+            .shell_settings
+            .dock_max_items
+            .clamp(1, u32::from(MAX_DOCK_ITEMS)) as u8;
+        let set_dock_limit = cx.listener(|panel, value: &u8, _, cx| {
+            panel.shell_settings.dock_max_items = u32::from(*value);
+            cx.notify();
+        });
         let clock_24 = self.shell_settings.clock_format;
         let date_display = self.shell_settings.date_display;
         let on_clock_24 = cx.listener(move |panel, _, _, cx| {
@@ -1331,7 +1329,7 @@ impl SettingsPanel {
                     ),
             )
             .child(
-                div()
+                controls::level_well("dock-item-limit-well", tokens)
                     .flex()
                     .flex_col()
                     .gap_2()
@@ -1339,9 +1337,16 @@ impl SettingsPanel {
                         div()
                             .text_color(ink)
                             .text_size(px(12.0))
-                            .child("Dock items (1-20):"),
+                            .child(format!("Dock items · {dock_max_items}")),
                     )
-                    .child(text_field(&self.dock_limit_state, tokens, window, cx)),
+                    .child(controls::ranged_slider(
+                        "dock-item-limit",
+                        "Dock items",
+                        Some(dock_max_items),
+                        1..=MAX_DOCK_ITEMS,
+                        move |value, window, cx| set_dock_limit(&value, window, cx),
+                        tokens,
+                    )),
             )
             .child(toggle_row(
                 "Keyboard layout",
@@ -1450,24 +1455,11 @@ impl Tuning {
         }
     }
 
-    /// The element ids of the decrease, increase, and auto buttons.
-    fn ids(self) -> (&'static str, &'static str, &'static str) {
+    fn ids(self) -> (&'static str, &'static str) {
         match self {
-            Self::GlassOpacity => (
-                "glass-opacity-down",
-                "glass-opacity-up",
-                "glass-opacity-auto",
-            ),
-            Self::FrostOpacity => (
-                "frost-opacity-down",
-                "frost-opacity-up",
-                "frost-opacity-auto",
-            ),
-            Self::MinCornerRadius => (
-                "min-corner-radius-down",
-                "min-corner-radius-up",
-                "min-corner-radius-auto",
-            ),
+            Self::GlassOpacity => ("glass-opacity", "glass-opacity-auto"),
+            Self::FrostOpacity => ("frost-opacity", "frost-opacity-auto"),
+            Self::MinCornerRadius => ("min-corner-radius", "min-corner-radius-auto"),
         }
     }
 
@@ -1475,13 +1467,6 @@ impl Tuning {
         match self {
             Self::GlassOpacity | Self::FrostOpacity => "%",
             Self::MinCornerRadius => " px",
-        }
-    }
-
-    fn step(self) -> u8 {
-        match self {
-            Self::GlassOpacity | Self::FrostOpacity => 5,
-            Self::MinCornerRadius => 1,
         }
     }
 

@@ -378,6 +378,11 @@ impl gpui_kit::Render for LauncherView {
                         MaterialType::Utility,
                         tokens,
                     );
+                    let (pressed_background, _, _) = materials::resolve_style(
+                        ControlState::Pressed,
+                        MaterialType::Utility,
+                        tokens,
+                    );
                     let shell_entity = shell.clone();
                     let entry_id = item.id.clone();
                     let pin_id = item.id.clone();
@@ -446,7 +451,6 @@ impl gpui_kit::Render for LauncherView {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .bg(if selected { background } else { resting })
                         .border_1()
                         .border_color(if selected || tokens.preferences().high_contrast {
                             border.unwrap_or(resting)
@@ -457,9 +461,6 @@ impl gpui_kit::Render for LauncherView {
                         .text_size(px(14.0))
                         .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
                         .cursor_pointer()
-                        .when(!selected, |row| {
-                            row.hover(move |style| style.bg(hover_background))
-                        })
                         .on_click(on_launch)
                         .on_mouse_down(MouseButton::Right, move |_, window, cx| {
                             // Pinning leaves the keyboard in the query.
@@ -483,6 +484,12 @@ impl gpui_kit::Render for LauncherView {
                                     .child("Pinned"),
                             )
                         });
+                    let faces = if selected {
+                        [background; 3]
+                    } else {
+                        [resting, hover_background, pressed_background]
+                    };
+                    let row = controls::control_face(row, radius, tokens, faces);
                     controls::focus_ring(row, radius, tokens)
                 })
                 .collect::<Vec<_>>()
@@ -550,7 +557,11 @@ impl gpui_kit::Render for LauncherView {
                     .text_size(px(11.0))
                     .child("Enter launch · Right-click pin · Escape close"),
             );
-        self.motion.panel(window, &tokens, content)
+        let backdrop = self
+            .shell
+            .read(cx)
+            .refraction_backdrop(LAUNCHER_NAMESPACE, &tokens);
+        self.motion.panel(window, &tokens, content, backdrop, cx)
     }
 }
 

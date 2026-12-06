@@ -288,6 +288,10 @@ impl Tokens {
     }
 
     /// The share of the surrounding rim carried by a control's highlight.
+    pub(super) fn draws_on_bar(&self) -> bool {
+        self.bar_lighting
+    }
+
     pub(super) fn control_light(&self) -> f32 {
         let lighting = self.controls.lighting;
         let (rim, share) = if self.bar_lighting {

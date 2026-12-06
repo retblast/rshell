@@ -149,6 +149,82 @@ fn test_ui_settings_toggle_settings_tuning_knobs_apply_to_the_tokens_and_save(
 }
 
 #[gpui_kit::test]
+fn test_ui_settings_ranged_slider_keeps_auto_and_accepts_keyboard_steps(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("settings-ranged-sliders");
+        let shell = create_shell(cx, &config_path)?;
+        let (menu, panel) = open_settings(cx, &shell)?;
+        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        click_control(&mut menu, "page-appearance")?;
+        scroll_to_control(&mut menu, "min-corner-radius-auto")?;
+
+        // -- Exec & Check
+        click_control(&mut menu, "min-corner-radius-auto")?;
+        press_key(&mut menu, "tab");
+        press_key(&mut menu, "end");
+        let radius = |menu: &mut gpui_kit::VisualTestContext| {
+            menu.read(|cx| panel.read(cx).appearance.min_corner_radius)
+        };
+        let maximum = crate::services::shell_config::MAX_MIN_CORNER_RADIUS;
+        assert_eq!(radius(&mut menu), Knob::Set(maximum));
+        press_key(&mut menu, "left");
+        assert_eq!(radius(&mut menu), Knob::Set(maximum - 1));
+        let saved = apply_settings(&mut menu, &shell, &panel)?;
+        assert_eq!(saved.appearance.min_corner_radius, Knob::Set(maximum - 1));
+        scroll_to_control(&mut menu, "min-corner-radius-auto")?;
+        click_control(&mut menu, "min-corner-radius-auto")?;
+        assert_eq!(radius(&mut menu), Knob::Auto);
+
+        remove_scenario_files(&config_path);
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
+fn test_ui_settings_ranged_slider_drag_updates_only_its_source(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        use gpui_kit::{Modifiers, MouseButton, point};
+
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("settings-slider-drag");
+        let shell = create_shell(cx, &config_path)?;
+        let (menu, panel) = open_settings(cx, &shell)?;
+        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        click_control(&mut menu, "page-appearance")?;
+        scroll_to_control(&mut menu, "frost-opacity")?;
+        let bounds = menu
+            .debug_bounds("frost-opacity")
+            .ok_or("Should draw the Frost opacity slider")?;
+        let center = bounds.center();
+        let end = point(bounds.right() - px(18.), center.y);
+        let modifiers = Modifiers::default();
+
+        // -- Exec
+        menu.simulate_mouse_down(center, MouseButton::Left, modifiers);
+        menu.simulate_mouse_move(
+            center + point(px(14.), px(0.)),
+            MouseButton::Left,
+            modifiers,
+        );
+        menu.simulate_mouse_move(end, MouseButton::Left, modifiers);
+        menu.simulate_mouse_up(end, MouseButton::Left, modifiers);
+        menu.run_until_parked();
+
+        // -- Check
+        let appearance = menu.read(|cx| panel.read(cx).appearance);
+        assert!(matches!(appearance.frost_opacity, Knob::Set(value) if value >= 90));
+        assert_eq!(appearance.glass_opacity, Knob::Auto);
+        assert_eq!(appearance.min_corner_radius, Knob::Auto);
+
+        remove_scenario_files(&config_path);
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
 fn test_ui_settings_toggle_settings_click_and_key_press_each_flip_a_toggle_and_the_setting_changes(
     cx: &mut TestAppContext,
 ) {
