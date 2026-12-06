@@ -12,6 +12,7 @@
 //! only with a successful result.
 
 use crate::Error;
+use crate::services::output_router::Area;
 use crate::services::wallpaper::{
     ImageRegion, WallpaperFit, WallpaperMode, WallpaperSettings, folder_seed, measure_backdrop,
     scan_images, shuffle_images,
@@ -46,6 +47,9 @@ pub struct DecodedWallpaper {
     pub width: u32,
     pub height: u32,
     pub accent: Option<crate::theme::Color>,
+
+    /// A uniform wallpaper has no detail for refraction to move.
+    pub uniform: bool,
 }
 
 fn wallpaper_accent(pixels: &[u8]) -> Option<crate::theme::Color> {
@@ -79,6 +83,130 @@ impl DecodedWallpaper {
     /// region, millions for a large one, so call it off the GPUI thread.
     pub fn backdrop(&self, region: ImageRegion) -> Option<crate::theme::Backdrop> {
         measure_backdrop(self.render_image.as_bytes(0)?, self.width, region)
+    }
+}
+
+/// An unobstructed wallpaper and the position of a surface over it.
+#[derive(Clone)]
+pub(crate) struct RefractionBackdrop {
+    pub wallpaper: DecodedWallpaper,
+    pub fit: WallpaperFit,
+    pub output: [i32; 2],
+    pub surface: Area,
+    pub sample: Area,
+    pub occlusions: Vec<Area>,
+}
+
+impl PartialEq for RefractionBackdrop {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.wallpaper.render_image, &other.wallpaper.render_image)
+            && self.fit == other.fit
+            && self.output == other.output
+            && self.surface == other.surface
+            && self.sample == other.sample
+            && self.occlusions == other.occlusions
+    }
+}
+
+impl RefractionBackdrop {
+    /// Prepare the transparent edge image off the UI thread. The shared
+    /// outline supplies the same corners and nub as the tint and shadow.
+    pub(crate) fn edge_image(
+        &self,
+        outline: &[[f32; 2]],
+        size: [u32; 2],
+        scale: f32,
+        optics: [f32; 3],
+    ) -> Option<std::sync::Arc<gpui_kit::RenderImage>> {
+        let [width, height] = size;
+        let [band, shift, opacity] = optics;
+        let [image_width, image_height] = [self.wallpaper.width, self.wallpaper.height];
+        let placement = self
+            .fit
+            .placement(self.output, [image_width, image_height])?;
+        self.fit
+            .image_region(self.output, [image_width, image_height], self.sample)?;
+        let wallpaper = self.wallpaper.render_image.as_bytes(0)?;
+        let covered = |[x, y]: [f32; 2]| {
+            self.occlusions.iter().any(|area| {
+                x >= area.x as f32
+                    && x < (area.x + area.width) as f32
+                    && y >= area.y as f32
+                    && y < (area.y + area.height) as f32
+            })
+        };
+        let mut image = image::RgbaImage::new(width, height);
+        let mut crossings = Vec::new();
+        let mut nearest = vec![(band * band, [0., 0.]); width as usize];
+        for y in 0..height {
+            let py = (y as f32 + 0.5) / scale;
+            crossings.clear();
+            nearest.fill((band * band, [0., 0.]));
+            for (&[ax, ay], &[bx, by]) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+                let (dx, dy) = (bx - ax, by - ay);
+                if (ay <= py && py < by) || (by <= py && py < ay) {
+                    crossings.push(ax + (py - ay) / dy * dx);
+                }
+                if py < ay.min(by) - band || py > ay.max(by) + band {
+                    continue;
+                }
+                let squared_length = dx * dx + dy * dy;
+                if squared_length == 0. {
+                    continue;
+                }
+                let start = ((ax.min(bx) - band) * scale).floor() as usize;
+                let end = (((ax.max(bx) + band) * scale).ceil() as usize).min(nearest.len());
+                for (x, (distance, normal)) in nearest.iter_mut().enumerate().take(end).skip(start)
+                {
+                    let px = (x as f32 + 0.5) / scale;
+                    let along = (((px - ax) * dx + (py - ay) * dy) / squared_length).clamp(0., 1.);
+                    let (nx, ny) = (ax + along * dx - px, ay + along * dy - py);
+                    let squared_distance = nx * nx + ny * ny;
+                    if squared_distance < *distance {
+                        *distance = squared_distance;
+                        *normal = if squared_distance > 0. {
+                            let length = squared_distance.sqrt();
+                            [nx / length, ny / length]
+                        } else {
+                            let length = squared_length.sqrt();
+                            [dy / length, -dx / length]
+                        };
+                    }
+                }
+            }
+            crossings.sort_unstable_by(f32::total_cmp);
+            for (x, &(distance, [nx, ny])) in nearest.iter().enumerate() {
+                if distance >= band * band {
+                    continue;
+                }
+                let px = (x as f32 + 0.5) / scale;
+                if crossings.partition_point(|edge| *edge <= px) % 2 == 0 {
+                    continue;
+                }
+                let weight = (1. - distance.sqrt() / band).powi(2);
+                let ray = shift * weight;
+                let point = [self.surface.x as f32 + px, self.surface.y as f32 + py];
+                let sample = [point[0] + nx * ray, point[1] + ny * ray];
+                let sample = std::array::from_fn(|axis| {
+                    sample[axis].clamp(0., self.output[axis] as f32 - 0.5)
+                });
+                if covered(point) || covered(sample) {
+                    continue;
+                }
+                let [sx, sy] = placement.image_point(sample);
+                let sx = sx.floor().clamp(0., (image_width - 1) as f32) as usize;
+                let sy = sy.floor().clamp(0., (image_height - 1) as f32) as usize;
+                let index = (sy * image_width as usize + sx) * 4;
+                let [b, g, r, alpha] = *wallpaper.get(index..index + 4)?.first_chunk::<4>()?;
+                if alpha == 255 {
+                    let alpha = (opacity * weight * 255.).round() as u8;
+                    image.put_pixel(x as u32, y, image::Rgba([b, g, r, alpha]));
+                }
+            }
+        }
+        Some(std::sync::Arc::new(gpui_kit::RenderImage::new(vec![
+            image::Frame::new(image),
+        ])))
     }
 }
 
@@ -444,8 +572,11 @@ fn prepare_wallpaper(mut pixels: image::RgbaImage) -> crate::Result<DecodedWallp
         return Err("wallpaper is empty".into());
     }
     let accent = wallpaper_accent(pixels.as_raw());
+    let first = *pixels.get_pixel(0, 0);
+    let mut uniform = true;
     // GPUI uploads render image bytes as BGRA.
     for pixel in pixels.pixels_mut() {
+        uniform &= *pixel == first;
         pixel.0.swap(0, 2);
     }
     Ok(DecodedWallpaper {
@@ -455,6 +586,7 @@ fn prepare_wallpaper(mut pixels: image::RgbaImage) -> crate::Result<DecodedWallp
         width,
         height,
         accent,
+        uniform,
     })
 }
 
@@ -468,6 +600,56 @@ mod tests {
     use crate::services::wallpaper::WallpaperSettings;
     use std::fs;
     use std::thread;
+
+    #[test]
+    fn test_services_wallpaper_runtime_edge_image_bends_pixels_inside_the_rounded_outline()
+    -> Result<()> {
+        // -- Setup & Fixtures
+        let wallpaper = prepare_wallpaper(image::RgbaImage::from_fn(96, 96, |x, y| {
+            image::Rgba([x as u8, y as u8, 0, 255])
+        }))?;
+        let mut source = RefractionBackdrop {
+            wallpaper,
+            fit: WallpaperFit::Fill,
+            output: [96, 96],
+            surface: Area::new(32, 30, 40, 40),
+            sample: Area::new(37, 35, 30, 30),
+            occlusions: Vec::new(),
+        };
+        let card = crate::theme::Card {
+            left: 8.,
+            top: 8.,
+            width: 24.,
+            height: 24.,
+            radius: 8.,
+            pointer: None,
+        };
+        let outline = card.outline();
+
+        // -- Exec
+        let image = source
+            .edge_image(&outline, [40, 40], 1., [6., 3., 0.51])
+            .ok_or("Should draw the edge image")?;
+        let pixels = image.as_bytes(0).ok_or("Should hold one frame")?;
+        let pixel = |x: usize, y: usize| &pixels[(40 * y + x) * 4..(40 * y + x + 1) * 4];
+        source.occlusions = vec![Area::new(37, 48, 1, 4)];
+        let shaded = source
+            .edge_image(&outline, [40, 40], 1., [6., 3., 0.51])
+            .ok_or("Should draw the unblocked part of the edge")?;
+        let masked = shaded.as_bytes(0).ok_or("Should hold one masked frame")?;
+
+        // -- Check
+        assert_eq!(pixel(8, 20), &[0, 50, 37, 109]);
+        assert!(pixel(11, 11)[3] > 0, "the curved edge has a visible band");
+        assert_eq!(pixel(8, 8), &[0; 4], "the outside corner stays clear");
+        assert_eq!(pixel(19, 20), &[0; 4], "the panel center stays clear");
+        let offset = (40 * 20 + 8) * 4;
+        assert_eq!(&masked[offset..offset + 4], &[0; 4]);
+        let offset = (40 * 11 + 11) * 4;
+        assert_eq!(&masked[offset..offset + 4], pixel(11, 11));
+
+        Ok(())
+    }
     use std::time::Duration;
 
     #[test]

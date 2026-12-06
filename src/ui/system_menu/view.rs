@@ -1803,10 +1803,13 @@ impl Render for SystemMenu {
             });
         let page_size = self.motion.content_size(window.viewport_size());
         let content = self.page_motion.page(window, &tokens, page_size, content);
+        let backdrop = self.shell.read(cx).refraction_backdrop(NAMESPACE, &tokens);
         self.motion.panel(
             window,
             &tokens,
             emerge::frost_surface(&tokens, cx).child(content),
+            backdrop,
+            cx,
         )
     }
 }

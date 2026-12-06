@@ -275,7 +275,8 @@ impl Render for ToastView {
             );
         }
         let content = self.content(&tokens, cx);
-        self.motion.panel(window, &tokens, content)
+        let backdrop = self.shell.read(cx).refraction_backdrop(NAMESPACE, &tokens);
+        self.motion.panel(window, &tokens, content, backdrop, cx)
     }
 }
 

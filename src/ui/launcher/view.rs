@@ -557,7 +557,11 @@ impl gpui_kit::Render for LauncherView {
                     .text_size(px(11.0))
                     .child("Enter launch · Right-click pin · Escape close"),
             );
-        self.motion.panel(window, &tokens, content)
+        let backdrop = self
+            .shell
+            .read(cx)
+            .refraction_backdrop(LAUNCHER_NAMESPACE, &tokens);
+        self.motion.panel(window, &tokens, content, backdrop, cx)
     }
 }
 

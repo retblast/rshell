@@ -21,8 +21,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::domain::WorkspaceId;
 use crate::services::state_sync::ConnectionStatus;
-use crate::theme::{ControlState, MaterialType, Tokens, controls, materials};
-use crate::ui::shell::ShellApp;
+use crate::theme::{Card, ControlState, MaterialType, Tokens, controls, materials};
+use crate::ui::shell::{BAR_NAMESPACE, ShellApp};
 use crate::ui::{emerge, system_menu};
 use system_menu::icon;
 
@@ -50,11 +50,31 @@ struct Chip {
 
 /// Render the bar.
 pub fn render(
-    shell: &ShellApp,
+    shell: &mut ShellApp,
     window: &mut Window,
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
     let tokens = shell.bar_tokens(window);
+    let bounds = Bounds::new(
+        point(px(0.), px(0.)),
+        size(window.viewport_size().width, px(BAR_HEIGHT)),
+    );
+    let backdrop = shell.refraction_backdrop(BAR_NAMESPACE, &tokens);
+    let refraction = shell.bar_refraction.image(
+        backdrop,
+        Card {
+            left: 0.,
+            top: 0.,
+            width: bounds.size.width.into(),
+            height: BAR_HEIGHT,
+            radius: 0.,
+            pointer: None,
+        },
+        bounds.size,
+        &tokens,
+        window,
+        cx,
+    );
     let settings = shell.shell_config().shell.clone();
     let chips = workspace_chips(shell);
     let (title, app_name) = focused_window(shell);
@@ -78,10 +98,15 @@ pub fn render(
 
     let (rim_dark, rim_light) =
         materials::panel_rim_lines(tokens.meniscus().glass.rim, tokens.fallbacks.edge, &tokens);
-    let bounds = Bounds::new(
-        point(px(0.), px(0.)),
-        size(window.viewport_size().width, px(BAR_HEIGHT)),
-    );
+    let tint = materials::bar_background(&tokens);
+    let refracts = refraction.is_some();
+    let backdrop = refraction.map(|refraction| {
+        div()
+            .absolute()
+            .inset_0()
+            .child(materials::refraction_layer(refraction))
+            .child(div().absolute().inset_0().bg(tint))
+    });
     let bar = shell.bar_light.track(
         div()
             .id("bar-light-input")
@@ -92,9 +117,10 @@ pub fn render(
             .items_center()
             .gap_2()
             .px_2()
-            .bg(materials::bar_background(&tokens))
+            .when(!refracts, |bar| bar.bg(tint))
             .border_b_1()
             .border_color(materials::bar_edge(&tokens))
+            .children(backdrop)
             .children(shell.bar_light.halo(0., &tokens))
             .children(rim_light.map(|light| shell.bar_light.rim(0., light, rim_dark)))
             .child(render_workspaces(&chips, &tokens, cx))

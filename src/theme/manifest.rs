@@ -619,6 +619,15 @@ impl Override for ControlLighting {
                 "level_well" => &mut self.level_well,
                 "press_light_travel" => &mut self.press_light_travel,
                 "button_glow_white" => &mut self.button_glow_white,
+                "refraction_opacity" => &mut self.refraction_opacity,
+                "refraction_width" => {
+                    self.refraction_width = length(key, value)?;
+                    return Ok(());
+                }
+                "refraction_shift" => {
+                    self.refraction_shift = length(key, value)?;
+                    return Ok(());
+                }
                 "press_offset" => {
                     self.press_offset = length(key, value)?;
                     return Ok(());

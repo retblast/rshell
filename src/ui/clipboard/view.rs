@@ -83,7 +83,11 @@ impl Render for ClipboardHistoryWindow {
                     .child("Clipboard History"),
             )
             .child(div().flex_1().min_h(px(0.)).child(self.page.clone()));
-        self.motion.panel(window, &tokens, content)
+        let backdrop = self
+            .shell
+            .read(cx)
+            .refraction_backdrop(CLIPBOARD_NAMESPACE, &tokens);
+        self.motion.panel(window, &tokens, content, backdrop, cx)
     }
 }
 

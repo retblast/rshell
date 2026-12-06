@@ -33,6 +33,7 @@ use crate::services::diagnostics::FailureHistory;
 use crate::services::popup_blur::{CardBlur, Mask as BlurMask, Placement as BlurPlacement};
 use crate::theme::materials::FrostDepth;
 use crate::theme::{Card, CubicBezier, Margin, Tokens, controls, materials};
+use crate::ui::emerge::RefractionPaint;
 use crate::ui::shell::{DeferredWindowRequest, PassivePointer, ShellApp, defer_window_open};
 use crate::ui::{bar, system_menu};
 
@@ -121,6 +122,7 @@ struct Pill {
 
     /// Frost's shadow, tint, and rims.
     depth: FrostDepth,
+    refraction: RefractionPaint,
 
     /// The compositor's blur behind the pill.
     blur: CardBlur,
@@ -300,6 +302,7 @@ impl ShellApp {
                         sized: None,
                         left: false,
                         depth: FrostDepth::passive(),
+                        refraction: RefractionPaint::default(),
                         blur: CardBlur::default(),
                         pointer,
                     }
@@ -523,9 +526,16 @@ impl Render for Pill {
         } else {
             &tokens
         };
+        let backdrop = (presence == 1.)
+            .then(|| shell.refraction_backdrop(NAMESPACE, pill_tokens))
+            .flatten();
+        let card = layout.card();
+        let refraction = self
+            .refraction
+            .image(backdrop, card, surface, pill_tokens, window, cx);
         let depth = self
             .depth
-            .element(layout.card(), surface, pill_tokens, window, None);
+            .element(card, surface, pill_tokens, window, None, refraction);
         let content = match &self.notice {
             Notice::Level { label, percent } => div()
                 .flex()

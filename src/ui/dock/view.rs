@@ -12,13 +12,13 @@ use gpui_kit::{
     size,
 };
 
-use crate::theme::{ControlState, DockMotion, MaterialType, Tokens, controls, materials};
+use crate::theme::{Card, ControlState, DockMotion, MaterialType, Tokens, controls, materials};
 use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
 use crate::ui::tooltip::{self, Edge};
 use crate::ui::{emerge, system_menu};
 
 /// The layer-shell namespace of the dock.
-const NAMESPACE: &str = "rshell-dock";
+pub(in crate::ui) const NAMESPACE: &str = "rshell-dock";
 const TILE_WIDTH: u32 = 44;
 const DOCK_HEIGHT: f32 = 60.;
 const DOCK_BOTTOM: f32 = 12.;
@@ -160,6 +160,7 @@ impl ShellApp {
                     let subscription = cx.observe(&shell, |_, _, cx| cx.notify());
                     Dock {
                         light: materials::SurfaceLight::default(),
+                        refraction: emerge::RefractionPaint::default(),
                         shell,
                         surface,
                         edge_reveal,
@@ -202,6 +203,7 @@ impl ShellApp {
 
 struct Dock {
     light: materials::SurfaceLight,
+    refraction: emerge::RefractionPaint,
     shell: Entity<ShellApp>,
     surface: Surface,
 
@@ -439,6 +441,21 @@ impl Render for Dock {
             ));
         }
         let bounds = Bounds::new(gpui_kit::point(px(0.), px(0.)), window.viewport_size());
+        let refraction = self.refraction.image(
+            shell.refraction_backdrop(NAMESPACE, &tokens),
+            Card {
+                left: 0.,
+                top: 0.,
+                width: bounds.size.width.into(),
+                height: bounds.size.height.into(),
+                radius,
+                pointer: None,
+            },
+            bounds.size,
+            &tokens,
+            window,
+            cx,
+        );
         let dock = self
             .light
             .track(dock.id("dock-light-input"), bounds, &tokens);
@@ -453,6 +470,7 @@ impl Render for Dock {
                 self.light.clone(),
                 (rim.1.is_some() && fill.a < 1.)
                     .then_some(tokens.meniscus().droplet.rim_light.width),
+                refraction,
                 div()
                     .relative()
                     .size_full()

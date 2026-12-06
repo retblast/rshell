@@ -147,6 +147,14 @@ impl ShellApp {
         self.surface_tokens(BAR_NAMESPACE, self.bar_output(), window)
     }
 
+    pub(in crate::ui) fn refraction_backdrop(
+        &self,
+        namespace: &str,
+        tokens: &Tokens,
+    ) -> Option<crate::services::wallpaper_runtime::RefractionBackdrop> {
+        self.backdrops.refraction(namespace, tokens)
+    }
+
     /// The tokens the bar is moving to, for reporting what it draws.
     pub fn bar_backdrop_tokens(&self) -> Tokens {
         self.backdrop_tokens(BAR_NAMESPACE, self.bar_output()).0
@@ -163,7 +171,7 @@ impl ShellApp {
     /// surface again if a backdrop `changed`.
     pub(super) fn backdrops_updated(&mut self, changed: bool, cx: &mut Context<Self>) {
         self.session
-            .poll_surfaces(self.backdrops.window_can_change_tint());
+            .poll_surfaces(self.backdrops.window_can_change_backdrop(&self.tokens));
         for (generation, wallpaper, region) in self.backdrops.take_queued() {
             let measuring = cx
                 .background_executor()

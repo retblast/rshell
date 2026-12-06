@@ -805,6 +805,7 @@ pub fn rimmed(
     (dark, light): (Rgba, Option<Rgba>),
     direction: SurfaceLight,
     edge_band: Option<f32>,
+    refraction: Option<Arc<RenderImage>>,
     content: impl IntoElement,
 ) -> gpui_kit::Div {
     let (dark, light) = match (edge_band, light) {
@@ -814,14 +815,16 @@ pub fn rimmed(
         }
         _ => (dark, light),
     };
+    let painted = edge_band.is_some() || refraction.is_some();
     div()
         .size_full()
         .relative()
         .rounded(px(radius))
-        .when(edge_band.is_none(), |surface| surface.bg(fill))
+        .when(!painted, |surface| surface.bg(fill))
         .border_1()
         .border_color(dark)
-        .children(edge_band.map(|band| {
+        .children(refraction.map(refraction_layer))
+        .children(painted.then(|| {
             canvas(
                 |_, _, _| (),
                 move |bounds, _, window, _| {
@@ -833,7 +836,7 @@ pub fn rimmed(
                         radius,
                         pointer: None,
                     };
-                    paint_tint(window, bounds.origin, &card.outline(), fill, Some(band));
+                    paint_tint(window, bounds.origin, &card.outline(), fill, edge_band);
                 },
             )
             .absolute()
@@ -842,6 +845,20 @@ pub fn rimmed(
         }))
         .children(light.map(|light| drawn_surface_rim(radius, light, dark, direction)))
         .child(content)
+}
+
+pub(crate) fn refraction_layer(image: Arc<RenderImage>) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| paint_refraction(window, bounds, image),
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
+fn paint_refraction(window: &mut Window, bounds: Bounds<Pixels>, image: Arc<RenderImage>) {
+    let _ = window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
 }
 
 #[derive(Clone, Copy)]
@@ -992,6 +1009,7 @@ impl FrostDepth {
         tokens: &Tokens,
         window: &mut Window,
         press: Option<Rc<Cell<controls::PressVisual>>>,
+        refraction: Option<Arc<RenderImage>>,
     ) -> impl IntoElement + use<> {
         let frost = tokens.meniscus().frost;
         let outline = card.outline();
@@ -1061,6 +1079,11 @@ impl FrostDepth {
                         0,
                         false,
                     );
+                }
+                if face == outer
+                    && let Some(image) = refraction
+                {
+                    paint_refraction(window, bounds, image);
                 }
                 paint_tint(window, bounds.origin, outline, tint, None);
                 if high_contrast {

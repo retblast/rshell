@@ -48,6 +48,8 @@ When the file has an error, rshell uses the built-in tokens, logs a warning, and
 
 A `shadow` is `{ key = { sigma, y, color }, contact = { sigma, y, color } }`, and the pressed droplet's and slider track's shadows are each one `{ sigma, y, color }` layer.
 
+Under `[controls.lighting]`, `refraction_width` is the inside edge band, `refraction_shift` is the maximum outward sample displacement, and `refraction_opacity` is the maximum strength of the sample. The defaults are 6 px, 3 px, and 51%.
+
 Use the shared `theme::controls` builders for action buttons, ghost tools, sliders, and segmented controls. Use `control_face` for an interactive list row or a bar control that defines its own layout, `field` for paper inputs, and `level_well` around labeled level controls. The level track is shared by sliders and meter-only OSDs. They supply press depth, pointer lighting, selection motion, and keyboard focus. The controls still accept older `droplet.pressed` geometry keys and `controls.slider.stretch` in manifests. The shadow and `controls.lighting.press_shade` set the pressed look. The control face recedes with `press_offset`. The panel face uses the shallower `panel_press_offset`.
 A button reflects a broad, soft light clipped to its face. A slider thumb keeps a compact highlight. The cursor highlight sweeps away from the pressed side. Cursor halo is off by default. Turn it on in Settings, then select Apply Appearance. It is stored as `appearance.cursor_halo` in `shell.json`. The halo radius and opacity are independent of the compositor's blur.
 
