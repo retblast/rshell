@@ -237,7 +237,6 @@ pub fn control(
         .text_size(px(12.))
         .border_1()
         .border_color(edge.unwrap_or(background))
-        .cursor_pointer()
         .focusable()
         .tab_index(0)
         .when(selected, |control| {
@@ -360,6 +359,7 @@ pub(super) fn light_angle([x, y]: [f32; 2]) -> f32 {
 
 #[derive(Clone, Default)]
 pub(crate) struct SurfaceLight {
+    rim_reach: Option<f32>,
     motion: Rc<Cell<Option<LightMove>>>,
     visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
     halo_visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
@@ -386,6 +386,11 @@ impl LightMove {
 }
 
 impl SurfaceLight {
+    pub(crate) fn with_rim_reach(mut self, reach: f32) -> Self {
+        self.rim_reach = Some(reach);
+        self
+    }
+
     /// Follow the cursor sampled on the surface's output without taking input.
     pub(crate) fn follow_output(
         &self,
@@ -443,12 +448,22 @@ impl SurfaceLight {
     }
 
     fn aim(&self, target: [f32; 2], duration: Duration, window: &mut Window) {
+        self.aim_from(REST_LIGHT, target, duration, window);
+    }
+
+    pub(super) fn aim_from(
+        &self,
+        rest: [f32; 2],
+        target: [f32; 2],
+        duration: Duration,
+        window: &mut Window,
+    ) {
         let now = Instant::now();
         let previous = self.motion.get();
-        if previous.map_or(REST_LIGHT, |motion| motion.to) == target {
+        if previous.map_or(rest, |motion| motion.to) == target {
             return;
         }
-        let from = previous.map_or(REST_LIGHT, |motion| motion.position(now));
+        let from = previous.map_or(rest, |motion| motion.position(now));
         self.motion.set(Some(LightMove {
             from,
             to: target,
@@ -459,8 +474,12 @@ impl SurfaceLight {
     }
 
     pub(super) fn position(&self, window: &mut Window) -> [f32; 2] {
+        self.position_from(REST_LIGHT, window)
+    }
+
+    pub(super) fn position_from(&self, rest: [f32; 2], window: &mut Window) -> [f32; 2] {
         let Some(motion) = self.motion.get() else {
-            return REST_LIGHT;
+            return rest;
         };
         let now = Instant::now();
         if now.duration_since(motion.start) < motion.duration {
@@ -588,24 +607,28 @@ pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
             },
             dark,
         ));
-    let gain = f32::from(tokens.controls.lighting.nested_rim.percent()) / 100.;
+    let lighting = tokens.controls.lighting;
+    let gain = f32::from(lighting.nested_rim.percent()) / 100.;
     lit_edge(
         row,
         tokens,
         false,
         move |bounds, position, _, window, cx| {
             let outline = rounded_outline(bounds, radius);
-            let edge = depth::inset(&outline, 0.5);
             let light = Rgba {
                 a: light.a * gain * controls::rim_light_scale(window, cx),
                 ..light
             };
-            if let Ok(path) = outline_path(bounds.origin, &edge, PathBuilder::stroke(px(1.))) {
-                window.paint_path(
-                    path,
-                    rim_gloss(light, Rgba { a: 0., ..light }, light_angle(position)),
-                );
+            RimLight {
+                origin: bounds.origin,
+                center: [
+                    f32::from(bounds.size.width) * position[0],
+                    f32::from(bounds.size.height) * position[1],
+                ],
+                reach: lighting.rim_light_reach,
+                color: light,
             }
+            .paint(&outline, 1., window);
         },
     )
 }
@@ -700,12 +723,25 @@ fn drawn_surface_rim(
     canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
-            let angle = light_angle(direction.position(window));
+            let position = direction.position(window);
             let light = Rgba {
                 a: light.a * controls::rim_light_scale(window, cx),
                 ..light
             };
             let outline = rounded_outline(bounds, radius);
+            if let Some(reach) = direction.rim_reach {
+                RimLight {
+                    origin: bounds.origin,
+                    center: [
+                        f32::from(bounds.size.width) * position[0],
+                        f32::from(bounds.size.height) * position[1],
+                    ],
+                    reach,
+                    color: light,
+                }
+                .paint(&outline, 1., window);
+                return;
+            }
             let points: Vec<_> = depth::inset(&outline, 0.5)
                 .into_iter()
                 .map(|[x, y]| bounds.origin + point(px(x), px(y)))
@@ -713,7 +749,7 @@ fn drawn_surface_rim(
             let mut path = PathBuilder::stroke(px(1.));
             path.add_polygon(&points, true);
             if let Ok(path) = path.build() {
-                window.paint_path(path, rim_gloss(light, dark, angle));
+                window.paint_path(path, rim_gloss(light, dark, light_angle(position)));
             }
         },
     )
@@ -741,34 +777,61 @@ fn outline_path(
     path.build()
 }
 
-/// Sweep one continuous highlight across the curved outline.
-fn paint_edge_glint(
-    window: &mut Window,
-    path: gpui_kit::Path<Pixels>,
-    light: Rgba,
-    position: [f32; 2],
-) {
-    window.paint_path(
-        path,
-        rim_gloss(light, Rgba { a: 0., ..light }, light_angle(position)),
-    );
+struct RimLight {
+    origin: Point<Pixels>,
+    center: [f32; 2],
+    reach: f32,
+    color: Rgba,
 }
 
-pub(super) fn paint_inset_shade(
-    window: &mut Window,
-    bounds: Bounds<Pixels>,
-    radius: f32,
-    inset: f32,
-    fill: Background,
-) {
-    let outline = rounded_outline(bounds, radius);
-    let mut inner = outline_points(bounds.origin, &depth::inset(&outline, inset));
-    inner.reverse();
-    let mut path = PathBuilder::fill();
-    path.add_polygon(&outline_points(bounds.origin, &outline), true);
-    path.add_polygon(&inner, true);
-    if let Ok(path) = path.build() {
-        window.paint_path(path, fill);
+impl RimLight {
+    /// Follow the outline continuously through the sides, corners, and nub.
+    /// Batch strips by brightness so a long edge needs only a few paint calls.
+    fn paint(&self, outline: &[[f32; 2]], width: f32, window: &mut Window) {
+        const LEVELS: usize = 10;
+        if self.reach <= 0. || self.color.a <= 0. {
+            return;
+        }
+        let inset = depth::inset(outline, width);
+        let mut paths: [PathBuilder; LEVELS] = std::array::from_fn(|_| PathBuilder::fill());
+        let point_at =
+            |a: [f32; 2], b: [f32; 2], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        for (index, &a) in outline.iter().enumerate() {
+            let next = (index + 1) % outline.len();
+            let b = outline[next];
+            let pieces = ((b[0] - a[0]).hypot(b[1] - a[1]) / 6.).ceil().max(1.) as usize;
+            for piece in 0..pieces {
+                let from = piece as f32 / pieces as f32;
+                let to = (piece + 1) as f32 / pieces as f32;
+                let [x, y] = point_at(a, b, (from + to) / 2.);
+                let distance = (x - self.center[0]).hypot(y - self.center[1]);
+                let amount = (1. - distance / self.reach).max(0.).powi(2);
+                let level = (amount * LEVELS as f32).round() as usize;
+                if level == 0 {
+                    continue;
+                }
+                let inner = |t| point_at(inset[index], inset[next], t);
+                let polygon = [
+                    point_at(a, b, from),
+                    point_at(a, b, to),
+                    inner(to),
+                    inner(from),
+                ];
+                let polygon = polygon.map(|[x, y]| self.origin + point(px(x), px(y)));
+                paths[level - 1].add_polygon(&polygon, true);
+            }
+        }
+        for (index, path) in paths.into_iter().enumerate() {
+            if let Ok(path) = path.build() {
+                window.paint_path(
+                    path,
+                    Rgba {
+                        a: self.color.a * (index + 1) as f32 / LEVELS as f32,
+                        ..self.color
+                    },
+                );
+            }
+        }
     }
 }
 
@@ -1080,9 +1143,7 @@ impl FrostDepth {
                         false,
                     );
                 }
-                if face == outer
-                    && let Some(image) = refraction
-                {
+                if let Some(image) = refraction {
                     paint_refraction(window, bounds, image);
                 }
                 paint_tint(window, bounds.origin, outline, tint, None);
@@ -1096,7 +1157,10 @@ impl FrostDepth {
                     }
                 } else {
                     if let Ok(path) = outline_path(bounds.origin, outline, PathBuilder::fill()) {
-                        paint_edge_glint(window, path, wash, REST_LIGHT);
+                        window.paint_path(
+                            path,
+                            rim_gloss(wash, Rgba { a: 0., ..wash }, light_angle(REST_LIGHT)),
+                        );
                     }
                     let position = direction.position(window);
                     let position = if light_travel > 0. {
@@ -1115,21 +1179,19 @@ impl FrostDepth {
                         a: light.a * controls::rim_light_scale(window, cx) * gain * opacity,
                         ..light
                     };
-                    let outer = outline_points(bounds.origin, outline);
-                    // The bands overlap at the silhouette. Fewer layers reach
-                    // the interior, so the light fades into the same frost.
+                    let mut rim = RimLight {
+                        origin: bounds.origin,
+                        center: [
+                            drawn.left + drawn.width * position[0],
+                            drawn.top + drawn.height * position[1],
+                        ],
+                        reach: lighting.rim_light_reach,
+                        color: light,
+                    };
+                    // The narrowest band carries the strongest reflection.
                     for step in 1..=3 {
-                        let mut inner = outline_points(
-                            bounds.origin,
-                            &depth::inset(outline, band * step as f32),
-                        );
-                        inner.reverse();
-                        let mut brush = PathBuilder::fill();
-                        brush.add_polygon(&outer, true);
-                        brush.add_polygon(&inner, true);
-                        if let Ok(path) = brush.build() {
-                            paint_edge_glint(window, path, light, position);
-                        }
+                        rim.paint(outline, band * step as f32, window);
+                        rim.color.a *= 0.5;
                     }
                 }
             },

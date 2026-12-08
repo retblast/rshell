@@ -43,7 +43,7 @@ h1,h2,h3,p{margin:0}h1,h2,h3{font-size:16px}p{line-height:1.5}section>:not(.edge
     #0000001a
 }
 input[type=range]{
-  appearance:none;width:100%;height:6px;margin:9px 0 2px;cursor:pointer;
+  appearance:none;width:100%;height:6px;margin:9px 0 2px;
   --thumb-size:18px;--thumb-x:27%;--thumb-y:30%;
   --thumb-body:linear-gradient(#fffffff0,#ffffff94);
   --thumb-face:
@@ -68,7 +68,7 @@ input[type=range]::-webkit-slider-thumb{
 }
 .current input[type=range]:active{--thumb-transform:scale(1.18)}
 .frost:has(button:hover:not(:disabled))::before,.frost:has(button:hover:not(:disabled)) .edge::after{opacity:.6}
-button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;cursor:pointer;color:inherit;min-height:30px}
+button{position:relative;--light-x:32%;--light-y:7%;font:inherit;font-weight:600;color:inherit;min-height:30px}
 button::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),#ffffff5c,transparent 45%);transition:opacity 90ms}
 button:hover:not(:disabled)::after{opacity:1}
 .drop{--tone:#fff8;--shine:#fffc;border-radius:999px;padding:5px 13px;border:1px solid transparent;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 65%),linear-gradient(#fffd,var(--tone));box-shadow:0 1px 6px #20364018;transition:filter 90ms,transform 130ms cubic-bezier(.2,1.5,.5,1);transform-origin:bottom}
@@ -86,10 +86,10 @@ button:disabled{opacity:.5;cursor:default;filter:none;transform:none}
 .paper-field{
   width:100%;padding:7px 10px;border:1px solid #82909c73;border-radius:8px;
   background:#f5f7faf0;color:inherit;box-shadow:inset 0 1px 2px #1c243014;
-  transition:border-color 150ms ease,box-shadow 150ms ease
+  transition:border-color 160ms cubic-bezier(.33,1,.68,1),box-shadow 160ms cubic-bezier(.33,1,.68,1)
 }
 .paper-field:focus{
-  outline:none;border-color:#3b82f6;box-shadow:0 0 0 2px #3b82f638
+  outline:none;border-color:#3b82f6;box-shadow:inset 0 1px 2px #1c243014,0 0 0 2px #3b82f638
 }
 .top-bar{grid-column:1/-1;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;padding:4px 10px;border-radius:3px;border-color:#20364038;color:#1b303d}
 .top-bar .tool{min-height:26px;padding:0 7px;white-space:nowrap}
@@ -120,7 +120,11 @@ main{max-width:880px;display:block}
 .preview-status{margin:0;font-size:12px}
 .preview-status:not(:empty){margin-top:8px}
 .modern .frost{--rim-core:#fff;--rim-falloff:#ffffff6b;--button-glint:color-mix(in srgb,var(--rim-falloff) 65%,transparent)}
-.modern .top-bar{--button-glint:var(--rim-falloff)}
+/* Meniscus defaults from theme::meniscus (logical pixels). Inner radii use the concentric rule. */
+.modern{--panel-radius:14px;--field-radius:10px;--group-radius:12px;--segment-radius:8px;--well-radius:6px}
+.modern :is(.card,.dock){border-radius:var(--panel-radius)}
+.modern .paper-field{border-radius:var(--field-radius)}
+.modern .top-bar{border-radius:0;--button-glint:var(--rim-falloff)}
 .modern .drop{--tone:#bfd9eb;--shine:#ffffff56;color:#173e59;border:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 70%),var(--tone);box-shadow:0 1px 5px #20364017;padding:5px 14px}
 .modern .danger{--tone:#ebccd1;color:#781c2d}
 .modern .drop:hover{filter:none}
@@ -154,13 +158,14 @@ main{max-width:880px;display:block}
 }
 .modern button:is(:active,[data-pressing]):not(:disabled)::before{opacity:1}
 .modern button:is(:active,[data-pressing]):not(:disabled)::after{opacity:.55}
-.modern .mode{position:relative;display:inline-grid;grid-template-columns:repeat(2,1fr);border:0;padding:4px;background:#233b4c15}
+.modern .mode{border-radius:var(--group-radius);position:relative;display:inline-grid;grid-template-columns:repeat(2,1fr);border:0;padding:4px;background:#233b4c15}
 .modern .mode::before{
   content:"";position:absolute;inset:4px auto 4px 4px;width:calc((100% - 10px) / 2);
-  border-radius:7px;background:#f0f6f8d9;box-shadow:0 1px 3px #263d5626;pointer-events:none;
+  border-radius:var(--segment-radius);background:#f0f6f8d9;box-shadow:0 1px 3px #263d5626;pointer-events:none;
   transform:translateX(0);transition:transform 260ms cubic-bezier(.65,0,.35,1)
 }
 .modern .mode:has(>button:last-child[aria-pressed=true])::before{transform:translateX(calc(100% + 2px))}
+.modern .mode .tool{border-radius:var(--segment-radius)}
 .modern .mode button[aria-pressed=true]{background:transparent;color:#173e59;box-shadow:none}
 @media(prefers-reduced-motion:reduce){
   .modern :is(button,input[type=range],.card){--pressure-transform:none}
@@ -170,7 +175,7 @@ main{max-width:880px;display:block}
   .modern .mode button{transition:background-color 120ms,box-shadow 120ms}
   .modern .mode button[aria-pressed=true]{background:#f0f6f8d9;box-shadow:0 1px 3px #263d5626}
 }
-.modern .edge{background:#e8f2f63d;--rim-core:#fffffff2;--rim-falloff:#ffffff45;box-shadow:0 2px 5px #253b4b1c}
+.modern .edge{border-radius:var(--well-radius);background:#e8f2f63d;--rim-core:#fffffff2;--rim-falloff:#ffffff45;box-shadow:0 2px 5px #253b4b1c}
 .modern .edge::before{background:linear-gradient(145deg,#ffffff38,#ffffff12 52%,#253b4b20)}
 /* Installed GPUI slider. Its fill is flat and the hover shine is narrow. */
 .modern .level-track{
@@ -585,8 +590,10 @@ function releasePress() {
 
 const proposedControls = document.querySelector('.modern');
 proposedControls.addEventListener('pointerdown', event => {
-  const control = event.target.closest(':is(button,input[type=range],.card):not(:disabled)') ??
-    (event.target.matches('.card') ? event.target : null);
+  const target = event.target.closest('button,input,textarea,select,a,[data-drag-handle]');
+  const control = target
+    ? target.matches(':is(button,input[type=range]):not(:disabled)') && target
+    : event.target.closest('.card');
   if (!control || event.button !== 0 || !event.isPrimary || press) return;
   const thumbSize = control.type === 'range' ? parseFloat(getComputedStyle(control).getPropertyValue('--thumb-size')) : 0;
   const strength = Number(getComputedStyle(control).getPropertyValue('--press-strength'));

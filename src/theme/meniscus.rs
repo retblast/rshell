@@ -603,6 +603,8 @@ pub struct ControlLighting {
     pub refraction_width: f32,
     pub refraction_shift: f32,
     pub refraction_opacity: Opacity,
+    /// Reach of the localized pointer reflection on frost, in px. §6.4
+    pub rim_light_reach: f32,
     pub panel_rim: Opacity,
     pub nested_rim: Opacity,
     pub button_share: Opacity,
@@ -1034,7 +1036,7 @@ impl Default for Controls {
                 inset: 2.,
                 off: black(10),
             },
-            segmented: Segmented { padding: 2. },
+            segmented: Segmented { padding: 4. },
             slider: Slider::default(),
             lighting: ControlLighting {
                 press_shade: Opacity::from_percent(22),
@@ -1050,6 +1052,7 @@ impl Default for Controls {
                 refraction_width: 6.,
                 refraction_shift: 3.,
                 refraction_opacity: Opacity::from_percent(51),
+                rim_light_reach: 125.,
                 panel_rim: Opacity::from_percent(41),
                 nested_rim: Opacity::from_percent(100),
                 button_share: Opacity::from_percent(65),

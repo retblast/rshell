@@ -404,12 +404,16 @@ impl Render for Dock {
                     )
                 });
             dock = dock.child(match path {
-                Some(path) => tile.child(
+                Some(path) => tile.child(controls::press_content(
                     img(gpui_kit::ImageSource::from(path))
                         .size(px(28.))
                         .object_fit(gpui_kit::ObjectFit::Contain),
-                ),
-                None => tile.child(system_menu::icon(IconName::AppWindow, ink).size(px(22.))),
+                    &tokens,
+                )),
+                None => tile.child(controls::press_content(
+                    system_menu::icon(IconName::AppWindow, ink).size(px(22.)),
+                    &tokens,
+                )),
             });
         }
         if show_launcher {
@@ -422,7 +426,10 @@ impl Render for Dock {
                     .when(!shell.launcher_visible(), |button| {
                         tooltip::attach(button, "dock-apps", "Apps".into(), cx)
                     })
-                    .child(system_menu::icon(IconName::Grid2x2, ink).size(px(22.))),
+                    .child(controls::press_content(
+                        system_menu::icon(IconName::Grid2x2, ink).size(px(22.)),
+                        &tokens,
+                    )),
                 cx,
                 move |_, bounds, window, cx| {
                     let viewport = window.viewport_size();
@@ -467,7 +474,9 @@ impl Render for Dock {
                 fill,
                 radius,
                 rim,
-                self.light.clone(),
+                self.light
+                    .clone()
+                    .with_rim_reach(tokens.controls.lighting.rim_light_reach),
                 (rim.1.is_some() && fill.a < 1.)
                     .then_some(tokens.meniscus().droplet.rim_light.width),
                 refraction,

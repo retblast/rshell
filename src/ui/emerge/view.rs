@@ -810,6 +810,7 @@ impl Emerge {
             }
         }
         // The content stays inside the inner rim, the card's outermost px.
+        let panel_content = content;
         let content = div()
             .id("frost-light-input")
             .absolute()
@@ -818,14 +819,18 @@ impl Emerge {
             .w(card.size.width)
             .h(card.size.height)
             .p(px(1.))
-            .occlude()
-            .child(content);
+            .occlude();
         let (content, press) = if blob.is_none() && !tokens.preferences().high_contrast {
-            let (content, press) =
-                crate::theme::controls::press_panel(content, card, shape.radius, tokens);
+            let (content, press) = crate::theme::controls::press_panel(
+                content,
+                panel_content,
+                card,
+                shape.radius,
+                tokens,
+            );
             (content, Some(press))
         } else {
-            (content, None)
+            (content.child(panel_content), None)
         };
         let refraction = self.refraction.image(
             backdrop.filter(|_| blob.is_none() && progress == 1.),

@@ -1556,5 +1556,5 @@ fn page_tab(
     .role(Role::Tab)
     .aria_selected(selected)
     .on_click(on_click)
-    .child(label.to_owned())
+    .child(controls::press_content(label.to_owned(), tokens))
 }

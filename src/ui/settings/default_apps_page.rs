@@ -293,8 +293,11 @@ impl Render for DefaultAppsPage {
                     .justify_between()
                     .gap_2()
                     .aria_label(format!("{label}, {}", row.value))
-                    .child(label)
-                    .child(div().min_w(px(0.)).truncate().child(row.value))
+                    .child(controls::press_content(label, &tokens))
+                    .child(controls::press_content(
+                        div().min_w(px(0.)).truncate().child(row.value),
+                        &tokens,
+                    ))
                     .when(row.enabled, |control| {
                         control.on_click(
                             cx.listener(move |page, _, _, cx| page.toggle_choices(category, cx)),
@@ -340,8 +343,13 @@ impl DefaultAppsPage {
             } else {
                 format!("{label}: {name}")
             })
-            .child(div().min_w(px(0.)).truncate().child(name))
-            .when(selected, |control| control.child("Default"))
+            .child(controls::press_content(
+                div().min_w(px(0.)).truncate().child(name),
+                tokens,
+            ))
+            .when(selected, |control| {
+                control.child(controls::press_content("Default", tokens))
+            })
             .when(!selected && enabled, |control| {
                 control.on_click(
                     cx.listener(move |page, _, _, cx| page.choose(category, id.clone(), cx)),

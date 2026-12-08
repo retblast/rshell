@@ -308,13 +308,11 @@ impl ToastView {
                 .child(system_menu::icon(IconName::Bell, ink)),
         )
         .child(
-            div()
-                .id("notification-toast-open")
+            crate::theme::controls::block_panel_press(div().id("notification-toast-open"))
                 .size_full()
                 .flex()
                 .flex_col()
                 .gap_1()
-                .cursor_pointer()
                 .child(
                     div()
                         .text_size(px(12.))

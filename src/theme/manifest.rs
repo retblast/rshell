@@ -640,6 +640,10 @@ impl Override for ControlLighting {
                     self.cursor_halo_radius = length(key, value)?;
                     return Ok(());
                 }
+                "rim_light_reach" => {
+                    self.rim_light_reach = length(key, value)?;
+                    return Ok(());
+                }
                 "panel_rim" => &mut self.panel_rim,
                 "nested_rim" => &mut self.nested_rim,
                 "button_share" => &mut self.button_share,

@@ -460,7 +460,6 @@ impl gpui_kit::Render for LauncherView {
                         .text_color(if selected { selected_ink } else { ink })
                         .text_size(px(14.0))
                         .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
-                        .cursor_pointer()
                         .on_click(on_launch)
                         .on_mouse_down(MouseButton::Right, move |_, window, cx| {
                             // Pinning leaves the keyboard in the query.

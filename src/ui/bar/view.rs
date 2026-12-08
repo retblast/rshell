@@ -123,7 +123,13 @@ pub fn render(
             .border_color(materials::bar_edge(&tokens))
             .children(backdrop)
             .children(shell.bar_light.halo(0., &tokens))
-            .children(rim_light.map(|light| shell.bar_light.rim(0., light, rim_dark)))
+            .children(rim_light.map(|light| {
+                shell
+                    .bar_light
+                    .clone()
+                    .with_rim_reach(tokens.controls.lighting.rim_light_reach)
+                    .rim(0., light, rim_dark)
+            }))
             .child(render_workspaces(&chips, &tokens, cx))
             .child(render_title(title, app_name, &tokens))
             .children(
@@ -254,16 +260,18 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         tokens,
         [bg, hover_bg, pressed_bg],
     )
-    .cursor_pointer()
     .on_click(on_click)
     .on_key_down(on_key)
     .when_some(chip.gaming, |chip, number| {
         chip.role(gpui_kit::Role::Button)
             .aria_label(format!("Gaming over workspace {number}"))
-            .child(icon(IconName::Joystick, text).size(px(BODY_SIZE)))
+            .child(controls::press_content(
+                icon(IconName::Joystick, text).size(px(BODY_SIZE)),
+                tokens,
+            ))
     })
     .when(chip.gaming.is_none(), |element| {
-        element.child(chip.label.clone())
+        element.child(controls::press_content(chip.label.clone(), tokens))
     });
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
@@ -470,7 +478,6 @@ fn render_status(
                 .child(
                     div()
                         .id("media-playpause")
-                        .cursor_pointer()
                         .on_click(on_click)
                         .aria_label(action_label)
                         .child(icon(

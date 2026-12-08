@@ -389,8 +389,13 @@ pub(in crate::ui) fn render_sensor_trigger(
         .when(!open, |control| {
             tooltip::attach(control, "sensors", "System sensors".into(), cx)
         })
-        .child(icon(IconName::Activity, materials::bar_inks(tokens).0))
-        .children(sensor_indicators(&shell.sensors));
+        .child(controls::press_content(
+            icon(IconName::Activity, materials::bar_inks(tokens).0),
+            tokens,
+        ))
+        .children(
+            sensor_indicators(&shell.sensors).map(|label| controls::press_content(label, tokens)),
+        );
     emerge::bar_trigger(
         "sensor-menu-fade",
         control,
@@ -887,16 +892,19 @@ impl SystemMenu {
                         .role(Role::Switch)
                         .aria_toggled(controls::toggled(enabled == Some(true)))
                         .aria_label(format!("{label}, {value}"))
-                        .child(label)
-                        .child(
+                        .child(controls::press_content(label, tokens))
+                        .child(controls::press_content(
                             div()
                                 .flex_1()
                                 .min_w(px(0.))
                                 .truncate()
                                 .text_right()
                                 .child(value),
-                        )
-                        .children(enabled.map(|on| controls::switch(on, tokens)))
+                            tokens,
+                        ))
+                        .children(enabled.map(|on| {
+                            controls::press_content(controls::switch(on, tokens), tokens)
+                        }))
                         .when_some(enabled.filter(|_| !pending), |button, enabled| {
                             button.on_click(cx.listener(move |view, _, _, cx| {
                                 let action = if id == "wifi" {
@@ -1129,7 +1137,7 @@ impl SystemMenu {
                                     ControlState::Resting,
                                 )
                                 .on_click(dismiss)
-                                .child("Dismiss"),
+                                .child(controls::press_content("Dismiss", tokens)),
                             ),
                     )
                     .child(
@@ -1170,7 +1178,7 @@ impl SystemMenu {
                     .children((count > 0).then(|| {
                         controls::ghost("mark-all-read", tokens, ControlState::Resting)
                             .on_click(mark_read)
-                            .child("Mark all read")
+                            .child(controls::press_content("Mark all read", tokens))
                     })),
             )
             .child(list)
@@ -1187,13 +1195,13 @@ impl SystemMenu {
             .child(emerge::trigger(
                 controls::ghost("show-system-sensors", tokens, ControlState::Resting)
                     .aria_label("System sensors")
-                    .child("Sensors"),
+                    .child(controls::press_content("Sensors", tokens)),
                 cx,
                 |view, bounds, _, cx| view.open_sensors(bounds, cx),
             ));
         row = row.child(emerge::trigger(
             controls::ghost("show-quick-controls", tokens, ControlState::Resting)
-                .child("Connections & power"),
+                .child(controls::press_content("Connections & power", tokens)),
             cx,
             |view, bounds, _, cx| view.open_quick_controls(bounds, cx),
         ));
@@ -1241,7 +1249,7 @@ impl SystemMenu {
                         let tokens = tokens.clone();
                         move |_, cx| tooltip::inline(label.into(), &tokens, cx)
                     })
-                    .child(icon(symbol, ink)),
+                    .child(controls::press_content(icon(symbol, ink), tokens)),
                 cx,
                 move |view, bounds, window, cx| {
                     match id {
@@ -1333,7 +1341,7 @@ impl SystemMenu {
         let mut list = controls::reveal_focus(list, &self.scrolls.tray_menu).child(
             controls::ghost("tray-menu-back", tokens, ControlState::Resting)
                 .child(icon(IconName::ArrowLeft, ink))
-                .child("Back")
+                .child(controls::press_content("Back", tokens))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.shell.update(cx, |shell, cx| {
                         let mut previous = history.clone();
@@ -1442,8 +1450,11 @@ impl SystemMenu {
                                 cx.notify();
                             })
                         }))
-                        .child(icon(IconName::Keyboard, ink))
-                        .child(layout)
+                        .child(controls::press_content(
+                            icon(IconName::Keyboard, ink),
+                            tokens,
+                        ))
+                        .child(controls::press_content(layout, tokens))
                 })),
         )
     }
@@ -1714,7 +1725,7 @@ impl Render for SystemMenu {
                         controls::ghost("close-system-menu", &tokens, ControlState::Resting)
                             .aria_label("Close system menu")
                             .on_click(cx.listener(|view, _, _, cx| view.close(cx)))
-                            .child(icon(IconName::X, ink)),
+                            .child(controls::press_content(icon(IconName::X, ink), &tokens)),
                     ),
             )
             .when_some(self.settings.clone(), |menu, settings| {
