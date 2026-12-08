@@ -260,6 +260,7 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         tokens,
         [bg, hover_bg, pressed_bg],
     )
+    .cursor_pointer()
     .on_click(on_click)
     .on_key_down(on_key)
     .when_some(chip.gaming, |chip, number| {
@@ -478,6 +479,7 @@ fn render_status(
                 .child(
                     div()
                         .id("media-playpause")
+                        .cursor_pointer()
                         .on_click(on_click)
                         .aria_label(action_label)
                         .child(icon(

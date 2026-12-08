@@ -607,7 +607,11 @@ pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) 
             control_face(control, radius, tokens, [fill, hovered, pressed])
         });
     if enabled {
-        focus_ring(control.focusable().tab_index(0), radius, tokens)
+        focus_ring(
+            control.cursor_pointer().focusable().tab_index(0),
+            radius,
+            tokens,
+        )
     } else {
         control
     }
@@ -789,6 +793,7 @@ fn segment(
         } else {
             edge.unwrap_or(fill)
         })
+        .cursor_pointer()
         .focusable()
         .tab_index(0)
         .when(chosen, |control| control.font_weight(FontWeight::BOLD));
@@ -824,6 +829,7 @@ pub fn droplet_button(
         .min_h(px(tokens.controls.target))
         .rounded_full()
         .shadow(droplet_shadow(tokens))
+        .cursor_pointer()
         .focusable()
         .tab_index(0)
         .active(|style| style.shadow(droplet_pressed_shadow(tokens)))
@@ -953,6 +959,7 @@ pub(crate) fn ranged_slider(
         .ml(px(-thumb_size / 2.))
         .size(px(thumb_size))
         .rounded_full()
+        .cursor_pointer()
         .child(pressure.thumb(thumb_size, style, tokens));
     let thumb = droplet_glint(thumb, style, tokens, true);
 
@@ -982,7 +989,7 @@ pub(crate) fn ranged_slider(
         .items_center()
         .when(value.is_some(), |slider| {
             pressure
-                .track(slider)
+                .track(slider.cursor_pointer())
                 .on_mouse_down(MouseButton::Left, on_down)
                 .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                 .on_drag_move(on_drag)

@@ -237,6 +237,7 @@ pub fn control(
         .text_size(px(12.))
         .border_1()
         .border_color(edge.unwrap_or(background))
+        .cursor_pointer()
         .focusable()
         .tab_index(0)
         .when(selected, |control| {
