@@ -4,7 +4,10 @@ type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions, prelude::*};
 
-use super::support::{BlankPane, create_shell, remove_scenario_files, run_scenario, scenario_path};
+use super::support::{
+    BlankPane, connect_with_windows, create_shell, remove_scenario_files, run_scenario,
+    scenario_path,
+};
 
 #[gpui_kit::test]
 fn test_ui_bar_gaming_notice_only_follows_a_confirmed_open_after_startup(cx: &mut TestAppContext) {
@@ -94,6 +97,73 @@ fn test_ui_bar_gaming_notice_only_follows_a_confirmed_open_after_startup(cx: &mu
         remove_scenario_files(&config_path);
         Ok(())
     });
+}
+
+#[gpui_kit::test]
+fn test_ui_bar_gaming_close_returns_the_focus_to_the_output_that_held_it(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        use crate::services::hyprland::{Monitor, Snapshot, Workspace};
+        use crate::services::session::SessionUpdate;
+
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("gaming-focus");
+        let shell = create_shell(cx, &config_path)?;
+        let queue = connect_with_windows(cx, &shell, &[]);
+        let mut crt = Monitor {
+            id: 0,
+            name: "HDMI-A-1".into(),
+            focused: true,
+            x: 0,
+            y: 0,
+            width: 1280,
+            height: 720,
+            scale: 1.,
+            active_workspace: Some(3),
+            gaming_open: true,
+        };
+        let update = |cx: &mut TestAppContext, update| {
+            cx.update(|cx| shell.update(cx, |shell, cx| shell.handle_update(update, cx)));
+        };
+        let monitors = |monitor: &Monitor| SessionUpdate::MonitorSnapshot {
+            session: 1,
+            monitors: Ok(vec![monitor.clone()]),
+        };
+
+        // -- Exec & Check
+        update(
+            cx,
+            SessionUpdate::Snapshot {
+                session: 1,
+                snapshot: Snapshot {
+                    monitors: vec![crt.clone()],
+                    workspaces: vec![Workspace {
+                        id: 3,
+                        name: "3".into(),
+                    }],
+                    active_workspace: Some(3),
+                    ..Snapshot::default()
+                },
+            },
+        );
+        assert!(
+            queue.take_monitor_focuses().is_empty(),
+            "an open Gaming workspace leaves the focus alone"
+        );
+
+        crt.gaming_open = false;
+        update(cx, monitors(&crt));
+        assert_eq!(queue.take_monitor_focuses(), vec!["HDMI-A-1"]);
+
+        update(cx, monitors(&crt));
+        assert!(
+            queue.take_monitor_focuses().is_empty(),
+            "a closed Gaming workspace returns the focus once"
+        );
+
+        remove_scenario_files(&config_path);
+        Ok(())
+    })
 }
 
 #[gpui_kit::test]
