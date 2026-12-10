@@ -1,6 +1,6 @@
 # Launcher
 
-The launcher is a centered, frosted panel that lists the installed XDG applications with icons, a `Search applications` field, and the hint row `Enter launch · Right-click pin · Escape close`. A user opens it, finds an app by name, and launches it, or closes it again without launching anything.
+The launcher is a centered, frosted panel that finds installed applications and indexed files. It can also calculate and copy a result, or display results from enabled D-Bus search providers.
 
 ## Sub-features
 
@@ -10,6 +10,8 @@ The launcher is a centered, frosted panel that lists the installed XDG applicati
 - `launcher-letter-tile` shows the first letter of the name on a tile for an entry that has no icon, or whose icon file cannot be drawn.
 - `launcher-try-exec` leaves out an entry whose `TryExec` program is not installed.
 - `launcher-search` narrows and ranks the list as the user types.
+- `launcher-calculator` evaluates arithmetic and copies the selected result.
+- `launcher-files` finds files indexed by LocalSearch when its service is available.
 - `launcher-select` moves the highlighted row with the arrow keys.
 - `launcher-tab` moves the keyboard with Tab and Shift+Tab from the search field through every row and back, shows the focus ring on the row that has it, launches that row with Enter or Space, and sends typing and Backspace on a row to the search field.
 - `launcher-escape` closes the panel with Escape and gives keyboard focus back to the window that had it.
@@ -22,7 +24,9 @@ The launcher is a centered, frosted panel that lists the installed XDG applicati
 - Click the launcher button on the bar. The button is hidden by default and appears when Shell settings enable `show_launcher`.
 - Type to search, press Down and Up to move the selection, and press Enter to launch.
 - Press Tab to move the keyboard from the search field to the first row and on down the list, and Shift+Tab to go back. Enter or Space launches the row with the ring.
-- Right-click a row to pin it to the dock.
+- Right-click an app row to pin it to the dock.
+- Type `files:` followed by a search term to show only indexed files.
+- Type an expression and press Enter to copy the result.
 - Press Escape inside the panel to close it.
 
 ## Driving it with verify-rshell
@@ -34,10 +38,13 @@ Preconditions:
 
 - **Open.** Toggle the launcher from the CLI. Run `V run -- rshell launcher`. Exit code `0` and stdout `opened`.
 - **Surface mapped.** Run `V wait-layer rshell-launcher`. It reports 1 layer surface. `hyprctl -j layers` lists `rshell-launcher` and `rshell-popup-blur`, both 584x504 at 348,120 on the 1280x720 output, and `rshell-popup-backdrop` over the full output. The panel itself is 520x440 at 380,140. The rest of the surface is the room for its shadow.
-- **Catalog visible.** Run `V shot launcher-open --settle rshell-launcher`. The screenshot shows the `Search applications` field, a list of installed applications with the first row highlighted, and the hint row `Enter launch · Right-click pin · Escape close`.
+- **Catalog visible.** Run `V shot launcher-open --settle rshell-launcher`. The screenshot shows the `Search apps and files or calculate` field, a list of installed applications with the first row highlighted, and the hint row `Enter select · Escape close`.
 - **Close.** Toggle again. Run `V run -- rshell launcher`. Exit code `0` and stdout `closed`.
 - **Surface gone.** Run `V wait-layer rshell-launcher --absent` and `V wait-layer rshell-popup-backdrop --absent`. Both report 0 layer surfaces.
 - **Proof.** Run `V shot launcher-closed`. Its `layers.json` lists only `rshell.wallpaper` and `rshell-bar`. Keep `launcher-open.png`, `launcher-open.layers.json`, `launcher-closed.layers.json`, and the two `rshell-launcher` `.run.txt` files.
+
+- **Calculator.** Reopen the launcher, run `V type "12*(3+4)"`, and take `V shot launcher-calculator`. The only result is `84` and its detail is `Calculator · Copy result`. Press Enter, wait for `rshell-launcher` to be absent, and use `V run -- wl-paste --no-newline` to confirm the clipboard contains `84`.
+- **Missing indexer.** Open the launcher in the private baseline and type `files: rshell-fixture`. Run `V shot launcher-no-index` after the query finishes. The panel says file search is unavailable. Calculator results and installed app search still work.
 
 The keyboard journey starts again from the baseline, with a terminal that records what reaches it:
 
