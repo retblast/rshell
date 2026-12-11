@@ -579,6 +579,7 @@ fn field_focus(focused: bool, radius: f32, tokens: &Tokens) -> impl IntoElement 
 ///
 /// The caller adds the label, the click handler, and, for a row or tab, its
 /// role and `aria_selected`.
+#[cfg(test)]
 pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) -> Stateful<Div> {
     let id = id.into();
     let selected = state == ControlState::Selected;
@@ -605,8 +606,40 @@ pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) 
     }
 }
 
+/// Build a ghost control whose complete composed subtree will be projected by
+/// [`projective_press`]. The caller adds content before applying the wrapper.
+pub(crate) fn projective_ghost(
+    id: impl Into<SharedString>,
+    tokens: &Tokens,
+    state: ControlState,
+) -> Stateful<Div> {
+    let id = id.into();
+    let selected = state == ControlState::Selected;
+    let radius = if selected {
+        tokens.radii.chip
+    } else {
+        tokens.radii.button
+    };
+    let control = div()
+        .id(ElementId::from(id.clone()))
+        .debug_selector(move || id.to_string())
+        .min_h(px(tokens.controls.target))
+        .px_2()
+        .flex()
+        .items_center()
+        .flex_shrink_0()
+        .text_size(px(LABEL));
+    let control = ghost_face_projective(control, radius, tokens, state);
+    if state == ControlState::Disabled {
+        control
+    } else {
+        focus_ring(control.focusable().tab_index(0), radius, tokens)
+    }
+}
+
 /// Give a row with its own layout and focus handling the shared ghost face.
 /// Add the visible contents after the face.
+#[cfg(test)]
 pub(crate) fn ghost_face(
     control: Stateful<Div>,
     radius: f32,
@@ -628,6 +661,49 @@ pub(crate) fn ghost_face(
             let (hovered, _, _) = ghost_style(ControlState::Hovered, tokens);
             let (pressed, _, _) = ghost_style(ControlState::Pressed, tokens);
             control_face(control, radius, tokens, [fill, hovered, pressed])
+        }
+    }
+}
+
+/// Give a composed projective control its ghost material without a second
+/// pressure tracker.
+pub(crate) fn ghost_face_projective(
+    control: Stateful<Div>,
+    radius: f32,
+    tokens: &Tokens,
+    state: ControlState,
+) -> Stateful<Div> {
+    let (fill, edge, ink) = ghost_style(state, tokens);
+    let selected = state == ControlState::Selected;
+    let control = control
+        .rounded(px(radius))
+        .text_color(ink)
+        .border_1()
+        .border_color(edge.unwrap_or(fill))
+        .when(selected, |control| control.font_weight(FontWeight::BOLD));
+    match state {
+        ControlState::Disabled => control,
+        ControlState::Selected => fade_hover(
+            control,
+            radius,
+            tokens,
+            Some(fill),
+            None,
+            false,
+            move |_| fill,
+        ),
+        _ => {
+            let (hovered, _, _) = ghost_style(ControlState::Hovered, tokens);
+            let (pressed, _, _) = ghost_style(ControlState::Pressed, tokens);
+            fade_hover(
+                control,
+                radius,
+                tokens,
+                Some(pressed),
+                None,
+                false,
+                move |amount| blend_toward(fill, hovered, amount),
+            )
         }
     }
 }
@@ -671,16 +747,16 @@ pub fn switch(on: bool, tokens: &Tokens) -> Div {
         .child(droplet_glint(knob, style, tokens, None))
 }
 
-/// A toggle: one on/off setting as a ghost row that holds its label and its
-/// pill track. The caller adds the click handler, which flips the setting.
-pub fn toggle(
+/// A toggle built for [`projective_press`], with its label and switch as one
+/// composed Meniscus surface.
+pub(crate) fn projective_toggle(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
     on: bool,
     tokens: &Tokens,
 ) -> Stateful<Div> {
     let label = label.into();
-    ghost(id, tokens, ControlState::Resting)
+    projective_ghost(id, tokens, ControlState::Resting)
         .w_full()
         .gap_2()
         .role(Role::Switch)
@@ -793,11 +869,17 @@ fn segment(
         .aria_label(label.clone())
         .aria_toggled(toggled(chosen))
         .h(px(tokens.controls.target))
+        .flex()
+        .flex_shrink_0()
+        .focusable()
+        .tab_index(0);
+    let face = div()
+        .id("projective-segment-face")
+        .h_full()
         .px_3()
         .flex()
         .items_center()
         .justify_center()
-        .flex_shrink_0()
         .rounded(px(radius))
         .text_color(ink)
         .text_size(px(LABEL))
@@ -807,14 +889,30 @@ fn segment(
         } else {
             edge.unwrap_or(fill)
         })
-        .focusable()
-        .tab_index(0)
         .when(chosen, |control| control.font_weight(FontWeight::BOLD));
     let clear = transparent_black().into();
     let hovered = if chosen { clear } else { hovered };
     let pressed = if chosen { clear } else { pressed };
-    let control = control_face(control, radius, tokens, [clear, hovered, pressed]);
-    focus_ring(control.child(press_content(label, tokens)), radius, tokens)
+    let pressure = Pressure::projective(tokens);
+    let face = fade_hover(
+        face,
+        radius,
+        tokens,
+        Some(pressed),
+        None,
+        false,
+        move |amount| blend_toward(clear, hovered, amount),
+    )
+    .child(pressure.layer(radius, tokens))
+    .child(label);
+    let effect = pressure.projection(tokens, px(1.));
+    focus_ring(
+        pressure
+            .track(control)
+            .child(projected_content(face, effect)),
+        radius,
+        tokens,
+    )
 }
 
 /// A droplet button: the shape a button takes in Meniscus. §4
@@ -837,25 +935,38 @@ pub fn droplet_button(
         .role(Role::Button)
         .relative()
         .flex()
+        .items_stretch()
+        .min_h(px(tokens.controls.target))
+        .focusable()
+        .tab_index(0);
+    let radius = radius(MaterialType::Droplet, tokens);
+    let pressure = Pressure::projective(tokens);
+    let face = div()
+        .id("projective-droplet-face")
+        .relative()
+        .flex()
+        .w_full()
         .items_center()
         .justify_center()
-        .min_h(px(tokens.controls.target))
         .rounded_full()
         .shadow(droplet_shadow(tokens))
-        .focusable()
-        .tab_index(0)
         .active(|style| style.shadow(droplet_pressed_shadow(tokens)))
-        .child(body);
-    let radius = radius(MaterialType::Droplet, tokens);
-    let control = press_button(control, radius, tokens).child(press_content(
-        div()
-            .px_2()
-            .text_color(resting.ink)
-            .text_size(px(LABEL))
-            .font_weight(FontWeight::BOLD)
-            .child(content),
-        tokens,
-    ));
+        .child(body)
+        .child(pressure.layer(radius, tokens))
+        .child(
+            div()
+                .px_2()
+                .text_color(resting.ink)
+                .text_size(px(LABEL))
+                .font_weight(FontWeight::BOLD)
+                .child(content),
+        );
+    let shadow = tokens.meniscus().droplet.shadow.key;
+    let padding = px(2. * shadow.sigma + shadow.y.abs()).max(px(1.));
+    let effect = pressure.projection(tokens, padding);
+    let control = pressure
+        .track(control)
+        .child(projected_content(face, effect));
     droplet_focus(control, radius, tokens)
 }
 
@@ -898,7 +1009,7 @@ pub(crate) fn ranged_slider(
     let value = value.map(|value| value.max(min).min(max));
     let fraction = value.map(|value| f32::from(value - min) / f32::from(span.max(1)));
     let on_change = Rc::new(on_change);
-    let pressure = Pressure::new(tokens);
+    let pressure = Pressure::projective(tokens);
     // The track's bounds, so a press on the slider can be read as a value.
     let seen: Rc<Cell<Option<Bounds<Pixels>>>> = Rc::new(Cell::new(None));
     let painted = seen.clone();
@@ -976,9 +1087,16 @@ pub(crate) fn ranged_slider(
         .top(px(track / 2. - thumb_size / 2.))
         .ml(px(-thumb_size / 2.))
         .size(px(thumb_size))
-        .rounded_full()
+        .rounded_full();
+    let face = div()
+        .id("projective-thumb-face")
+        .absolute()
+        .inset_0()
         .child(pressure.thumb(thumb_size, style, tokens));
-    let thumb = droplet_glint(thumb, style, tokens, Some(&pressure));
+    let face = droplet_glint(face, style, tokens, Some(&pressure));
+    let shadow = tokens.meniscus().droplet.shadow.contact;
+    let margin = px(2. * shadow.sigma + shadow.y.abs()).max(px(1.));
+    let thumb = thumb.child(projected_content(face, pressure.projection(tokens, margin)));
 
     let thumb = thumb.when(value.is_some(), |thumb| {
         let increase = on_key.clone();
@@ -1268,6 +1386,7 @@ struct Pressure {
     state: Rc<RefCell<Option<Rc<Cell<PressureState>>>>>,
     duration: Duration,
     ease: CubicBezier,
+    recess_in_paint: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1306,7 +1425,42 @@ impl Pressure {
             state: Rc::default(),
             duration,
             ease: tokens.motion.ease_out,
+            recess_in_paint: true,
         }
+    }
+
+    fn projective(tokens: &Tokens) -> Self {
+        Self {
+            recess_in_paint: false,
+            ..Self::new(tokens)
+        }
+    }
+
+    fn projection(&self, tokens: &Tokens, padding: Pixels) -> Option<ProjectedPressure> {
+        let state = self.state.clone();
+        let duration = self.duration;
+        let ease = self.ease;
+        (!tokens.preferences().reduced_motion && !tokens.preferences().high_contrast).then_some(
+            ProjectedPressure {
+                pose: Box::new(move || {
+                    state
+                        .borrow()
+                        .as_ref()
+                        .map_or_else(PressVisual::default, |state| {
+                            let state = state.get();
+                            PressVisual {
+                                amount: state.fade.eased(Instant::now(), duration, ease),
+                                position: state.position,
+                                sweep: state.sweep,
+                            }
+                        })
+                }),
+                depth: tokens.controls.lighting.press_offset,
+                tilt: 1.,
+                padding,
+                face: None,
+            },
+        )
     }
 
     fn track(&self, control: Stateful<Div>) -> Stateful<Div> {
@@ -1322,6 +1476,7 @@ impl Pressure {
         let link = self.state.clone();
         let duration = self.duration;
         let ease = self.ease;
+        let projective = !self.recess_in_paint;
         control.on_mouse_down(MouseButton::Left, move |event, window, cx| {
             if sweep {
                 cx.default_global::<ButtonLightFocus>().control_down = true;
@@ -1330,8 +1485,9 @@ impl Pressure {
                 && let Some(state) = link.borrow().as_ref()
             {
                 let now = Instant::now();
+                let light = cx.default_global::<ButtonLightFocus>();
+                light.projective = projective;
                 if sweep {
-                    let light = cx.default_global::<ButtonLightFocus>();
                     light.press = Some((window.window_handle(), event.position, now));
                     light.depth = Rc::downgrade(state);
                 }
@@ -1381,7 +1537,7 @@ impl Pressure {
         };
         let shade = to_rgba(Color::black().with_opacity(opacity));
         let ease = self.ease;
-        let offset = if reduced {
+        let offset = if reduced || !self.recess_in_paint {
             0.
         } else if panel.is_some() {
             lighting.panel_press_offset
@@ -1550,14 +1706,8 @@ pub(crate) fn press_panel(
     radius: f32,
     tokens: &Tokens,
 ) -> (Stateful<Div>, Rc<Cell<PressVisual>>) {
-    let pressure = Pressure::new(tokens);
+    let pressure = Pressure::projective(tokens);
     let progress = Rc::new(Cell::new(PressVisual::default()));
-    let content_progress = progress.clone();
-    let depth = if tokens.preferences().reduced_motion {
-        0.
-    } else {
-        tokens.controls.lighting.panel_press_offset
-    };
     let control = control.capture_any_mouse_down(|_, _, cx| {
         cx.default_global::<ButtonLightFocus>().control_down = false;
     });
@@ -1566,13 +1716,30 @@ pub(crate) fn press_panel(
             card.contains(&at) && !cx.default_global::<ButtonLightFocus>().control_down
         })
         .child(pressure.shade(radius, tokens, Some(progress.clone()), None))
-        .child(RecessedContent {
-            child: content.into_any_element(),
-            offset: move |_, _: &Window, _: &mut App| {
-                content_progress.get().recessed(card, depth).center() - card.center()
-            },
-        });
+        .child(content);
     (control, progress)
+}
+
+pub(crate) fn project_panel(
+    body: impl IntoElement,
+    progress: Rc<Cell<PressVisual>>,
+    card: Bounds<Pixels>,
+    tokens: &Tokens,
+) -> impl IntoElement {
+    let depth = tokens.controls.lighting.panel_press_offset;
+    let tilt = depth / tokens.controls.lighting.press_offset.max(depth).max(1.);
+    projected_content(
+        body,
+        (!tokens.preferences().reduced_motion && !tokens.preferences().high_contrast).then_some(
+            ProjectedPressure {
+                pose: Box::new(move || progress.get()),
+                depth,
+                tilt,
+                padding: px(0.),
+                face: Some(card),
+            },
+        ),
+    )
 }
 
 /// Exclude an input from the panel's background press.
@@ -1585,6 +1752,54 @@ pub(crate) fn block_panel_press(control: Stateful<Div>) -> Stateful<Div> {
 struct RecessedContent<F> {
     child: AnyElement,
     offset: F,
+    projection: Option<ProjectedPressure>,
+}
+
+struct ProjectedPressure {
+    pose: Box<dyn Fn() -> PressVisual>,
+    depth: f32,
+    tilt: f32,
+    padding: Pixels,
+    face: Option<Bounds<Pixels>>,
+}
+
+fn projected_content(
+    child: impl IntoElement,
+    effect: Option<ProjectedPressure>,
+) -> impl IntoElement {
+    RecessedContent {
+        child: child.into_any_element(),
+        offset: |_, _: &Window, _: &mut App| Point::default(),
+        projection: effect,
+    }
+}
+
+/// Add the shared press response to a composed control and all its contents,
+/// while keeping layout, focus, and hit testing in their original bounds.
+pub(crate) fn projective_press(
+    control: Stateful<Div>,
+    tokens: &Tokens,
+) -> impl IntoElement + use<> {
+    let pressure = Pressure::projective(tokens);
+    let padding = px(tokens.controls.lighting.press_offset + 2.);
+    let tracked = pressure
+        .track(control)
+        .child(pressure.layer(tokens.radii.button, tokens));
+    projected_content(tracked, pressure.projection(tokens, padding))
+}
+
+/// Keep a disabled control's press and hit behavior absent while sharing the
+/// same builder at call sites that may be interactive or unavailable.
+pub(crate) fn maybe_projective_press(
+    control: Stateful<Div>,
+    tokens: &Tokens,
+    enabled: bool,
+) -> AnyElement {
+    if enabled {
+        projective_press(control, tokens).into_any_element()
+    } else {
+        control.into_any_element()
+    }
 }
 
 impl<F> IntoElement for RecessedContent<F>
@@ -1640,12 +1855,34 @@ where
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut (),
         _: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) {
+        if let Some(projection) = &self.projection {
+            let visual = (projection.pose)();
+            let amount = visual.amount;
+            if amount > 0. {
+                let face = projection.face.unwrap_or(bounds);
+                let [x, y] = press_position(face, visual.position);
+                let tilt = 14. * amount * projection.tilt;
+                let transform = gpui_kit::ProjectiveTransform {
+                    perspective: px(180.),
+                    recession: px(projection.depth * amount),
+                    rotate_x: gpui_kit::Radians(((0.5 - y) * tilt).to_radians()),
+                    rotate_y: gpui_kit::Radians(((x - 0.5) * tilt).to_radians()),
+                };
+                let padding = point(projection.padding, projection.padding);
+                let source =
+                    Bounds::from_corners(bounds.origin - padding, bounds.bottom_right() + padding);
+                window.paint_projective_layer(source, face.center(), transform, |window| {
+                    self.child.paint(window, cx);
+                });
+                return;
+            }
+        }
         self.child.paint(window, cx);
     }
 }
@@ -1676,7 +1913,7 @@ pub(crate) fn press_content<C: IntoElement>(
                 && let Some(state) = focus.depth.upgrade()
             {
                 let state = state.get();
-                if state.bounds.contains(&bounds.center()) {
+                if state.bounds.contains(&bounds.center()) && !focus.projective {
                     let amount = state.fade.eased(Instant::now(), duration, ease);
                     let visual = PressVisual {
                         amount,
@@ -1688,12 +1925,14 @@ pub(crate) fn press_content<C: IntoElement>(
             }
             Point::default()
         },
+        projection: None,
     }
 }
 
 #[derive(Default)]
 struct ButtonLightFocus {
     control_down: bool,
+    projective: bool,
     hover: Option<(AnyWindowHandle, Weak<Cell<HoverFade>>, Duration)>,
     press: Option<(AnyWindowHandle, Point<Pixels>, Instant)>,
     depth: Weak<Cell<PressureState>>,
@@ -1772,6 +2011,7 @@ fn fade_hover(
     tokens: &Tokens,
     pressed: Option<Rgba>,
     droplet: Option<DropletStyle>,
+    recess: bool,
     background: impl Fn(f32) -> Rgba + 'static,
 ) -> Stateful<Div> {
     let duration = if tokens.preferences().reduced_motion {
@@ -1834,7 +2074,14 @@ fn fade_hover(
             } else {
                 PressVisual::default()
             };
-            let face = press.recessed(bounds, if pointer_light { press_offset } else { 0. });
+            let face = press.recessed(
+                bounds,
+                if pointer_light && recess {
+                    press_offset
+                } else {
+                    0.
+                },
+            );
             let base = background(if high_contrast { amount } else { amount * 0.6 });
             let base = pressed.map_or(base, |pressed| blend_toward(base, pressed, press.amount));
             let corner = px(radius).min(face.size.width.min(face.size.height) / 2.);
@@ -1968,6 +2215,7 @@ fn droplet_body(
         tokens,
         None,
         Some(resting),
+        false,
         move |amount| {
             let resting = blend_toward(resting.body_bottom, resting.body_top, 0.5);
             let hovered = blend_toward(hovered.body_bottom, hovered.body_top, 0.5);
@@ -2083,7 +2331,9 @@ fn droplet_glint(
     let sweep_motion = tokens.motion;
     let sweep_travel = f32::from(tokens.controls.lighting.press_light_travel.percent()) / 100.;
     let follow = !tokens.preferences().reduced_motion;
-    let depth = tokens.controls.lighting.press_offset;
+    let depth = pressure
+        .filter(|pressure| pressure.recess_in_paint)
+        .map_or(0., |_| tokens.controls.lighting.press_offset);
     let hover_only = pressure.is_some();
     let pressure = pressure.map(|pressure| (pressure.state.clone(), pressure.duration));
     lit_edge(
@@ -2153,9 +2403,29 @@ pub(crate) fn control_face(
         tokens,
         Some(pressed),
         None,
+        true,
         move |amount| blend_toward(resting, hovered, amount),
     );
     press_button(control, radius, tokens)
+}
+
+/// Give an interactive face its shared hover and pointer light without adding
+/// a second press tracker. Wrap the completed control with [`projective_press`].
+pub(crate) fn control_face_projective(
+    control: Stateful<Div>,
+    radius: f32,
+    tokens: &Tokens,
+    [resting, hovered, pressed]: [Rgba; 3],
+) -> Stateful<Div> {
+    fade_hover(
+        control,
+        radius,
+        tokens,
+        Some(pressed),
+        None,
+        true,
+        move |amount| blend_toward(resting, hovered, amount),
+    )
 }
 
 /// The raised container used for settings and system level controls.

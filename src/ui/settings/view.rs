@@ -264,14 +264,15 @@ impl SettingsPanel {
         let target = state
             .and_then(State::toggle_target)
             .filter(|_| self.night_light_pending.is_none() && self.night_light_actions.is_some());
+        let available = target.is_some();
         let note = self.night_light_note();
         let (_, _, secondary) = materials::frost_palette(tokens);
         let on = state == Some(State::Active);
         // The track shows on and off. Any other status stays in words.
         let status = (!matches!(value, "On" | "Off")).then_some(value);
         let faded = f32::from(tokens.meniscus().droplet.disabled.percent()) / 100.;
-        div().flex().flex_col().gap_1().child(
-            controls::ghost("settings-night-light", tokens, if target.is_none() {
+        div().flex().flex_col().gap_1().child(controls::maybe_projective_press(
+            controls::projective_ghost("settings-night-light", tokens, if target.is_none() {
                 ControlState::Disabled
             } else {
                 ControlState::Resting
@@ -317,8 +318,10 @@ impl SettingsPanel {
                         cx.notify();
                     }
                 }))
-            })
-        )
+            }),
+            tokens,
+            available,
+        ))
         .child(div().text_size(px(12.)).text_color(secondary)
             .child("Enable scheduled color adjustment for this session. Daytime can use a neutral temperature."))
         .children(note.map(|note| {
@@ -1038,8 +1041,8 @@ impl SettingsPanel {
                             .text_color(secondary)
                             .child(value),
                     )
-                    .child(
-                        controls::ghost(
+                    .child(controls::projective_press(
+                        controls::projective_ghost(
                             auto_id,
                             tokens,
                             if knob == Knob::Auto {
@@ -1055,7 +1058,8 @@ impl SettingsPanel {
                             *tuning.knob_mut(&mut panel.appearance) = Knob::Auto;
                             cx.notify();
                         })),
-                    ),
+                        tokens,
+                    )),
             )
             .child(controls::ranged_slider(
                 slider_id,
@@ -1200,8 +1204,8 @@ impl SettingsPanel {
                             .text_color(ink)
                             .child(name.clone()),
                     )
-                    .child(
-                        controls::ghost(
+                    .child(controls::projective_press(
+                        controls::projective_ghost(
                             format!("remove-dock-pin-{id}"),
                             tokens,
                             ControlState::Resting,
@@ -1213,7 +1217,8 @@ impl SettingsPanel {
                                 .shell
                                 .update(cx, |shell, cx| shell.set_dock_pin(&id, false, cx));
                         })),
-                    ),
+                        tokens,
+                    )),
             );
         }
 
@@ -1546,7 +1551,11 @@ fn toggle_row(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
-    controls::toggle(format!("toggle-{label}"), label.to_owned(), value, tokens).on_click(on_click)
+    controls::projective_press(
+        controls::projective_toggle(format!("toggle-{label}"), label.to_owned(), value, tokens)
+            .on_click(on_click),
+        tokens,
+    )
 }
 
 /// One Settings page's tab. The page shown draws the selection hug.
@@ -1557,17 +1566,20 @@ fn page_tab(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
-    controls::ghost(
-        id.to_owned(),
+    controls::projective_press(
+        controls::projective_ghost(
+            id.to_owned(),
+            tokens,
+            if selected {
+                ControlState::Selected
+            } else {
+                ControlState::Resting
+            },
+        )
+        .role(Role::Tab)
+        .aria_selected(selected)
+        .on_click(on_click)
+        .child(controls::press_content(label.to_owned(), tokens)),
         tokens,
-        if selected {
-            ControlState::Selected
-        } else {
-            ControlState::Resting
-        },
     )
-    .role(Role::Tab)
-    .aria_selected(selected)
-    .on_click(on_click)
-    .child(controls::press_content(label.to_owned(), tokens))
 }

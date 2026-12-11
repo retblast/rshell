@@ -69,35 +69,40 @@ impl OverviewPanel {
                 .unwrap_or_else(|| workspace.number().to_string());
             let active = state.active_workspace() == Some(id);
             let handle = self.shell.clone();
-            let mut group = div().flex().flex_col().gap_1().child(
-                materials::control(
-                    ("overview-workspace", id.value()),
-                    tokens,
-                    if active {
-                        ControlState::Selected
-                    } else {
-                        ControlState::Resting
-                    },
-                )
-                .aria_selected(active)
-                .aria_label(format!("Workspace {label}"))
-                .w_full()
-                .child(controls::press_content(
-                    format!("Workspace {label}"),
-                    tokens,
-                ))
-                .on_click(move |_, window, cx| {
-                    let popup = window.window_handle();
-                    let handle = handle.clone();
-                    cx.defer(move |cx| {
-                        handle.update(cx, |shell, cx| {
-                            if shell.request_workspace(id) {
-                                shell.retract_popup(popup, cx);
-                            }
+            let mut group = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(controls::projective_press(
+                    materials::projective_control(
+                        ("overview-workspace", id.value()),
+                        tokens,
+                        if active {
+                            ControlState::Selected
+                        } else {
+                            ControlState::Resting
+                        },
+                    )
+                    .aria_selected(active)
+                    .aria_label(format!("Workspace {label}"))
+                    .w_full()
+                    .child(controls::press_content(
+                        format!("Workspace {label}"),
+                        tokens,
+                    ))
+                    .on_click(move |_, window, cx| {
+                        let popup = window.window_handle();
+                        let handle = handle.clone();
+                        cx.defer(move |cx| {
+                            handle.update(cx, |shell, cx| {
+                                if shell.request_workspace(id) {
+                                    shell.retract_popup(popup, cx);
+                                }
+                            });
                         });
-                    });
-                }),
-            );
+                    }),
+                    tokens,
+                ));
             for window in state
                 .windows()
                 .filter(|window| window.workspace() == Some(id))
@@ -112,8 +117,8 @@ impl OverviewPanel {
                 } else {
                     window.title().to_owned()
                 };
-                group = group.child(
-                    materials::control(
+                group = group.child(controls::projective_press(
+                    materials::projective_control(
                         format!("overview-window-{}", id.as_str()),
                         tokens,
                         ControlState::Resting,
@@ -137,37 +142,43 @@ impl OverviewPanel {
                             });
                         });
                     }),
-                );
+                    tokens,
+                ));
             }
             list = list.child(group);
         }
         {
             let id = crate::domain::WorkspaceId::new(u64::from(next_number));
             let handle = self.shell.clone();
-            let group = div().flex().flex_col().gap_1().child(
-                materials::control(
-                    ("overview-workspace", id.value()),
-                    tokens,
-                    ControlState::Resting,
-                )
-                .aria_label(format!("Workspace {next_number}"))
-                .w_full()
-                .child(controls::press_content(
-                    format!("Workspace {next_number}"),
-                    tokens,
-                ))
-                .on_click(move |_, window, cx| {
-                    let popup = window.window_handle();
-                    let handle = handle.clone();
-                    cx.defer(move |cx| {
-                        handle.update(cx, |shell, cx| {
-                            if shell.request_workspace(id) {
-                                shell.retract_popup(popup, cx);
-                            }
+            let group = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(controls::projective_press(
+                    materials::projective_control(
+                        ("overview-workspace", id.value()),
+                        tokens,
+                        ControlState::Resting,
+                    )
+                    .aria_label(format!("Workspace {next_number}"))
+                    .w_full()
+                    .child(controls::press_content(
+                        format!("Workspace {next_number}"),
+                        tokens,
+                    ))
+                    .on_click(move |_, window, cx| {
+                        let popup = window.window_handle();
+                        let handle = handle.clone();
+                        cx.defer(move |cx| {
+                            handle.update(cx, |shell, cx| {
+                                if shell.request_workspace(id) {
+                                    shell.retract_popup(popup, cx);
+                                }
+                            });
                         });
-                    });
-                }),
-            );
+                    }),
+                    tokens,
+                ));
             list = list.child(group);
         }
         if state.workspace_count() == 0 {

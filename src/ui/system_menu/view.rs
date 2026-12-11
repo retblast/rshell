@@ -440,7 +440,7 @@ pub(in crate::ui) fn render_sensor_trigger(
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
     let open = shell.system_menu_entry == Some(MenuEntry::Sensors);
-    let control = materials::control("sensor-menu", tokens, ControlState::Resting)
+    let control = materials::projective_control("sensor-menu", tokens, ControlState::Resting)
         .aria_label("System sensors")
         .gap_2()
         .when(!open, |control| {
@@ -500,7 +500,7 @@ pub(in crate::ui) fn render_trigger(
     });
     let date = shell.date(shell.shell_config.shell.date_display);
     let (network_symbol, network_label) = network_indicator(&shell.network_status);
-    let control = materials::control("system-menu", tokens, ControlState::Resting)
+    let control = materials::projective_control("system-menu", tokens, ControlState::Resting)
         .gap_2()
         .aria_label("System menu")
         .child(controls::press_content(
@@ -995,8 +995,8 @@ impl SystemMenu {
                     Some(false) => "Off".into(),
                     None => "Unavailable".into(),
                 };
-                list = list.child(
-                    controls::ghost(id, tokens, ControlState::Resting)
+                list = list.child(controls::maybe_projective_press(
+                    controls::projective_ghost(id, tokens, ControlState::Resting)
                         .w_full()
                         .gap_2()
                         .role(Role::Switch)
@@ -1033,7 +1033,9 @@ impl SystemMenu {
                                 }))
                             },
                         ),
-                );
+                    tokens,
+                    enabled.is_some() && !pending && (id != "wifi" || !self.devices.wifi_pending()),
+                ));
             }
             if state.wifi == Some(true) {
                 list = list.child(self.wifi_controls(tokens, cx));
@@ -1056,8 +1058,8 @@ impl SystemMenu {
                 };
                 let selected = state.power.as_ref() == Some(profile);
                 let profile_id = profile.clone();
-                list = list.child(
-                    controls::ghost(
+                list = list.child(controls::maybe_projective_press(
+                    controls::projective_ghost(
                         format!("power-{profile}"),
                         tokens,
                         if selected {
@@ -1081,7 +1083,9 @@ impl SystemMenu {
                             );
                         }))
                     }),
-                );
+                    tokens,
+                    !selected && !pending,
+                ));
             }
         }
         if self.quick_pending {
@@ -1227,22 +1231,25 @@ impl SystemMenu {
                         } else {
                             action.label.clone()
                         };
-                        controls::ghost(
-                            format!("notification-action-{serial}-{key}"),
+                        controls::projective_press(
+                            controls::projective_ghost(
+                                format!("notification-action-{serial}-{key}"),
+                                tokens,
+                                ControlState::Resting,
+                            )
+                            .on_click(move |_, _, cx| {
+                                shell.update(cx, |shell, cx| {
+                                    shell.invoke_notification_action(
+                                        id.clone(),
+                                        version,
+                                        key.clone(),
+                                        cx,
+                                    );
+                                });
+                            })
+                            .child(controls::press_content(label, tokens)),
                             tokens,
-                            ControlState::Resting,
                         )
-                        .on_click(move |_, _, cx| {
-                            shell.update(cx, |shell, cx| {
-                                shell.invoke_notification_action(
-                                    id.clone(),
-                                    version,
-                                    key.clone(),
-                                    cx,
-                                );
-                            });
-                        })
-                        .child(controls::press_content(label, tokens))
                     }))
             });
             let app = notice.app_name().to_owned();
@@ -1277,15 +1284,16 @@ impl SystemMenu {
                             .items_center()
                             .gap_2()
                             .child(div().text_color(secondary).text_size(px(12.)).child(app))
-                            .child(
-                                controls::ghost(
+                            .child(controls::projective_press(
+                                controls::projective_ghost(
                                     format!("dismiss-{serial}"),
                                     tokens,
                                     ControlState::Resting,
                                 )
                                 .on_click(dismiss)
                                 .child(controls::press_content("Dismiss", tokens)),
-                            ),
+                                tokens,
+                            )),
                     )
                     .child(
                         div()
@@ -1320,10 +1328,11 @@ impl SystemMenu {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                controls::toggle("notification-dnd", "Do Not Disturb", dnd, tokens)
+            .child(controls::projective_press(
+                controls::projective_toggle("notification-dnd", "Do Not Disturb", dnd, tokens)
                     .on_click(toggle_dnd),
-            )
+                tokens,
+            ))
             .child(
                 div()
                     .flex()
@@ -1332,9 +1341,16 @@ impl SystemMenu {
                     .gap_2()
                     .child(div().text_color(secondary).child(format!("{count} unread")))
                     .children((count > 0).then(|| {
-                        controls::ghost("mark-all-read", tokens, ControlState::Resting)
+                        controls::projective_press(
+                            controls::projective_ghost(
+                                "mark-all-read",
+                                tokens,
+                                ControlState::Resting,
+                            )
                             .on_click(mark_read)
-                            .child(controls::press_content("Mark all read", tokens))
+                            .child(controls::press_content("Mark all read", tokens)),
+                            tokens,
+                        )
                     })),
             )
             .child(list)
@@ -1349,21 +1365,27 @@ impl SystemMenu {
             .items_center()
             .gap_1()
             .child(emerge::trigger(
-                controls::ghost("show-system-sensors", tokens, ControlState::Resting)
+                "show-system-sensors",
+                controls::projective_ghost("show-system-sensors", tokens, ControlState::Resting)
                     .aria_label("System sensors")
                     .child(controls::press_content("Sensors", tokens)),
+                tokens,
                 cx,
                 |view, bounds, _, cx| view.open_sensors(bounds, cx),
             ));
         row = row.child(emerge::trigger(
-            controls::ghost("show-quick-controls", tokens, ControlState::Resting)
+            "show-quick-controls",
+            controls::projective_ghost("show-quick-controls", tokens, ControlState::Resting)
                 .child(controls::press_content("Connections & power", tokens)),
+            tokens,
             cx,
             |view, bounds, _, cx| view.open_quick_controls(bounds, cx),
         ));
         row = row.child(emerge::trigger(
-            controls::ghost("show-accessibility", tokens, ControlState::Resting)
+            "show-accessibility",
+            controls::projective_ghost("show-accessibility", tokens, ControlState::Resting)
                 .child(controls::press_content("Accessibility", tokens)),
+            tokens,
             cx,
             |view, bounds, window, cx| {
                 view.open_settings(window, cx);
@@ -1377,8 +1399,8 @@ impl SystemMenu {
         ));
         let awake = shell.keep_awake.is_some();
         let pending = shell.keep_awake_pending;
-        row = row.child(
-            controls::ghost("keep-awake", tokens, ControlState::Resting)
+        row = row.child(controls::projective_press(
+            controls::projective_ghost("keep-awake", tokens, ControlState::Resting)
                 .gap_2()
                 .role(Role::Switch)
                 .aria_toggled(controls::toggled(awake))
@@ -1406,7 +1428,8 @@ impl SystemMenu {
                     view.shell
                         .update(cx, |shell, cx| shell.toggle_keep_awake(cx));
                 })),
-        );
+            tokens,
+        ));
         for (id, label, symbol) in [
             ("settings", "Settings", IconName::Settings),
             ("information", "Information", IconName::Info),
@@ -1417,13 +1440,15 @@ impl SystemMenu {
                 continue;
             }
             row = row.child(emerge::trigger(
-                controls::ghost(id, tokens, ControlState::Resting)
+                id,
+                controls::projective_ghost(id, tokens, ControlState::Resting)
                     .aria_label(label)
                     .tooltip({
                         let tokens = tokens.clone();
                         move |_, cx| tooltip::inline(label.into(), &tokens, cx)
                     })
                     .child(controls::press_content(icon(symbol, ink), tokens)),
+                tokens,
                 cx,
                 move |view, bounds, window, cx| {
                     match id {
@@ -1456,8 +1481,8 @@ impl SystemMenu {
                 let image = tray_icon(shell, entry, ink);
                 let menu_only = entry.menu_only;
                 let right = identity.clone();
-                row = row.child(
-                    controls::ghost(
+                row = row.child(controls::projective_press(
+                    controls::projective_ghost(
                         format!("tray-{}{}", identity.bus_name, identity.object_path),
                         tokens,
                         ControlState::Resting,
@@ -1487,7 +1512,8 @@ impl SystemMenu {
                         }),
                     )
                     .child(controls::press_content(image, tokens)),
-                );
+                    tokens,
+                ));
             }
         }
         row
@@ -1512,8 +1538,8 @@ impl SystemMenu {
             .flex_col()
             .gap_1();
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
-        let mut list = controls::reveal_focus(list, &self.scrolls.tray_menu).child(
-            controls::ghost("tray-menu-back", tokens, ControlState::Resting)
+        let back_button = controls::projective_press(
+            controls::projective_ghost("tray-menu-back", tokens, ControlState::Resting)
                 .child(controls::press_content(
                     icon(IconName::ArrowLeft, ink),
                     tokens,
@@ -1530,7 +1556,9 @@ impl SystemMenu {
                         cx.notify();
                     });
                 })),
+            tokens,
         );
+        let mut list = controls::reveal_focus(list, &self.scrolls.tray_menu).child(back_button);
         match &menu.items {
             None => list = list.child("Loading menu…"),
             Some(Err(message)) => list = list.child(message.to_string()),
@@ -1560,10 +1588,13 @@ impl SystemMenu {
                         item.label,
                         if submenu { " ›" } else { "" }
                     );
-                    let row =
-                        controls::ghost(format!("tray-menu-{id}"), tokens, ControlState::Resting)
-                            .child(controls::press_content(label, tokens));
-                    list = list.child(if item.enabled {
+                    let row = controls::projective_ghost(
+                        format!("tray-menu-{id}"),
+                        tokens,
+                        ControlState::Resting,
+                    )
+                    .child(controls::press_content(label, tokens));
+                    let row = if item.enabled {
                         row.on_click(cx.listener(move |view, _, _, cx| {
                             view.shell.update(cx, |shell, cx| {
                                 if submenu {
@@ -1583,7 +1614,8 @@ impl SystemMenu {
                         }))
                     } else {
                         row.text_color(secondary).opacity(0.65)
-                    });
+                    };
+                    list = list.child(controls::maybe_projective_press(row, tokens, item.enabled));
                 }
             }
         }
@@ -1618,7 +1650,12 @@ impl SystemMenu {
                         .map(|battery| battery_indicator("menu-battery", battery, secondary)),
                 )
                 .children(layout.map(|layout| {
-                    controls::ghost("system-keyboard-layout", tokens, ControlState::Resting)
+                    controls::projective_press(
+                        controls::projective_ghost(
+                            "system-keyboard-layout",
+                            tokens,
+                            ControlState::Resting,
+                        )
                         .gap_1()
                         .aria_label(format!("Switch keyboard layout, current layout {layout}"))
                         .on_click(cx.listener(move |_, _, _, cx| {
@@ -1631,7 +1668,9 @@ impl SystemMenu {
                             icon(IconName::Keyboard, ink),
                             tokens,
                         ))
-                        .child(controls::press_content(layout, tokens))
+                        .child(controls::press_content(layout, tokens)),
+                        tokens,
+                    )
                 })),
         )
     }
@@ -1910,7 +1949,8 @@ impl Render for SystemMenu {
                             }),
                     )
                     .child(emerge::trigger(
-                        controls::ghost(
+                        "toggle-system-notifications",
+                        controls::projective_ghost(
                             "toggle-system-notifications",
                             &tokens,
                             ControlState::Resting,
@@ -1936,6 +1976,7 @@ impl Render for SystemMenu {
                             (!showing_subpage && unread > 0)
                                 .then(|| controls::press_content(unread.to_string(), &tokens)),
                         ),
+                        &tokens,
                         cx,
                         move |view, bounds, window, cx| {
                             let origin = view.motion.local_origin(bounds.center());
@@ -1948,12 +1989,17 @@ impl Render for SystemMenu {
                             cx.notify();
                         },
                     ))
-                    .child(
-                        controls::ghost("close-system-menu", &tokens, ControlState::Resting)
-                            .aria_label("Close system menu")
-                            .on_click(cx.listener(|view, _, _, cx| view.close(cx)))
-                            .child(controls::press_content(icon(IconName::X, ink), &tokens)),
-                    ),
+                    .child(controls::projective_press(
+                        controls::projective_ghost(
+                            "close-system-menu",
+                            &tokens,
+                            ControlState::Resting,
+                        )
+                        .aria_label("Close system menu")
+                        .on_click(cx.listener(|view, _, _, cx| view.close(cx)))
+                        .child(controls::press_content(icon(IconName::X, ink), &tokens)),
+                        &tokens,
+                    )),
             )
             .when_some(self.settings.clone(), |menu, settings| {
                 // Settings ends its pages in a droplet, whose two rings reach
@@ -2011,7 +2057,8 @@ impl Render for SystemMenu {
                     controls::ring_room(controls_page, controls::FocusShape::Rectangle, &tokens);
                 let controls_page = controls::reveal_focus(controls_page, &self.scrolls.home)
                     .child(emerge::trigger(
-                        controls::ghost("show-calendar", &tokens, ControlState::Resting)
+                        "show-calendar",
+                        controls::projective_ghost("show-calendar", &tokens, ControlState::Resting)
                             .gap_2()
                             .aria_label("Open calendar")
                             .child(controls::press_content(
@@ -2025,6 +2072,7 @@ impl Render for SystemMenu {
                                     .unwrap_or_else(|| "Calendar".to_owned()),
                                 &tokens,
                             )),
+                        &tokens,
                         cx,
                         |view, bounds, _, cx| {
                             view.page_motion = emerge::Emerge::new(Some(
@@ -2035,18 +2083,24 @@ impl Render for SystemMenu {
                     ))
                     .children(show_volume.then(|| self.row(Control::Volume, None, &tokens, cx)))
                     .child(emerge::trigger(
-                        controls::ghost("show-capture-tools", &tokens, ControlState::Resting)
-                            .child(controls::press_content(
-                                if matches!(
-                                    self.shell.read(cx).screenshot_job,
-                                    Some(capture_tools::CaptureJob::Recording { .. })
-                                ) {
-                                    "Screen Recording"
-                                } else {
-                                    "Screen Capture"
-                                },
-                                &tokens,
-                            )),
+                        "show-capture-tools",
+                        controls::projective_ghost(
+                            "show-capture-tools",
+                            &tokens,
+                            ControlState::Resting,
+                        )
+                        .child(controls::press_content(
+                            if matches!(
+                                self.shell.read(cx).screenshot_job,
+                                Some(capture_tools::CaptureJob::Recording { .. })
+                            ) {
+                                "Screen Recording"
+                            } else {
+                                "Screen Capture"
+                            },
+                            &tokens,
+                        )),
+                        &tokens,
                         cx,
                         |view, bounds, _, cx| {
                             view.page_motion = emerge::Emerge::new(Some(

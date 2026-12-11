@@ -375,7 +375,7 @@ impl Render for Dock {
             } else {
                 name.clone()
             };
-            let tile = controls::ghost(key.clone(), &tokens, ControlState::Resting)
+            let tile = controls::projective_ghost(key.clone(), &tokens, ControlState::Resting)
                 .size(px(TILE_WIDTH as f32))
                 .relative()
                 .justify_center()
@@ -404,7 +404,7 @@ impl Render for Dock {
                         &tokens,
                     ))
                 });
-            dock = dock.child(match path {
+            let tile = match path {
                 Some(path) => tile.child(controls::press_content(
                     img(gpui_kit::ImageSource::from(path))
                         .size(px(28.))
@@ -415,22 +415,26 @@ impl Render for Dock {
                     system_menu::icon(IconName::AppWindow, ink).size(px(22.)),
                     &tokens,
                 )),
-            });
+            };
+            dock = dock.child(controls::projective_press(tile, &tokens));
         }
         if show_launcher {
             let app = self.shell.clone();
+            let button = controls::projective_ghost("dock-apps", &tokens, ControlState::Resting)
+                .size(px(TILE_WIDTH as f32))
+                .justify_center()
+                .aria_label("Apps")
+                .when(!shell.launcher_visible(), |button| {
+                    tooltip::attach(button, "dock-apps", "Apps".into(), cx)
+                })
+                .child(controls::press_content(
+                    system_menu::icon(IconName::Grid2x2, ink).size(px(22.)),
+                    &tokens,
+                ));
             dock = dock.child(emerge::trigger(
-                controls::ghost("dock-apps", &tokens, ControlState::Resting)
-                    .size(px(TILE_WIDTH as f32))
-                    .justify_center()
-                    .aria_label("Apps")
-                    .when(!shell.launcher_visible(), |button| {
-                        tooltip::attach(button, "dock-apps", "Apps".into(), cx)
-                    })
-                    .child(controls::press_content(
-                        system_menu::icon(IconName::Grid2x2, ink).size(px(22.)),
-                        &tokens,
-                    )),
+                "dock-apps",
+                button,
+                &tokens,
                 cx,
                 move |_, bounds, window, cx| {
                     let viewport = window.viewport_size();

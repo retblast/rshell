@@ -24,6 +24,8 @@ usage: verify-rshell COMMAND [ARGS]
   pointer move X Y           Move the nested compositor's cursor to layout pixel X,Y.
   pointer click X Y [left|right|middle]
                              Move there, then press and release a button (left by default).
+  pointer hold X Y MILLISECONDS [left|right|middle]
+                             Hold a button at the target for a measured press-state shot.
   pointer scroll X Y STEPS   Move there, then turn the wheel STEPS clicks; positive is down.
   key [MOD+...]NAME          Press and release one key in the nested session: Escape, Return,
                              Tab, BackSpace, Delete, Left, Right, Up, Down, Home, End,
@@ -105,11 +107,11 @@ base_env() {
         "DBUS_SYSTEM_BUS_ADDRESS=unix:path=$RSV_RUNTIME/no-system-bus"
         "$marker=$RSV_RUN"
     )
-    while IFS= read -r name; do
+    while IFS='=' read -r name _; do
         case $name in
             LC_* | TZ | TERM) env_base+=("$name=${!name}") ;;
         esac
-    done < <(compgen -e)
+    done < <(env)
 }
 
 # cage hosts Hyprland on one off-screen headless output and passes this
@@ -143,6 +145,9 @@ session_env() {
         "RUST_LOG=${RUST_LOG:-warn,rshell=debug}"
         "RSV_EVIDENCE=$run_dir/evidence"
     )
+    if [ -n "${LD_LIBRARY_PATH:-}" ]; then
+        env_session+=("LD_LIBRARY_PATH=$LD_LIBRARY_PATH")
+    fi
 }
 
 in_session() {
@@ -510,8 +515,8 @@ drive_pointer() {
 cmd_pointer() {
     load_run
     case ${1:-} in
-        move | click | scroll) ;;
-        *) die "pointer takes move X Y, click X Y [left|right|middle], or scroll X Y STEPS" ;;
+        move | click | hold | scroll) ;;
+        *) die "pointer takes move X Y, click X Y [left|right|middle], hold X Y MILLISECONDS [left|right|middle], or scroll X Y STEPS" ;;
     esac
     [ $# -ge 3 ] || die "pointer $1 needs X and Y"
     record_run "verify-rshell pointer $*" drive_pointer "$@"

@@ -17,7 +17,7 @@ use crate::services::display_socket::DisplaySocket;
 use crate::services::popup_blur::{Mask as BlurMask, Placement as BlurPlacement, PopupBlur};
 use crate::services::wallpaper_runtime::RefractionBackdrop;
 use crate::theme::materials::FrostDepth;
-use crate::theme::{Card, CubicBezier, Margin, MaterialType, Pointer, Tokens, materials};
+use crate::theme::{Card, CubicBezier, Margin, MaterialType, Pointer, Tokens, controls, materials};
 
 /// The gap between a panel and the edge of its output, and between a bar or
 /// dock control and the panel that opens from it.
@@ -89,11 +89,17 @@ fn blur_output(
 
 /// Use the laid-out control bounds for mouse and keyboard activation.
 pub(in crate::ui) fn trigger<V: 'static>(
+    id: &'static str,
     control: Stateful<Div>,
+    tokens: &Tokens,
     cx: &Context<V>,
     activate: impl Fn(&mut V, Bounds<Pixels>, &mut Window, &mut Context<V>) + 'static,
-) -> Div {
-    trigger_with(control, cx, activate, |control| control)
+) -> AnyElement {
+    controls::projective_press(
+        trigger_with(control, cx, activate, |control| control).id(format!("emerge-trigger-{id}")),
+        tokens,
+    )
+    .into_any_element()
 }
 
 pub(in crate::ui) fn bar_trigger(
@@ -108,7 +114,7 @@ pub(in crate::ui) fn bar_trigger(
         &mut Window,
         &mut Context<crate::ui::shell::ShellApp>,
     ) + 'static,
-) -> Div {
+) -> AnyElement {
     use crate::theme::ControlState;
     let (fill, edge, _) =
         materials::resolve_style(ControlState::Selected, MaterialType::Utility, tokens);
@@ -132,7 +138,7 @@ pub(in crate::ui) fn bar_trigger(
             .border_color(materials::blend_toward(rest_edge, edge, progress))
     };
     let target = if open { 1.0 } else { 0.0 };
-    trigger_with(control, cx, activate, move |control| {
+    let trigger = trigger_with(control, cx, activate, move |control| {
         if reduced {
             colors(control, target).into_any_element()
         } else {
@@ -151,6 +157,8 @@ pub(in crate::ui) fn bar_trigger(
                 .into_any_element()
         }
     })
+    .id(format!("bar-trigger-{id}"));
+    controls::projective_press(trigger, tokens).into_any_element()
 }
 
 fn trigger_with<V: 'static, E: IntoElement>(
@@ -842,7 +850,7 @@ impl Emerge {
         );
         let depth = self
             .depth
-            .element(shape, surface, tokens, window, press, refraction);
+            .element(shape, surface, tokens, window, press.clone(), refraction);
         let content = content.when(!self.output_light, |content| {
             self.depth.light.track(content, card, tokens)
         });
@@ -856,6 +864,13 @@ impl Emerge {
                     .child(content.opacity(0.))
             }
             None => div().opacity(progress).child(depth).child(content),
+        }
+        .size_full()
+        .relative();
+        let body = if let Some(press) = press {
+            crate::theme::controls::project_panel(body, press, card, tokens).into_any_element()
+        } else {
+            body.into_any_element()
         };
         div()
             .w(surface.width)
@@ -865,7 +880,7 @@ impl Emerge {
                 pressed_outside.set(true);
                 window.refresh();
             })
-            .child(body.size_full().relative())
+            .child(body)
             .into_any_element()
     }
 

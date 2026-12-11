@@ -333,7 +333,12 @@ impl ToastView {
                     let shell = self.shell.clone();
                     let id = id.clone();
                     let key = action.key.clone();
-                    controls::ghost(format!("toast-action-{key}"), tokens, ControlState::Resting)
+                    controls::projective_press(
+                        controls::projective_ghost(
+                            format!("toast-action-{key}"),
+                            tokens,
+                            ControlState::Resting,
+                        )
                         .min_w(px(0.))
                         .flex_1()
                         .aria_label(action.label.clone())
@@ -357,7 +362,9 @@ impl ToastView {
                         .child(controls::press_content(
                             div().truncate().child(action.label.clone()),
                             tokens,
-                        ))
+                        )),
+                        tokens,
+                    )
                 }),
         );
         card.child(
@@ -418,8 +425,8 @@ impl ToastView {
                 )
                 .child(actions),
         )
-        .child(
-            controls::ghost("notification-toast-close", tokens, ControlState::Resting)
+        .child(controls::projective_press(
+            controls::projective_ghost("notification-toast-close", tokens, ControlState::Resting)
                 .aria_label("Dismiss notification card")
                 .on_click(cx.listener(move |_, _, _, cx| {
                     let close = close.clone();
@@ -431,7 +438,8 @@ impl ToastView {
                     system_menu::icon(IconName::X, ink),
                     tokens,
                 )),
-        )
+            tokens,
+        ))
     }
 }
 

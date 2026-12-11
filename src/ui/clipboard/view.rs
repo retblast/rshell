@@ -316,22 +316,29 @@ impl Render for ClipboardHistoryView {
                 .text_size(px(13.0))
                 .on_click(on_copy);
             let radius = tokens.inset_radius();
-            let row =
-                controls::ghost_face(row, radius, &tokens, state).child(controls::press_content(
-                    div().min_w(px(0.)).truncate().child(preview.clone()),
-                    &tokens,
-                ));
-            list = list.child(controls::focus_ring(row, radius, &tokens));
+            let row = controls::focus_ring(
+                controls::ghost_face_projective(row, radius, &tokens, state).child(
+                    controls::press_content(
+                        div().min_w(px(0.)).truncate().child(preview.clone()),
+                        &tokens,
+                    ),
+                ),
+                radius,
+                &tokens,
+            );
+            list = list.child(controls::projective_press(row, &tokens));
         }
 
         let on_clear = cx.listener(|view, _, _, cx| view.clear_history(cx));
-        let clear_button =
-            controls::ghost("clear-clipboard-history", &tokens, ControlState::Resting)
+        let clear_button = controls::projective_press(
+            controls::projective_ghost("clear-clipboard-history", &tokens, ControlState::Resting)
                 .debug_selector(|| "clear-clipboard-history".to_owned())
                 .aria_label("Clear history")
                 .flex_shrink_0()
                 .on_click(on_clear)
-                .child(controls::press_content("Clear history", &tokens));
+                .child(controls::press_content("Clear history", &tokens)),
+            &tokens,
+        );
 
         div()
             .size_full()

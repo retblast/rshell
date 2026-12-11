@@ -4,9 +4,11 @@ type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 use gpui_kit::{
     Context, Div, InteractiveElement, IntoElement, Modifiers, MouseButton, ParentElement, Pixels,
-    Point, Render, Stateful, Styled, TestAppContext, VisualTestContext, Window, div, point, px,
-    size,
+    Point, Render, Stateful, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext,
+    Window, div, point, px, size,
 };
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use super::support::run_scenario;
@@ -57,6 +59,34 @@ fn item(name: &'static str, width: f32) -> Stateful<Div> {
         .debug_selector(move || selector.clone())
         .w(px(width))
         .h(px(10.))
+}
+
+struct ProjectiveProbe {
+    tokens: Tokens,
+    activated: Rc<Cell<bool>>,
+}
+
+impl Render for ProjectiveProbe {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let activated = self.activated.clone();
+        div().child(controls::projective_press(
+            controls::projective_ghost(
+                "projective-press-probe",
+                &self.tokens,
+                ControlState::Resting,
+            )
+            .w(px(160.))
+            .h(px(40.))
+            .on_click(move |_, _, _| {
+                activated.set(true);
+            })
+            .child(controls::press_content(
+                item("projective-press-label", 40.),
+                &self.tokens,
+            )),
+            &self.tokens,
+        ))
+    }
 }
 
 /// The position of an item of a probe control.
@@ -173,4 +203,59 @@ fn test_ui_controls_an_icon_only_button_moves_its_icon(cx: &mut TestAppContext) 
 
         Ok(())
     })
+}
+
+#[gpui_kit::test]
+fn test_ui_controls_projective_press_preserves_bounds_and_clicks(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        let activated = Rc::new(Cell::new(false));
+        let callback = activated.clone();
+        let mut tokens = Tokens::new(Meniscus::default(), Preferences::default());
+        tokens.motion.durations.micro = Duration::ZERO;
+        let handle = cx.open_window(size(px(240.), px(120.)), |_, _| ProjectiveProbe {
+            tokens,
+            activated: callback,
+        });
+        let view = handle.root(cx).map_err(|_| "Should have a root view")?;
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.run_until_parked();
+        let resting_button = window
+            .debug_bounds("projective-press-probe")
+            .ok_or("Should place the projective button")?;
+        let resting_label = place_projective(&mut window)?;
+
+        // -- Exec & Check
+        window.simulate_mouse_down(
+            resting_button.center(),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
+        cx.run_until_parked();
+        window.run_until_parked();
+        let pressed_button = window
+            .debug_bounds("projective-press-probe")
+            .ok_or("Should retain the projective button")?;
+        assert_eq!(pressed_button, resting_button);
+        assert_eq!(place_projective(&mut window)?, resting_label);
+
+        window.simulate_mouse_up(
+            resting_button.center(),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        cx.run_until_parked();
+        window.run_until_parked();
+        assert!(activated.get());
+
+        Ok(())
+    })
+}
+
+fn place_projective(window: &mut VisualTestContext) -> Result<Point<Pixels>> {
+    let bounds = window
+        .debug_bounds("projective-press-label")
+        .ok_or("Should place the projective button label")?;
+    Ok(bounds.origin)
 }

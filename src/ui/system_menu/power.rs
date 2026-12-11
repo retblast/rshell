@@ -117,8 +117,8 @@ impl SystemMenu {
             } else {
                 format!("{label}, {hint}")
             };
-            section = section.child(
-                controls::ghost(id, tokens, state)
+            section = section.child(controls::maybe_projective_press(
+                controls::projective_ghost(id, tokens, state)
                     .w_full()
                     .justify_between()
                     .aria_label(label_with_status)
@@ -134,7 +134,9 @@ impl SystemMenu {
                             }
                         }))
                     }),
-            );
+                tokens,
+                available && power.confirm.is_none(),
+            ));
         }
         if let Some(action) = power.confirm {
             let label = if action == Action::Restart {

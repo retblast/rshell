@@ -736,7 +736,7 @@ impl gpui_kit::Render for LauncherView {
                                     .update(cx, |shell, cx| shell.toggle_dock_pin(&pin_id, cx));
                             })
                         });
-                    let row = controls::ghost_face(row, radius, tokens, state)
+                    let row = controls::ghost_face_projective(row, radius, tokens, state)
                         .child(controls::press_content(icon, tokens))
                         .child(controls::press_content(
                             div()
@@ -766,7 +766,7 @@ impl gpui_kit::Render for LauncherView {
                                 tokens,
                             ))
                         });
-                    controls::focus_ring(row, radius, tokens)
+                    controls::projective_press(controls::focus_ring(row, radius, tokens), tokens)
                 })
                 .collect::<Vec<_>>()
         })

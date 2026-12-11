@@ -358,7 +358,7 @@ fn render_launcher_button(
 ) -> impl IntoElement {
     emerge::bar_trigger(
         "launcher-button-fade",
-        materials::control("launcher-button", tokens, ControlState::Resting)
+        materials::projective_control("launcher-button", tokens, ControlState::Resting)
             .aria_label("Apps")
             .when(!shell.launcher_visible(), |button| {
                 crate::ui::tooltip::attach(button, "apps", "Apps".into(), cx)

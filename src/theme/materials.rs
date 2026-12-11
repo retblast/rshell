@@ -159,12 +159,9 @@ pub fn paper_card(tokens: &Tokens) -> Div {
         .text_color(ink)
 }
 
-/// Compact Utility control with a visible edge and interaction states.
-///
-/// It is a button to assistive technology. A caller that makes it a switch,
-/// a tab, or a list item sets that role, and a caller whose control shows
-/// no text adds an `aria_label`.
-pub fn control(
+/// Build a Utility control whose complete subtree is pressed by the shared
+/// projective surface wrapper.
+pub(crate) fn projective_control(
     id: impl Into<gpui_kit::ElementId>,
     tokens: &Tokens,
     state: ControlState,
@@ -174,7 +171,6 @@ pub fn control(
     let (hovered, _, _) = resolve_style(ControlState::Hovered, kind, tokens);
     let (pressed, _, _) = resolve_style(ControlState::Pressed, kind, tokens);
     let selected = state == ControlState::Selected;
-    // The hug takes the chip radius and a bold label (section 6.3, study 5).
     let radius = if selected {
         tokens.radii.chip
     } else {
@@ -216,7 +212,7 @@ pub fn control(
         } else {
             [background, hovered, pressed]
         };
-        controls::control_face(control, radius, tokens, faces)
+        controls::control_face_projective(control, radius, tokens, faces)
     });
     controls::focus_ring(control, radius, tokens)
 }
@@ -1076,42 +1072,10 @@ impl FrostDepth {
                 let visual = press
                     .as_ref()
                     .map_or_else(controls::PressVisual::default, |press| press.get());
-                let outer = Bounds::new(
-                    bounds.origin + point(px(card.left), px(card.top)),
-                    gpui_kit::size(px(card.width), px(card.height)),
-                );
-                let face = visual.recessed(outer, sink);
-                let pressed_outline;
-                let mut drawn = card;
-                let outline = if face == outer {
-                    outline.as_slice()
-                } else {
-                    let ratio = f32::from(face.size.width) / card.width;
-                    let offset = face.origin - bounds.origin;
-                    drawn.left = f32::from(offset.x);
-                    drawn.top = f32::from(offset.y);
-                    drawn.width = f32::from(face.size.width);
-                    drawn.height = f32::from(face.size.height);
-                    drawn.radius *= ratio;
-                    if let Some(pointer) = &mut drawn.pointer {
-                        pointer.at *= ratio;
-                        pointer.width *= ratio;
-                        pointer.height *= ratio;
-                    }
-                    pressed_outline = drawn.outline();
-                    pressed_outline.as_slice()
-                };
+                let outline = outline.as_slice();
                 if let Some(shadow) = shadow {
-                    let mut shadow_bounds = bounds;
-                    shadow_bounds.origin.y -= px(sink * visual.amount);
-                    let _ = window.paint_image(
-                        shadow_bounds,
-                        bounds,
-                        Corners::default(),
-                        shadow,
-                        0,
-                        false,
-                    );
+                    let _ =
+                        window.paint_image(bounds, bounds, Corners::default(), shadow, 0, false);
                 }
                 if let Some(image) = refraction {
                     paint_refraction(window, bounds, image);
@@ -1139,7 +1103,7 @@ impl FrostDepth {
                         position
                     };
                     if let Some(halo) = halo {
-                        halo.paint(drawn, bounds.origin, &direction, position, window);
+                        halo.paint(card, bounds.origin, &direction, position, window);
                     }
                     let opacity = direction.opacity(window);
                     if opacity == 0. {
@@ -1152,8 +1116,8 @@ impl FrostDepth {
                     let mut rim = RimLight {
                         origin: bounds.origin,
                         center: [
-                            drawn.left + drawn.width * position[0],
-                            drawn.top + drawn.height * position[1],
+                            card.left + card.width * position[0],
+                            card.top + card.height * position[1],
                         ],
                         reach: lighting.rim_light_reach,
                         color: light,
