@@ -607,11 +607,7 @@ pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) 
             control_face(control, radius, tokens, [fill, hovered, pressed])
         });
     if enabled {
-        focus_ring(
-            control.cursor_pointer().focusable().tab_index(0),
-            radius,
-            tokens,
-        )
+        focus_ring(control.focusable().tab_index(0), radius, tokens)
     } else {
         control
     }
@@ -793,7 +789,6 @@ fn segment(
         } else {
             edge.unwrap_or(fill)
         })
-        .cursor_pointer()
         .focusable()
         .tab_index(0)
         .when(chosen, |control| control.font_weight(FontWeight::BOLD));
@@ -829,7 +824,6 @@ pub fn droplet_button(
         .min_h(px(tokens.controls.target))
         .rounded_full()
         .shadow(droplet_shadow(tokens))
-        .cursor_pointer()
         .focusable()
         .tab_index(0)
         .active(|style| style.shadow(droplet_pressed_shadow(tokens)))
@@ -965,7 +959,6 @@ pub(crate) fn ranged_slider(
         .ml(px(-thumb_size / 2.))
         .size(px(thumb_size))
         .rounded_full()
-        .cursor_pointer()
         .child(pressure.thumb(thumb_size, style, tokens));
     let thumb = droplet_glint(thumb, style, tokens, true);
 
@@ -1022,7 +1015,7 @@ pub(crate) fn ranged_slider(
         .items_center()
         .when(value.is_some(), |slider| {
             pressure
-                .track(slider.cursor_pointer())
+                .track(slider)
                 .on_mouse_down(MouseButton::Left, on_down)
                 .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                 .on_drag_move(on_drag)
@@ -1228,6 +1221,22 @@ impl PressVisual {
         self.sweep.map_or(aim, |(at, start)| {
             sweep_at(window, bounds, aim, motion, travel, at, start)
         })
+    }
+
+    /// The offset that carries a control's contents with its pressed face.
+    ///
+    /// The face recedes toward the pointer, so its centre moves. Every item
+    /// of the control follows that move by the same vector, which keeps the
+    /// parts of a control together. The set also dips into the contact
+    /// shadow, so a press in the middle still reads as a press.
+    pub(super) fn content_offset(
+        self,
+        bounds: Bounds<Pixels>,
+        depth: f32,
+        sink: f32,
+    ) -> Point<Pixels> {
+        let face = self.recessed(bounds, depth);
+        face.center() - bounds.center() + point(px(0.), px(sink * self.amount))
     }
 }
 
@@ -1621,12 +1630,17 @@ where
 
 /// Recess the contents along with the interactive face, leaving the control's
 /// activation bounds and keyboard focus ring in place.
+///
+/// Every part of a control that moves under the pointer must sit in one of
+/// these. They share the face's offset, so the parts of a control stay
+/// together while it is pressed.
 pub(crate) fn press_content<C: IntoElement>(
     content: C,
     tokens: &Tokens,
 ) -> impl IntoElement + use<C> {
     let follow = !tokens.preferences().reduced_motion && !tokens.preferences().high_contrast;
     let offset = tokens.controls.lighting.press_offset;
+    let sink = tokens.controls.lighting.press_sink;
     let duration = tokens.motion.durations.micro;
     let ease = tokens.motion.ease_out;
     RecessedContent {
@@ -1647,11 +1661,7 @@ pub(crate) fn press_content<C: IntoElement>(
                         position: state.position,
                         sweep: state.sweep,
                     };
-                    let face = visual.recessed(state.bounds, offset);
-                    let anchor = bounds.center();
-                    let [x, y] = press_position(state.bounds, anchor);
-                    let recessed = face.origin + point(face.size.width * x, face.size.height * y);
-                    return recessed - anchor;
+                    return visual.content_offset(state.bounds, offset, sink);
                 }
             }
             Point::default()
@@ -2332,6 +2342,78 @@ mod tests {
     /// A fill as it shows on this surface's frost over the darkest backdrop.
     fn on_frost(fill: Rgba, tokens: &Tokens) -> Color {
         to_color(fill).over(tokens.frost.background.over(Color::black()))
+    }
+
+    #[test]
+    fn test_theme_controls_press_content_offset_carries_every_item_with_the_face() -> Result<()> {
+        // -- Setup & Fixtures
+        let bounds = Bounds::new(point(px(0.), px(0.)), size(px(150.), px(30.)));
+        let depth = 4.;
+        let sink = 1.5;
+        let centre = PressVisual {
+            amount: 1.,
+            position: bounds.center(),
+            sweep: None,
+        };
+        let corner = PressVisual {
+            amount: 1.,
+            position: bounds.origin,
+            sweep: None,
+        };
+        let resting = PressVisual {
+            amount: 0.,
+            position: bounds.center(),
+            sweep: None,
+        };
+
+        // -- Exec & Check
+        // The face moves toward the pointer, and the contents follow it by
+        // the same amount.
+        assert_eq!(
+            corner.content_offset(bounds, depth, sink),
+            point(px(-2.), px(-0.5))
+        );
+        // A press in the middle still moves the contents, because they dip
+        // into the contact shadow.
+        assert_eq!(
+            centre.content_offset(bounds, depth, sink),
+            point(px(0.), px(1.5))
+        );
+        // The contents move with the face, so the parts of a control stay
+        // together, and the dip is the only extra move.
+        let face = corner.recessed(bounds, depth);
+        assert_eq!(
+            face.center() - bounds.center(),
+            corner.content_offset(bounds, depth, sink) - point(px(0.), px(sink))
+        );
+        // A control at rest keeps its contents where they are.
+        assert_eq!(
+            resting.content_offset(bounds, depth, sink),
+            Point::default()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_press_content_offset_scales_with_the_press() -> Result<()> {
+        // -- Setup & Fixtures
+        let bounds = Bounds::new(point(px(0.), px(0.)), size(px(150.), px(30.)));
+        let depth = 4.;
+        let sink = 1.5;
+        let half = PressVisual {
+            amount: 0.5,
+            position: bounds.origin,
+            sweep: None,
+        };
+
+        // -- Exec & Check
+        assert_eq!(
+            half.content_offset(bounds, depth, sink),
+            point(px(-1.), px(-0.25))
+        );
+
+        Ok(())
     }
 
     #[test]

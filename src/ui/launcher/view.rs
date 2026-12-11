@@ -748,7 +748,6 @@ impl gpui_kit::Render for LauncherView {
                         .text_color(if selected { selected_ink } else { ink })
                         .text_size(px(14.0))
                         .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
-                        .cursor_pointer()
                         .on_click(on_launch)
                         .when_some(pin_id, |row, pin_id| {
                             row.on_mouse_down(MouseButton::Right, move |_, window, cx| {
@@ -765,31 +764,34 @@ impl gpui_kit::Render for LauncherView {
                         [resting, hover_background, pressed_background]
                     };
                     let row = controls::control_face(row, radius, tokens, faces)
-                        .child(icon)
-                        .child(
+                        .child(controls::press_content(icon, tokens))
+                        .child(controls::press_content(
                             div()
                                 .min_w(px(0.))
                                 .flex_1()
                                 .truncate()
                                 .child(item.name.clone()),
-                        )
+                            tokens,
+                        ))
                         .when_some(item.detail.clone(), |row, detail| {
-                            row.child(
+                            row.child(controls::press_content(
                                 div()
                                     .max_w(px(190.))
                                     .truncate()
                                     .text_size(px(11.))
                                     .text_color(secondary)
                                     .child(detail),
-                            )
+                                tokens,
+                            ))
                         })
                         .when(pinned, |row| {
-                            row.child(
+                            row.child(controls::press_content(
                                 div()
                                     .text_size(px(11.))
                                     .text_color(secondary)
                                     .child("Pinned"),
-                            )
+                                tokens,
+                            ))
                         });
                     controls::focus_ring(row, radius, tokens)
                 })

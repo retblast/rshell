@@ -632,6 +632,10 @@ impl Override for ControlLighting {
                     self.press_offset = length(key, value)?;
                     return Ok(());
                 }
+                "press_sink" => {
+                    self.press_sink = length(key, value)?;
+                    return Ok(());
+                }
                 "panel_press_offset" => {
                     self.panel_press_offset = length(key, value)?;
                     return Ok(());
@@ -2082,6 +2086,40 @@ mod tests {
             (lesser, greater),
             ("droplet.focus.halo.opacity", "droplet.focus.ring.opacity")
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_manifest_parse_overrides_the_press_depth_and_sink() -> Result<()> {
+        // -- Setup & Fixtures
+        let text = r##"
+            [controls.lighting]
+            press_offset = 6
+            press_sink = 2.5
+        "##;
+
+        // -- Exec
+        let lighting = parse(text)?.controls.lighting;
+
+        // -- Check
+        assert_eq!(lighting.press_offset, 6.);
+        assert_eq!(lighting.press_sink, 2.5);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_manifest_parse_rejects_a_sink_that_lifts_the_contents_out_of_the_shadow()
+    -> Result<()> {
+        // -- Exec & Check
+        let Err(Error::InvalidValue { key, reason }) =
+            parse("[controls.lighting]\npress_sink = -1")
+        else {
+            return Err("a negative sink should be an invalid value".into());
+        };
+        assert_eq!(key, "controls.lighting.press_sink");
+        assert!(reason.contains("at least 0 px"));
 
         Ok(())
     }

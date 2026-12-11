@@ -281,12 +281,18 @@ impl SettingsPanel {
             .role(Role::Switch)
             .aria_toggled(controls::toggled(on))
             .aria_label(format!("Night Light, {value}"))
-            .child(div().flex_1().min_w(px(0.)).truncate().child("Night Light"))
-            .children(status.map(|status| div().text_color(secondary).child(status)))
-            .child(
+            .child(controls::press_content(
+                div().flex_1().min_w(px(0.)).truncate().child("Night Light"),
+                tokens,
+            ))
+            .children(status.map(|status| {
+                controls::press_content(div().text_color(secondary).child(status), tokens)
+            }))
+            .child(controls::press_content(
                 controls::switch(on, tokens)
                     .when(target.is_none(), |track| track.opacity(faded)),
-            )
+                tokens,
+            ))
             .when_some(target, |button, enabled| {
                 button.on_click(cx.listener(move |panel, _, _, cx| {
                     if panel.night_light_pending.is_some() {
@@ -1044,7 +1050,7 @@ impl SettingsPanel {
                         )
                         .aria_selected(knob == Knob::Auto)
                         .aria_label(format!("{label} follows the theme"))
-                        .child("Auto")
+                        .child(controls::press_content("Auto", tokens))
                         .on_click(cx.listener(move |panel, _, _, cx| {
                             *tuning.knob_mut(&mut panel.appearance) = Knob::Auto;
                             cx.notify();
@@ -1201,7 +1207,7 @@ impl SettingsPanel {
                             ControlState::Resting,
                         )
                         .aria_label(format!("Remove {name} from dock"))
-                        .child("Remove")
+                        .child(controls::press_content("Remove", tokens))
                         .on_click(cx.listener(move |panel, _, _, cx| {
                             panel
                                 .shell

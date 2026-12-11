@@ -148,6 +148,11 @@ impl Output {
         self.gaming_slot = slot;
         self
     }
+
+    /// The numbered workspace that Gaming covers on this output.
+    pub fn gaming_slot(&self) -> Option<WorkspaceId> {
+        self.gaming_slot
+    }
 }
 
 /// A workspace known to the shell.
@@ -409,6 +414,11 @@ impl ShellState {
 
     pub fn has_output(&self, id: &OutputIdentity) -> bool {
         self.outputs.contains_key(id)
+    }
+
+    /// The output with this identity, when the shell knows it.
+    pub fn output(&self, id: &OutputIdentity) -> Option<&Output> {
+        self.outputs.get(id)
     }
 
     pub fn add_output(&mut self, output: Output) {

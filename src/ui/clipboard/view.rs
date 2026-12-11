@@ -326,10 +326,12 @@ impl Render for ClipboardHistoryView {
                 // same distance off every row.
                 .border_1()
                 .border_color(border.unwrap_or(background))
-                .cursor_pointer()
                 .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
                 .on_click(on_copy)
-                .child(div().min_w(px(0.)).truncate().child(preview.clone()));
+                .child(controls::press_content(
+                    div().min_w(px(0.)).truncate().child(preview.clone()),
+                    &tokens,
+                ));
             let faces = if selected {
                 [background; 3]
             } else {
@@ -347,7 +349,7 @@ impl Render for ClipboardHistoryView {
                 .aria_label("Clear history")
                 .flex_shrink_0()
                 .on_click(on_clear)
-                .child("Clear history");
+                .child(controls::press_content("Clear history", &tokens));
 
         div()
             .size_full()

@@ -103,12 +103,36 @@ impl SessionAvailability {
     }
 }
 
-/// Replace the known outputs with a compositor monitor snapshot. Return
-/// whether Gaming changed from closed to open.
+/// What a monitor snapshot changed about the Gaming workspace.
+///
+/// The compositor focuses the last window it had when a special workspace
+/// closes. That window can sit on another output, which would move the user
+/// away from the workspace Gaming covered. The shell restores the output
+/// that held Gaming.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct GamingChange {
+    /// Gaming opened on an output with this snapshot.
+    pub opened: bool,
+
+    /// Gaming closed. The output that held it and the numbered workspace it
+    /// covered.
+    pub closed: Option<GamingClose>,
+}
+
+/// The output and the numbered workspace that Gaming covered before it
+/// closed.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GamingClose {
+    pub output: OutputIdentity,
+    pub workspace: WorkspaceId,
+}
+
+/// Replace the known outputs with a compositor monitor snapshot. Return what
+/// the snapshot changed about Gaming.
 ///
 /// Removed outputs also lose their windows. This is hotplug behavior and does
 /// not change the compositor session generation.
-pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) -> bool {
+pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) -> GamingChange {
     let surviving: BTreeSet<_> = monitors
         .iter()
         .map(|monitor| monitor.name.clone())
@@ -122,24 +146,34 @@ pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) -> bool {
         state.remove_output(&id);
     }
 
+    let mut change = GamingChange::default();
     for monitor in monitors {
+        let identity = OutputIdentity::new(monitor.name.clone());
         let slot = monitor
             .active_workspace
             .filter(|_| monitor.gaming_open)
             .and_then(workspace_id);
-        state.add_output(
-            Output::new(OutputIdentity::new(monitor.name.clone())).with_gaming_slot(slot),
-        );
+        let covered = state
+            .output(&identity)
+            .and_then(|output| output.gaming_slot());
+        state.add_output(Output::new(identity.clone()).with_gaming_slot(slot));
+        if let Some(workspace) = covered.filter(|_| slot.is_none()) {
+            change.closed = Some(GamingClose {
+                output: identity,
+                workspace,
+            });
+        }
     }
     let open = monitors.iter().any(|monitor| monitor.gaming_open);
-    let opened = open && !state.gaming_open();
+    change.opened = open && !state.gaming_open();
     state.set_gaming_open(open);
-    opened
+    change
 }
 
 /// Replace the compositor-scoped picture with a fresh snapshot.
 pub fn apply_snapshot(state: &mut ShellState, snapshot: &Snapshot) {
     state.clear_compositor_state();
+    // The snapshot starts from a clean picture, so it cannot close Gaming.
     apply_monitors(state, &snapshot.monitors);
 
     for workspace in &snapshot.workspaces {
@@ -464,10 +498,12 @@ mod tests {
         }];
 
         // -- Exec
-        apply_monitors(&mut state, &monitors);
+        let gaming = apply_monitors(&mut state, &monitors);
 
         // -- Check
         assert_eq!(state.output_count(), 1);
+        assert!(!gaming.opened);
+        assert!(gaming.closed.is_none());
         assert_eq!(
             state
                 .outputs()
@@ -870,7 +906,7 @@ mod tests {
         assert_eq!(state.active_workspace(), Some(slot));
         assert!(state.focused_window().is_some());
         assert_eq!(state.workspace_count(), 2);
-        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        assert!(!apply_monitors(&mut state, &snapshot.monitors).opened);
 
         Ok(())
     }
@@ -894,20 +930,45 @@ mod tests {
             "an event alone does not confirm the slot"
         );
         snapshot.monitors[1].gaming_open = true;
-        assert!(apply_monitors(&mut state, &snapshot.monitors));
+        assert!(apply_monitors(&mut state, &snapshot.monitors).opened);
         assert!(state.gaming_over(slot));
         apply_event(&mut state, &open);
-        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        assert!(!apply_monitors(&mut state, &snapshot.monitors).opened);
 
         let close = crate::services::hyprland::parse_event("activespecialv2>>,,HDMI-A-1")
             .ok_or("Should parse the close event")?;
         apply_event(&mut state, &close);
         snapshot.monitors[1].gaming_open = false;
-        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        let change = apply_monitors(&mut state, &snapshot.monitors);
+        assert!(!change.opened);
         assert!(!state.gaming_open());
         assert!(!state.gaming_over(slot));
         assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
         assert_eq!(state.workspace_count(), 2);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_monitors_reports_the_output_that_held_gaming() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        let mut snapshot = gaming_snapshot();
+        snapshot.monitors[1].gaming_open = true;
+        apply_snapshot(&mut state, &snapshot);
+
+        // -- Exec & Check
+        snapshot.monitors[1].gaming_open = false;
+        let change = apply_monitors(&mut state, &snapshot.monitors);
+        let closed = change.closed.ok_or("Should report the Gaming close")?;
+        assert_eq!(closed.output, OutputIdentity::new("HDMI-A-1"));
+        assert_eq!(closed.workspace, WorkspaceId::new(1));
+
+        let repeat = apply_monitors(&mut state, &snapshot.monitors);
+        assert!(
+            repeat.closed.is_none(),
+            "a closed Gaming workspace is reported once"
+        );
 
         Ok(())
     }
@@ -927,7 +988,7 @@ mod tests {
 
         // -- Exec & Check
         snapshot.monitors[1].active_workspace = Some(3);
-        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        assert!(!apply_monitors(&mut state, &snapshot.monitors).opened);
         assert!(!state.gaming_over(WorkspaceId::new(1)));
         assert!(state.gaming_over(WorkspaceId::new(3)));
         assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
@@ -938,7 +999,7 @@ mod tests {
         assert!(!state.gaming_over(WorkspaceId::new(3)));
         assert!(state.gaming_over(WorkspaceId::new(5)));
         snapshot.monitors[1].active_workspace = Some(5);
-        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        assert!(!apply_monitors(&mut state, &snapshot.monitors).opened);
         assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
 
         Ok(())
@@ -961,7 +1022,12 @@ mod tests {
         apply_event(&mut state, &remove);
         assert!(!state.gaming_over(slot));
         snapshot.monitors.pop();
-        assert!(!apply_monitors(&mut state, &snapshot.monitors));
+        let change = apply_monitors(&mut state, &snapshot.monitors);
+        assert!(!change.opened);
+        assert!(
+            change.closed.is_none(),
+            "an output that left cannot hold Gaming"
+        );
         assert!(!state.gaming_open());
         assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
 

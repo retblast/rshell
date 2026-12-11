@@ -503,14 +503,17 @@ pub(in crate::ui) fn render_trigger(
     let control = materials::control("system-menu", tokens, ControlState::Resting)
         .gap_2()
         .aria_label("System menu")
-        .child(tooltip::attach(
-            div()
-                .id("network-status")
-                .aria_label(network_label.clone())
-                .child(icon(network_symbol, ink)),
-            "network",
-            network_label,
-            cx,
+        .child(controls::press_content(
+            tooltip::attach(
+                div()
+                    .id("network-status")
+                    .aria_label(network_label.clone())
+                    .child(icon(network_symbol, ink)),
+                "network",
+                network_label,
+                cx,
+            ),
+            tokens,
         ))
         .children(
             shell
@@ -522,70 +525,87 @@ pub(in crate::ui) fn render_trigger(
                             || shell.shell_config.shell.always_show_battery_on_bar)
                 })
                 .map(|battery| {
-                    tooltip::attach(
-                        battery_indicator("bar-battery", battery, ink),
-                        "battery",
-                        format!("Battery {}%", battery.percentage),
-                        cx,
+                    controls::press_content(
+                        tooltip::attach(
+                            battery_indicator("bar-battery", battery, ink),
+                            "battery",
+                            format!("Battery {}%", battery.percentage),
+                            cx,
+                        ),
+                        tokens,
                     )
                 }),
         )
         .children(shell.clipboard_history_enabled().then(|| {
-            div()
-                .id("bar-clipboard")
-                .aria_label("Clipboard history")
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|shell, event: &gpui_kit::MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        let bounds = Bounds::new(
-                            gpui_kit::point(event.position.x - px(8.), px(4.)),
-                            size(px(16.), px(28.)),
-                        );
-                        shell.toggle_clipboard_history(
-                            emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
-                            cx,
-                        );
-                    }),
-                )
-                .child(icon(IconName::Clipboard, ink))
-        }))
-        .children(shell.shell_config.shell.show_tray.then(|| {
-            div().flex().items_center().gap_1().children(
-                shell
-                    .tray_dock
-                    .trays()
-                    .filter(|entry| entry.visible)
-                    .take(6)
-                    .map(|entry| tray_icon(shell, entry, ink)),
+            controls::press_content(
+                div()
+                    .id("bar-clipboard")
+                    .aria_label("Clipboard history")
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|shell, event: &gpui_kit::MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            let bounds = Bounds::new(
+                                gpui_kit::point(event.position.x - px(8.), px(4.)),
+                                size(px(16.), px(28.)),
+                            );
+                            shell.toggle_clipboard_history(
+                                emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
+                                cx,
+                            );
+                        }),
+                    )
+                    .child(icon(IconName::Clipboard, ink)),
+                tokens,
             )
         }))
-        .children(volume)
+        .children(shell.shell_config.shell.show_tray.then(|| {
+            controls::press_content(
+                div().flex().items_center().gap_1().children(
+                    shell
+                        .tray_dock
+                        .trays()
+                        .filter(|entry| entry.visible)
+                        .take(6)
+                        .map(|entry| tray_icon(shell, entry, ink)),
+                ),
+                tokens,
+            )
+        }))
+        .children(volume.map(|volume| controls::press_content(volume, tokens)))
         .children(shell.weather.as_ref().map(|weather| {
             let label = format!("Lima, {}, {}°C", weather.condition, weather.temperature);
-            tooltip::attach(
-                div()
-                    .id("bar-weather")
-                    .aria_label(label.clone())
-                    .child(format!("{}°C", weather.temperature)),
-                "weather",
-                label,
-                cx,
+            controls::press_content(
+                tooltip::attach(
+                    div()
+                        .id("bar-weather")
+                        .aria_label(label.clone())
+                        .child(format!("{}°C", weather.temperature)),
+                    "weather",
+                    label,
+                    cx,
+                ),
+                tokens,
             )
         }))
         .children(shell.shell_config.shell.show_lock_keys.then(|| {
-            div().flex().items_center().gap_1().children(
-                crate::services::lock_keys::labels(shell.lock_keys).map(|label| div().child(label)),
+            controls::press_content(
+                div().flex().items_center().gap_1().children(
+                    crate::services::lock_keys::labels(shell.lock_keys)
+                        .map(|label| div().child(label)),
+                ),
+                tokens,
             )
         }))
-        .child(
+        .child(controls::press_content(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
                 .child(shell.time())
                 .children(date),
-        );
+            tokens,
+        ));
     emerge::bar_trigger(
         "system-menu-fade",
         control,
@@ -1048,8 +1068,8 @@ impl SystemMenu {
                     .aria_selected(selected)
                     .w_full()
                     .justify_between()
-                    .child(name.to_owned())
-                    .children(selected.then_some("Active"))
+                    .child(controls::press_content(name.to_owned(), tokens))
+                    .children(selected.then(|| controls::press_content("Active", tokens)))
                     .when(!selected && !pending, |button| {
                         button.on_click(cx.listener(move |view, _, _, cx| {
                             view.request_quick_controls(
@@ -1362,7 +1382,7 @@ impl SystemMenu {
                 .role(Role::Switch)
                 .aria_toggled(controls::toggled(awake))
                 .aria_label("Keep Awake")
-                .child(
+                .child(controls::press_content(
                     div()
                         .flex()
                         .items_center()
@@ -1375,8 +1395,12 @@ impl SystemMenu {
                         } else {
                             "Keep Awake"
                         }),
-                )
-                .child(controls::switch(awake, tokens))
+                    tokens,
+                ))
+                .child(controls::press_content(
+                    controls::switch(awake, tokens),
+                    tokens,
+                ))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.shell
                         .update(cx, |shell, cx| shell.toggle_keep_awake(cx));
@@ -1461,7 +1485,7 @@ impl SystemMenu {
                             });
                         }),
                     )
-                    .child(image),
+                    .child(controls::press_content(image, tokens)),
                 );
             }
         }
@@ -1489,7 +1513,10 @@ impl SystemMenu {
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
         let mut list = controls::reveal_focus(list, &self.scrolls.tray_menu).child(
             controls::ghost("tray-menu-back", tokens, ControlState::Resting)
-                .child(icon(IconName::ArrowLeft, ink))
+                .child(controls::press_content(
+                    icon(IconName::ArrowLeft, ink),
+                    tokens,
+                ))
                 .child(controls::press_content("Back", tokens))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.shell.update(cx, |shell, cx| {
@@ -1534,7 +1561,7 @@ impl SystemMenu {
                     );
                     let row =
                         controls::ghost(format!("tray-menu-{id}"), tokens, ControlState::Resting)
-                            .child(label);
+                            .child(controls::press_content(label, tokens));
                     list = list.child(if item.enabled {
                         row.on_click(cx.listener(move |view, _, _, cx| {
                             view.shell.update(cx, |shell, cx| {
@@ -1874,15 +1901,21 @@ impl Render for SystemMenu {
                         } else {
                             format!("Notifications, {unread} unread")
                         })
-                        .child(icon(
-                            if showing_subpage {
-                                IconName::ArrowLeft
-                            } else {
-                                IconName::Bell
-                            },
-                            ink,
+                        .child(controls::press_content(
+                            icon(
+                                if showing_subpage {
+                                    IconName::ArrowLeft
+                                } else {
+                                    IconName::Bell
+                                },
+                                ink,
+                            ),
+                            &tokens,
                         ))
-                        .children((!showing_subpage && unread > 0).then(|| unread.to_string())),
+                        .children(
+                            (!showing_subpage && unread > 0)
+                                .then(|| controls::press_content(unread.to_string(), &tokens)),
+                        ),
                         cx,
                         move |view, bounds, window, cx| {
                             let origin = view.motion.local_origin(bounds.center());

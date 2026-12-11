@@ -202,6 +202,10 @@ enum Command {
     RefreshMonitors {
         session: u64,
     },
+    FocusMonitor {
+        session: u64,
+        monitor: String,
+    },
     PreviewDragWindow {
         session: u64,
         drag: u64,
@@ -379,6 +383,14 @@ impl Session {
             session,
             action,
             workspace,
+        })
+    }
+
+    /// Queue a request to focus an output without blocking the GPUI thread.
+    pub fn focus_monitor(&self, session: u64, monitor: &str) -> Result<(), CommandQueueError> {
+        self.try_send(Command::FocusMonitor {
+            session,
+            monitor: monitor.to_owned(),
         })
     }
 
@@ -588,6 +600,17 @@ impl CommandQueue {
         std::iter::from_fn(|| self.received.try_recv().ok())
             .filter_map(|command| match command {
                 Command::ActivateWindow { address, .. } => Some(address),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Take the queued commands and return the outputs they focus, oldest
+    /// first.
+    pub fn take_monitor_focuses(&self) -> Vec<String> {
+        std::iter::from_fn(|| self.received.try_recv().ok())
+            .filter_map(|command| match command {
+                Command::FocusMonitor { monitor, .. } => Some(monitor),
                 _ => None,
             })
             .collect()
@@ -1135,6 +1158,26 @@ fn command_worker(
                     .is_err()
                 {
                     return;
+                }
+            }
+            Command::FocusMonitor { session, monitor } => {
+                let result: crate::Result<()> = if live != session {
+                    Err(format!(
+                        "the request belongs to session {session} but session {live} is live"
+                    )
+                    .into())
+                } else {
+                    match config.paths.as_ref() {
+                        Some(paths) => {
+                            let syntax = resolve_dispatch_syntax(paths, &dispatch_syntax);
+                            hyprland::dispatch_focus_monitor_compatible(paths, &monitor, syntax)
+                                .map_err(Error::from)
+                        }
+                        None => Err("HYPRLAND_INSTANCE_SIGNATURE is not set".into()),
+                    }
+                };
+                if let Err(error) = result {
+                    warn!("could not focus the output {monitor}: {error}");
                 }
             }
             Command::WallpaperBorder {

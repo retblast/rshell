@@ -592,6 +592,9 @@ pub struct Controls {
 pub struct ControlLighting {
     pub press_shade: Opacity,
     pub press_offset: f32,
+    /// The distance a control's contents dip into its contact shadow while
+    /// the control is pressed, in px. §4.2, §6.4
+    pub press_sink: f32,
     pub panel_press_shade: Opacity,
     pub panel_press_offset: f32,
     pub panel_wash: Opacity,
@@ -1041,6 +1044,7 @@ impl Default for Controls {
             lighting: ControlLighting {
                 press_shade: Opacity::from_percent(22),
                 press_offset: 4.,
+                press_sink: 1.5,
                 panel_press_shade: Opacity::from_percent(7),
                 panel_press_offset: 1.2,
                 panel_wash: Opacity::from_percent(12),

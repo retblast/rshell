@@ -393,7 +393,7 @@ impl Render for Dock {
                     })
                 })
                 .when(running, |tile| {
-                    tile.child(
+                    tile.child(controls::press_content(
                         div()
                             .absolute()
                             .bottom(px(3.))
@@ -401,7 +401,8 @@ impl Render for Dock {
                             .size(px(4.))
                             .rounded_full()
                             .bg(materials::to_rgba(tokens.accent_mark)),
-                    )
+                        &tokens,
+                    ))
                 });
             dock = dock.child(match path {
                 Some(path) => tile.child(controls::press_content(

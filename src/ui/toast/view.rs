@@ -376,7 +376,6 @@ impl ToastView {
                 .child(
                     crate::theme::controls::block_panel_press(div().id("notification-toast-open"))
                         .size_full()
-                        .cursor_pointer()
                         .flex()
                         .flex_col()
                         .gap_1()
@@ -428,7 +427,10 @@ impl ToastView {
                         close.update(cx, |shell, cx| shell.close_notification_toast(cx))
                     });
                 }))
-                .child(system_menu::icon(IconName::X, ink)),
+                .child(controls::press_content(
+                    system_menu::icon(IconName::X, ink),
+                    tokens,
+                )),
         )
     }
 }
