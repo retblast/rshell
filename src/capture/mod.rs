@@ -5,6 +5,7 @@
 mod controller;
 mod frame;
 mod hyprland;
+mod screenshot;
 mod status;
 mod toplevel_mapping;
 
@@ -12,6 +13,7 @@ pub(crate) use controller::FRAME_QUEUE_CAPACITY;
 pub use controller::{CaptureController, CaptureOptions};
 pub use frame::{CapturePixelFormat, CapturedFrame};
 pub(crate) use frame::{frame_to_render_image, frame_to_thumbnail};
+pub(crate) use screenshot::window_png;
 pub use status::{CaptureRoute, CaptureStatus};
 
 #[cfg(test)]

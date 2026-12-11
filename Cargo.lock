@@ -5769,9 +5769,11 @@ dependencies = [
 
 [[package]]
 name = "rshell"
-version = "0.19.0"
+version = "0.20.0"
 dependencies = [
  "async-channel",
+ "async-fs",
+ "async-io",
  "async-process",
  "chrono",
  "derive_more",
