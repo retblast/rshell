@@ -5,9 +5,9 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, Bounds, Context, Entity, FocusHandle, IntoElement, MouseButton, Render, Role, ScrollDelta,
-    ScrollEvent, Subscription, Svg, Window, WindowBounds, WindowOptions, div, img, prelude::*, px,
-    size,
+    App, Bounds, Context, Entity, FocusHandle, IntoElement, MouseButton, Pixels, Point, Render,
+    Role, ScrollDelta, ScrollEvent, Subscription, Svg, Window, WindowBounds, WindowOptions, div,
+    img, prelude::*, px, size,
 };
 
 use crate::services::network::{ConnectionKind, NetworkStatus};
@@ -691,6 +691,10 @@ pub(in crate::ui) struct SystemMenu {
 #[derive(Default)]
 struct Scrolls {
     home: gpui_kit::ScrollHandle,
+
+    /// The level slider and position reached by the last pointer movement.
+    level_pointer: Option<(String, Point<Pixels>)>,
+
     quick_controls: gpui_kit::ScrollHandle,
     notifications: gpui_kit::ScrollHandle,
     tray_menu: gpui_kit::ScrollHandle,
@@ -869,18 +873,15 @@ impl SystemMenu {
                 .justify_between()
                 .gap_2()
                 .px_2()
-                .min_h(px(30.))
+                .min_h(px(tokens.controls.target))
+                .flex_shrink_0()
                 .child(div().text_color(ink).child(label))
                 .child(
                     div()
                         .text_color(secondary)
                         .child(value.unwrap_or_else(|| "Unavailable".to_owned())),
                 );
-            list = list.child(materials::utility_element(
-                row,
-                ControlState::Resting,
-                tokens,
-            ));
+            list = list.child(row);
         }
         list
     }
@@ -1707,23 +1708,48 @@ impl SystemMenu {
         let on_change = move |percent: u8, window: &mut Window, cx: &mut App| {
             change(&percent, window, cx);
         };
-        controls::level_well(name.clone(), tokens)
-            .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
-                view.shell.update(cx, |shell, _| {
-                    if let Some(output) = &scroll_output {
-                        let scroll = shell
-                            .system_scroll
-                            .display_brightness
-                            .entry(output.clone())
-                            .or_default();
-                        let steps = scroll.push(event.delta, Instant::now());
-                        shell.adjust_display_brightness(output, steps);
-                    } else {
-                        shell.scroll_system_control(control, event);
-                    }
-                });
-                cx.notify();
-            }))
+        let slider_id = format!("{name}-slider");
+        let slider = controls::slider(slider_id.clone(), accessible_name, value, on_change, tokens)
+            .when(value.is_some(), |slider| {
+                let pointed_slider = slider_id.clone();
+                slider
+                    .on_mouse_move(cx.listener(
+                        move |view, event: &gpui_kit::MouseMoveEvent, _, _| {
+                            view.scrolls.level_pointer =
+                                Some((pointed_slider.clone(), event.position));
+                        },
+                    ))
+                    .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
+                        // Scrolling can bring the track under a stationary pointer.
+                        // Wait for a pointer move onto that track before adjusting it.
+                        if !view
+                            .scrolls
+                            .level_pointer
+                            .as_ref()
+                            .is_some_and(|(id, position)| {
+                                *id == slider_id && *position == event.position
+                            })
+                        {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        view.shell.update(cx, |shell, _| {
+                            if let Some(output) = &scroll_output {
+                                let scroll = shell
+                                    .system_scroll
+                                    .display_brightness
+                                    .entry(output.clone())
+                                    .or_default();
+                                let steps = scroll.push(event.delta, Instant::now());
+                                shell.adjust_display_brightness(output, steps);
+                            } else {
+                                shell.scroll_system_control(control, event);
+                            }
+                        });
+                        cx.notify();
+                    }))
+            });
+        controls::level_well(name, tokens)
             .child(
                 div()
                     .flex()
@@ -1740,13 +1766,7 @@ impl SystemMenu {
                     .truncate()
                     .child(error)
             }))
-            .child(controls::slider(
-                format!("{name}-slider"),
-                accessible_name,
-                value,
-                on_change,
-                tokens,
-            ))
+            .child(slider)
     }
 }
 

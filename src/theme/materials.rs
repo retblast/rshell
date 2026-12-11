@@ -135,19 +135,6 @@ pub fn resolve_style(
     (to_rgba(background), border.map(to_rgba), to_rgba(text))
 }
 
-/// Border width for a material under the current preferences.
-pub fn border_width(kind: MaterialType, tokens: &Tokens) -> f32 {
-    if tokens.preferences().high_contrast {
-        if kind == MaterialType::Droplet {
-            2.0
-        } else {
-            1.0
-        }
-    } else {
-        tokens.material(kind).border_width
-    }
-}
-
 /// Corner radius for a material.
 pub fn radius(kind: MaterialType, tokens: &Tokens) -> f32 {
     match tokens.material(kind).shape {
@@ -156,42 +143,20 @@ pub fn radius(kind: MaterialType, tokens: &Tokens) -> f32 {
     }
 }
 
-/// Build a material container element with the resolved style applied.
-pub fn material_element(
-    content: impl IntoElement,
-    state: ControlState,
-    kind: MaterialType,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    let (bg, border, text) = resolve_style(state, kind, tokens);
-    let width = border_width(kind, tokens);
-
-    let mut element = div()
-        .bg(bg)
-        .text_color(text)
-        .p_4()
-        .rounded(px(radius(kind, tokens)))
-        .child(content);
-
-    if let Some(border) = border {
-        element = element.border_1().border_color(border);
-        if width > 1.0 {
-            // GPUI exposes per-side widths; a 2 px edge is the droplet's
-            // high-contrast treatment.
-            element = element.border_2().border_color(border);
-        }
-    }
-
-    element
-}
-
-/// Denser utility glass for lists and navigation.
-pub fn utility_element(
-    content: impl IntoElement,
-    state: ControlState,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    material_element(content, state, MaterialType::Utility, tokens)
+/// Opaque paper for sustained reading or typing. Meniscus §2.2.
+pub fn paper_card(tokens: &Tokens) -> Div {
+    let paper = tokens.meniscus().paper;
+    let (fill, edge, ink) = resolve_style(ControlState::Resting, MaterialType::Paper, tokens);
+    div()
+        .bg(fill)
+        .border_1()
+        .border_color(edge.unwrap_or_else(|| to_rgba(paper.edge)))
+        .rounded(px(radius(MaterialType::Paper, tokens)))
+        .shadow(vec![
+            controls::shadow_layer(paper.shadow.key),
+            controls::shadow_layer(paper.shadow.contact),
+        ])
+        .text_color(ink)
 }
 
 /// Compact Utility control with a visible edge and interaction states.
@@ -614,6 +579,9 @@ pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
         tokens,
         true,
         move |bounds, position, opacity, window, cx| {
+            if opacity <= 0. {
+                return;
+            }
             let outline = rounded_outline(bounds, radius);
             let light = Rgba {
                 a: light.a * gain * opacity * controls::rim_light_scale(window, cx),
@@ -668,10 +636,12 @@ pub(super) fn lit_edge(
         },
         move |bounds, direction, window, cx| {
             let position = direction.position(window);
-            let opacity = direction.opacity(window);
-            if opacity > 0. && (!hover_only || direction.visibility.get().is_some()) {
-                paint(bounds, position, opacity, window, cx);
-            }
+            let opacity = if hover_only && direction.visibility.get().is_none() {
+                0.
+            } else {
+                direction.opacity(window)
+            };
+            paint(bounds, position, opacity, window, cx);
         },
     )
     .absolute()
@@ -1096,7 +1066,7 @@ impl FrostDepth {
         } else {
             tokens.controls.lighting.panel_press_offset
         };
-        let light_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+        let light_motion = tokens.motion;
         let lighting = tokens.controls.lighting;
         let light_travel = f32::from(lighting.press_light_travel.percent()) / 100.
             * (sink / lighting.press_offset.max(sink).max(1.));
@@ -1164,7 +1134,7 @@ impl FrostDepth {
                     }
                     let position = direction.position(window);
                     let position = if light_travel > 0. {
-                        visual.light(window, outer, position, light_motion, light_travel)
+                        visual.light(window, position, &light_motion, light_travel)
                     } else {
                         position
                     };
@@ -1525,7 +1495,6 @@ mod tests {
 
         // -- Check
         assert_eq!(border, Some(to_rgba(tokens.fallbacks.edge)));
-        assert_eq!(border_width(MaterialType::Droplet, &tokens), 2.0);
 
         Ok(())
     }

@@ -619,7 +619,7 @@ impl gpui_kit::Render for LauncherView {
             .read(cx)
             .surface_tokens(LAUNCHER_NAMESPACE, None, window);
         self.motion.finish_popup(&self.shell, window, &tokens, cx);
-        let (_, ink, secondary) = materials::frost_palette(&tokens);
+        let (_, _, secondary) = materials::frost_palette(&tokens);
         let items = self.matching_items(cx);
         let total = items.len();
         let search_focus = self.search.read(cx).focus_handle(cx);
@@ -651,19 +651,6 @@ impl gpui_kit::Render for LauncherView {
                     } else {
                         ControlState::Resting
                     };
-                    let (background, border, selected_ink) =
-                        materials::resolve_style(state, MaterialType::Utility, tokens);
-                    let resting = gpui_kit::rgba(0);
-                    let (hover_background, _, _) = materials::resolve_style(
-                        ControlState::Hovered,
-                        MaterialType::Utility,
-                        tokens,
-                    );
-                    let (pressed_background, _, _) = materials::resolve_style(
-                        ControlState::Pressed,
-                        MaterialType::Utility,
-                        tokens,
-                    );
                     let activate = launcher.clone();
                     let action = item.action.clone();
                     let name = item.name.clone();
@@ -735,19 +722,10 @@ impl gpui_kit::Render for LauncherView {
                         .px_2()
                         .min_h(px(36.))
                         .flex_shrink_0()
-                        .rounded(px(radius))
                         .flex()
                         .items_center()
                         .gap_2()
-                        .border_1()
-                        .border_color(if selected || tokens.preferences().high_contrast {
-                            border.unwrap_or(resting)
-                        } else {
-                            gpui_kit::rgba(0)
-                        })
-                        .text_color(if selected { selected_ink } else { ink })
                         .text_size(px(14.0))
-                        .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
                         .on_click(on_launch)
                         .when_some(pin_id, |row, pin_id| {
                             row.on_mouse_down(MouseButton::Right, move |_, window, cx| {
@@ -758,12 +736,7 @@ impl gpui_kit::Render for LauncherView {
                                     .update(cx, |shell, cx| shell.toggle_dock_pin(&pin_id, cx));
                             })
                         });
-                    let faces = if selected {
-                        [background; 3]
-                    } else {
-                        [resting, hover_background, pressed_background]
-                    };
-                    let row = controls::control_face(row, radius, tokens, faces)
+                    let row = controls::ghost_face(row, radius, tokens, state)
                         .child(controls::press_content(icon, tokens))
                         .child(controls::press_content(
                             div()
@@ -851,8 +824,6 @@ impl gpui_kit::Render for LauncherView {
                 )
             })
             .when(total != 0, |panel| {
-                let (fill, rim, _) =
-                    materials::resolve_style(ControlState::Resting, MaterialType::Utility, &tokens);
                 panel.child(
                     div()
                         .id("launcher-results")
@@ -861,10 +832,6 @@ impl gpui_kit::Render for LauncherView {
                         .flex_col()
                         .flex_1()
                         .min_h(px(0.))
-                        .rounded(px(tokens.inset_radius()))
-                        .border_1()
-                        .border_color(rim.unwrap_or_else(|| materials::bar_edge(&tokens)))
-                        .bg(fill)
                         .child(list),
                 )
             })

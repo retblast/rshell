@@ -2,9 +2,10 @@
 
 use std::path::PathBuf;
 
+use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, Bounds, Context, Entity, Focusable, IntoElement, Render, Window, WindowBounds,
-    WindowOptions,
+    App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, Render, Window,
+    WindowBounds, WindowOptions,
     component::input::{Input, InputState},
     div,
     prelude::*,
@@ -75,7 +76,7 @@ pub(crate) fn open(
             titlebar: None,
             ..Default::default()
         },
-        |_, cx| {
+        |window, cx| {
             cx.new(|cx: &mut Context<Greeter>| {
                 cx.spawn(async move |weak, cx| {
                     let mut clock = clock;
@@ -94,14 +95,17 @@ pub(crate) fn open(
                     }
                 })
                 .detach();
+                let focus = cx.focus_handle();
+                focus.focus(window, cx);
                 let mut view = Greeter {
                     config,
                     clock,
                     tokens,
+                    focus,
                     answer: None,
                     prompt: None,
                     input: None,
-                    status: String::new(),
+                    status: Ok(String::new()),
                 };
                 view.begin(cx);
                 view
@@ -117,10 +121,11 @@ struct Greeter {
     config: Config,
     clock: chrono::DateTime<chrono::Local>,
     tokens: Tokens,
+    focus: FocusHandle,
     answer: Option<async_channel::Sender<String>>,
     prompt: Option<(String, bool)>,
     input: Option<Entity<InputState>>,
-    status: String,
+    status: Result<String>,
 }
 
 impl Greeter {
@@ -132,7 +137,7 @@ impl Greeter {
         let (updates, update_rx) = async_channel::bounded(4);
         let config = self.config.clone();
         self.answer = Some(answers);
-        self.status = "Waiting for authentication…".into();
+        self.status = Ok("Waiting for authentication…".into());
         let worker = cx.background_executor().spawn(async move {
             greetd::authenticate(
                 &config.socket,
@@ -148,12 +153,13 @@ impl Greeter {
                     .update(cx, |view, cx| {
                         match update {
                             Update::Prompt { text, secret } => view.prompt = Some((text, secret)),
-                            Update::Notice(message) => view.status = message,
+                            Update::Notice(message) => view.status = Ok(message),
                             Update::Failed(error) => {
+                                warn!("Could not sign in: {error}");
                                 view.answer = None;
                                 view.prompt = None;
                                 view.input = None;
-                                view.status = error.to_string();
+                                view.status = Err(error);
                             }
                             Update::Started => cx.quit(),
                         }
@@ -177,10 +183,10 @@ impl Greeter {
         };
         let value = input.read(cx).value().to_string();
         self.prompt = None;
-        self.status = "Waiting for authentication…".into();
+        self.status = Ok("Waiting for authentication…".into());
         if answer.try_send(value).is_err() {
             self.answer = None;
-            self.status = "Authentication connection closed".into();
+            self.status = Err("Authentication connection closed".into());
         }
         cx.notify();
     }
@@ -189,14 +195,14 @@ impl Greeter {
 impl Render for Greeter {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tokens = self.tokens.clone();
-        let (_, ink, secondary) = materials::frost_palette(&tokens);
-        let mut panel = div()
+        let danger = materials::to_rgba(tokens.colors.danger);
+        let mut panel = materials::paper_card(&tokens)
             .w(px(360.))
             .max_w_full()
+            .p(px(tokens.spacing.panel_padding))
             .flex()
             .flex_col()
             .gap_4()
-            .text_color(ink)
             .child(
                 div()
                     .text_2xl()
@@ -207,7 +213,18 @@ impl Render for Greeter {
                 crate::services::shell_config::DateDisplay::Long,
             ))
             .child(div().text_2xl().child(self.config.user.clone()))
-            .child(div().text_color(secondary).child(self.status.clone()));
+            .child(match &self.status {
+                Ok(message) => div().child(message.clone()),
+                Err(_) => div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_color(danger)
+                    .child(
+                        crate::ui::system_menu::icon(IconName::CircleAlert, danger).flex_shrink_0(),
+                    )
+                    .child("Could not sign in."),
+            });
         if let Some((prompt, secret)) = &self.prompt {
             let input = self.input.get_or_insert_with(|| {
                 let input = cx.new(|cx| InputState::new(window, cx).masked(*secret));
@@ -241,22 +258,31 @@ impl Render for Greeter {
         }
         div()
             .id("greeter")
-            .font_features(materials::tabular_numbers())
+            .track_focus(&self.focus)
+            .font(materials::ui_font(cx))
             .size_full()
             .flex()
             .items_center()
             .justify_center()
             .p_8()
-            .bg(materials::to_rgba(tokens.paper.background))
-            .on_key_down(cx.listener(|view, event: &gpui_kit::KeyDownEvent, _, cx| {
-                if event.keystroke.key == "enter" {
-                    if view.prompt.is_some() {
-                        view.submit(cx);
-                    } else if view.answer.is_none() {
-                        view.begin(cx);
+            .bg(materials::to_rgba(tokens.fallbacks.glass))
+            .on_key_down(
+                cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    match event.keystroke.key.as_str() {
+                        "tab" => {
+                            if event.keystroke.modifiers.shift {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                        "enter" if view.prompt.is_some() => view.submit(cx),
+                        "enter" if view.answer.is_none() => view.begin(cx),
+                        _ => {}
                     }
-                }
-            }))
+                }),
+            )
             .child(panel)
     }
 }

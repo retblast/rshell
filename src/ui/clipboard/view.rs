@@ -295,9 +295,6 @@ impl Render for ClipboardHistoryView {
             } else {
                 ControlState::Resting
             };
-            let (background, border, text) = controls::ghost_style(state, &tokens);
-            let (hover_background, _, _) = controls::ghost_style(ControlState::Hovered, &tokens);
-            let (pressed_background, _, _) = controls::ghost_style(ControlState::Pressed, &tokens);
             let shell_entity = self.shell.clone();
             let on_copy = cx.listener(move |_view, _, _, cx| {
                 shell_entity.update(cx, |shell, cx| {
@@ -313,26 +310,14 @@ impl Render for ClipboardHistoryView {
                 .aria_selected(selected)
                 .px_2()
                 .py_1()
-                .rounded(px(tokens.inset_radius()))
                 .flex()
                 .flex_shrink_0()
                 .items_center()
-                .text_color(text)
                 .text_size(px(13.0))
-                // A row keeps its edge, drawn or not, so the ring stands the
-                // same distance off every row.
-                .border_1()
-                .border_color(border.unwrap_or(background))
-                .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
                 .on_click(on_copy);
-            let faces = if selected {
-                [background; 3]
-            } else {
-                [background, hover_background, pressed_background]
-            };
             let radius = tokens.inset_radius();
             let row =
-                controls::control_face(row, radius, &tokens, faces).child(controls::press_content(
+                controls::ghost_face(row, radius, &tokens, state).child(controls::press_content(
                     div().min_w(px(0.)).truncate().child(preview.clone()),
                     &tokens,
                 ));

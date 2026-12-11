@@ -764,6 +764,7 @@ impl Override for Motion {
                 "overshoot" => self.overshoot = overshoot(key, value)?,
                 "overshoot_soft" => self.overshoot_soft = overshoot(key, value)?,
                 "press_spring" => self.press_spring.apply(key, value)?,
+                "press_light_peak" => self.press_light_peak = opacity(key, value)?,
                 "popover" => self.popover.apply(key, value)?,
                 "drag" => self.drag.apply(key, value)?,
                 "dock" => self.dock.apply(key, value)?,
@@ -1417,6 +1418,12 @@ fn validate_motion(motion: &Motion) -> Result<()> {
             rule: "a press must spring back past rest, so omega must be above 0",
         });
     }
+    if matches!(motion.press_light_peak.percent(), 0 | 100) {
+        return Err(Error::BrokenRule {
+            key: "motion.press_light_peak",
+            rule: "the light needs time both to sweep away and to return",
+        });
+    }
     let popover = motion.popover;
     if popover.page_blob_opacity.percent() == 0 {
         return Err(Error::BrokenRule {
@@ -1647,6 +1654,7 @@ mod tests {
             ease_out = [0.2, 1.0, 0.4, 1.0]
             popover = { open = 400, page_blob_opacity = 20, page_fade_end = 0.6 }
             press_spring = { damping = 6.0 }
+            press_light_peak = 64
         "##;
 
         // -- Exec
@@ -1665,6 +1673,7 @@ mod tests {
         assert_eq!(tokens.radii.minimum, 4.);
         assert_eq!(tokens.motion.durations.medium, Duration::from_millis(240));
         assert_eq!(tokens.motion.ease_out, CubicBezier::new(0.2, 1., 0.4, 1.)?);
+        assert_eq!(tokens.motion.press_light_peak.percent(), 64);
         assert_eq!(tokens.motion.popover.open, Duration::from_millis(400));
         assert_eq!(tokens.motion.popover.close, built_in.motion.popover.close);
         assert_eq!(tokens.motion.popover.page_blob_opacity.percent(), 20);
@@ -1893,6 +1902,11 @@ mod tests {
             ("[glass.rim]\nlight = \"#00000040\"", "glass.rim"),
             ("[colors]\nink_3 = \"#2E3436\"", "colors.ink_3"),
             ("[paper.shadow.contact]\nsigma = 30", "paper.shadow"),
+            ("[motion]\npress_light_peak = 0", "motion.press_light_peak"),
+            (
+                "[motion]\npress_light_peak = 100",
+                "motion.press_light_peak",
+            ),
             (
                 "[motion.popover]\npage_blob_opacity = 0",
                 "motion.popover.page_blob_opacity",

@@ -41,6 +41,7 @@ use crate::theme::materials::{
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Segmented, ShadowLayer, Slider, Toggle,
 };
+use crate::theme::motion::Motion;
 use crate::theme::tokens::FocusToken;
 use crate::theme::{Color, ControlState, CubicBezier, MaterialType, Tokens};
 
@@ -580,11 +581,7 @@ fn field_focus(focused: bool, radius: f32, tokens: &Tokens) -> impl IntoElement 
 /// role and `aria_selected`.
 pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) -> Stateful<Div> {
     let id = id.into();
-    let (fill, edge, ink) = ghost_style(state, tokens);
-    let (hovered, _, _) = ghost_style(ControlState::Hovered, tokens);
-    let (pressed, _, _) = ghost_style(ControlState::Pressed, tokens);
     let selected = state == ControlState::Selected;
-    let enabled = state != ControlState::Disabled;
     // The hug takes the chip radius (section 6.3, study 5).
     let radius = if selected {
         tokens.radii.chip
@@ -599,21 +596,39 @@ pub fn ghost(id: impl Into<SharedString>, tokens: &Tokens, state: ControlState) 
         .flex()
         .items_center()
         .flex_shrink_0()
+        .text_size(px(LABEL));
+    let control = ghost_face(control, radius, tokens, state);
+    if state == ControlState::Disabled {
+        control
+    } else {
+        focus_ring(control.focusable().tab_index(0), radius, tokens)
+    }
+}
+
+/// Give a row with its own layout and focus handling the shared ghost face.
+/// Add the visible contents after the face.
+pub(crate) fn ghost_face(
+    control: Stateful<Div>,
+    radius: f32,
+    tokens: &Tokens,
+    state: ControlState,
+) -> Stateful<Div> {
+    let (fill, edge, ink) = ghost_style(state, tokens);
+    let selected = state == ControlState::Selected;
+    let control = control
         .rounded(px(radius))
         .text_color(ink)
-        .text_size(px(LABEL))
         .border_1()
         .border_color(edge.unwrap_or(fill))
-        .when(selected, |control| control.font_weight(FontWeight::BOLD))
-        .when(enabled, |control| {
-            let hovered = if selected { fill } else { hovered };
-            let pressed = if selected { fill } else { pressed };
+        .when(selected, |control| control.font_weight(FontWeight::BOLD));
+    match state {
+        ControlState::Disabled => control,
+        ControlState::Selected => control_face(control, radius, tokens, [fill; 3]),
+        _ => {
+            let (hovered, _, _) = ghost_style(ControlState::Hovered, tokens);
+            let (pressed, _, _) = ghost_style(ControlState::Pressed, tokens);
             control_face(control, radius, tokens, [fill, hovered, pressed])
-        });
-    if enabled {
-        focus_ring(control.focusable().tab_index(0), radius, tokens)
-    } else {
-        control
+        }
     }
 }
 
@@ -653,7 +668,7 @@ pub fn switch(on: bool, tokens: &Tokens) -> Div {
         .border_color(edge)
         .flex()
         .items_center()
-        .child(droplet_glint(knob, style, tokens, false))
+        .child(droplet_glint(knob, style, tokens, None))
 }
 
 /// A toggle: one on/off setting as a ghost row that holds its label and its
@@ -963,7 +978,7 @@ pub(crate) fn ranged_slider(
         .size(px(thumb_size))
         .rounded_full()
         .child(pressure.thumb(thumb_size, style, tokens));
-    let thumb = droplet_glint(thumb, style, tokens, true);
+    let thumb = droplet_glint(thumb, style, tokens, Some(&pressure));
 
     let thumb = thumb.when(value.is_some(), |thumb| {
         let increase = on_key.clone();
@@ -1194,7 +1209,7 @@ fn selection_slide(
 pub(crate) struct PressVisual {
     pub(super) amount: f32,
     position: Point<Pixels>,
-    sweep: Option<(Point<Pixels>, Instant)>,
+    sweep: Option<([f32; 2], Instant)>,
 }
 
 impl PressVisual {
@@ -1216,13 +1231,12 @@ impl PressVisual {
     pub(super) fn light(
         self,
         window: &mut Window,
-        bounds: Bounds<Pixels>,
         aim: [f32; 2],
-        motion: (Duration, CubicBezier),
+        motion: &Motion,
         travel: f32,
     ) -> [f32; 2] {
-        self.sweep.map_or(aim, |(at, start)| {
-            sweep_at(window, bounds, aim, motion, travel, at, start)
+        self.sweep.map_or(aim, |(pressed, start)| {
+            sweep_from(window, aim, motion, travel, pressed, start)
         })
     }
 
@@ -1261,10 +1275,16 @@ struct PressureState {
     bounds: Bounds<Pixels>,
     fade: HoverFade,
     position: Point<Pixels>,
-    sweep: Option<(Point<Pixels>, Instant)>,
+    sweep: Option<([f32; 2], Instant)>,
 }
 
 impl PressureState {
+    fn begin(&mut self, position: Point<Pixels>, now: Instant) {
+        self.position = position;
+        // Keep the click's direction as the thumb moves along its track.
+        self.sweep = Some((press_position(self.bounds, position), now));
+    }
+
     fn target(&mut self, target: f32, duration: Duration, ease: CubicBezier) {
         let now = Instant::now();
         self.fade = HoverFade {
@@ -1316,8 +1336,7 @@ impl Pressure {
                     light.depth = Rc::downgrade(state);
                 }
                 let mut press = state.get();
-                press.position = event.position;
-                press.sweep = Some((event.position, now));
+                press.begin(event.position, now);
                 press.target(1., duration, ease);
                 state.set(press);
                 window.refresh();
@@ -1701,7 +1720,7 @@ fn swept_light(
     cx: &mut App,
     bounds: Bounds<Pixels>,
     aim: [f32; 2],
-    motion: (Duration, CubicBezier),
+    motion: &Motion,
     travel: f32,
 ) -> [f32; 2] {
     let Some((owner, at, start)) = cx.default_global::<ButtonLightFocus>().press else {
@@ -1710,31 +1729,40 @@ fn swept_light(
     if owner != window.window_handle() || !bounds.contains(&at) {
         return aim;
     }
-    sweep_at(window, bounds, aim, motion, travel, at, start)
+    sweep_from(
+        window,
+        aim,
+        motion,
+        travel,
+        press_position(bounds, at),
+        start,
+    )
 }
 
-fn sweep_at(
+fn sweep_from(
     window: &mut Window,
-    bounds: Bounds<Pixels>,
     aim: [f32; 2],
-    motion: (Duration, CubicBezier),
+    motion: &Motion,
     travel: f32,
-    at: Point<Pixels>,
+    pressed: [f32; 2],
     start: Instant,
 ) -> [f32; 2] {
-    let (duration, curve) = motion;
+    let duration = motion.durations.medium;
+    let curve = motion.ease_out;
     let elapsed = start.elapsed();
     if elapsed >= duration {
         return aim;
     }
     window.request_animation_frame();
     let progress = elapsed.as_secs_f32() / duration.as_secs_f32();
-    let sweep = if progress < 0.5 {
-        curve.ease(progress * 2.)
+    // The reflection spends a little longer sweeping away than returning.
+    // Meniscus comparison's pressed-light animation peaks at 58%.
+    let peak = f32::from(motion.press_light_peak.percent()) / 100.;
+    let sweep = if progress < peak {
+        curve.ease(progress / peak)
     } else {
-        1. - curve.ease(progress * 2. - 1.)
+        1. - curve.ease((progress - peak) / (1. - peak))
     };
-    let pressed = press_position(bounds, at);
     std::array::from_fn(|axis| (aim[axis] + (0.5 - pressed[axis]) * sweep * travel).clamp(0., 1.))
 }
 
@@ -1764,7 +1792,7 @@ fn fade_hover(
     let press_offset = tokens.controls.lighting.press_offset;
     let glint = to_rgba(Color::white());
     let light = tokens.control_light();
-    let sweep_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+    let sweep_motion = tokens.motion;
     let sweep_travel = f32::from(tokens.controls.lighting.press_light_travel.percent()) / 100.;
     let glow_white = f32::from(tokens.controls.lighting.button_glow_white.percent()) / 100.;
     let fill = canvas(
@@ -1832,7 +1860,7 @@ fn fade_hover(
                     };
                     let [x, y] = if pointer_light {
                         let aim = direction.position_from(rest, window);
-                        swept_light(window, cx, bounds, aim, sweep_motion, sweep_travel)
+                        swept_light(window, cx, bounds, aim, &sweep_motion, sweep_travel)
                     } else {
                         rest
                     };
@@ -1959,7 +1987,7 @@ fn droplet_pressed_shadow(tokens: &Tokens) -> Vec<BoxShadow> {
 }
 
 /// One layer of a shadow.
-fn shadow_layer(layer: ShadowLayer) -> BoxShadow {
+pub(super) fn shadow_layer(layer: ShadowLayer) -> BoxShadow {
     BoxShadow {
         color: to_rgba(layer.color).into(),
         offset: point(px(0.), px(layer.y)),
@@ -2049,26 +2077,57 @@ fn droplet_glint(
     knob: Stateful<Div>,
     style: DropletStyle,
     tokens: &Tokens,
-    hover_only: bool,
+    pressure: Option<&Pressure>,
 ) -> Stateful<Div> {
     let light = tokens.control_light();
-    let sweep_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+    let sweep_motion = tokens.motion;
     let sweep_travel = f32::from(tokens.controls.lighting.press_light_travel.percent()) / 100.;
     let follow = !tokens.preferences().reduced_motion;
+    let depth = tokens.controls.lighting.press_offset;
+    let hover_only = pressure.is_some();
+    let pressure = pressure.map(|pressure| (pressure.state.clone(), pressure.duration));
     lit_edge(
         knob,
         tokens,
         hover_only,
         move |bounds, [x, y], opacity, window, cx| {
-            let aim = [x.clamp(0.28, 0.72), y.clamp(0.28, 0.72)];
+            let visual = pressure
+                .as_ref()
+                .and_then(|(pressure, duration)| {
+                    let pressed = pressure.borrow().as_ref()?.get();
+                    Some(PressVisual {
+                        amount: pressed.fade.eased(
+                            Instant::now(),
+                            *duration,
+                            sweep_motion.ease_out,
+                        ),
+                        position: pressed.position,
+                        sweep: pressed.sweep,
+                    })
+                })
+                .unwrap_or_default();
+            let opacity = opacity.max(visual.amount);
+            if opacity <= 0. {
+                return;
+            }
+            let aim = if follow && visual.amount > 0. {
+                press_position(bounds, visual.position)
+            } else {
+                [x, y]
+            }
+            .map(|axis| axis.clamp(0.28, 0.72));
             let [x, y] = if follow {
-                swept_light(window, cx, bounds, aim, sweep_motion, sweep_travel)
+                if hover_only {
+                    visual.light(window, aim, &sweep_motion, sweep_travel)
+                } else {
+                    swept_light(window, cx, bounds, aim, &sweep_motion, sweep_travel)
+                }
             } else {
                 aim
             };
             paint_glint(
                 window,
-                bounds,
+                visual.recessed(bounds, if follow { depth } else { 0. }),
                 Rgba {
                     a: style.glint.a * light * opacity,
                     ..style.glint
@@ -2346,6 +2405,33 @@ mod tests {
     /// A fill as it shows on this surface's frost over the darkest backdrop.
     fn on_frost(fill: Rgba, tokens: &Tokens) -> Color {
         to_color(fill).over(tokens.frost.background.over(Color::black()))
+    }
+
+    #[test]
+    fn test_theme_controls_pressure_state_begin_keeps_the_sweep_when_the_thumb_moves() -> Result<()>
+    {
+        // -- Setup & Fixtures
+        let now = Instant::now();
+        let bounds = Bounds::new(point(px(10.), px(10.)), size(px(20.), px(20.)));
+        let click = point(px(15.), px(25.));
+        let mut pressure = PressureState {
+            bounds,
+            fade: HoverFade::new(0., 0., now),
+            position: Point::default(),
+            sweep: None,
+        };
+
+        // -- Exec
+        pressure.begin(click, now);
+        pressure.bounds.origin.x += px(100.);
+        pressure.position.x += px(100.);
+
+        // -- Check
+        let (pressed, started) = pressure.sweep.ok_or("Should keep the press sweep")?;
+        assert_eq!(pressed, [0.25, 0.75]);
+        assert_eq!(started, now);
+        assert!(!pressure.bounds.contains(&click));
+        Ok(())
     }
 
     #[test]
