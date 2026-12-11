@@ -1067,23 +1067,12 @@ impl SystemMenu {
         let shell = self.shell.read(cx);
         let (_, _, secondary) = materials::frost_palette(tokens);
         let count = shell.notification_unread_count();
+        let dnd = shell.notification_dnd;
         let coord = shell
             .notification_coordinator
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let entries: Vec<_> = coord
-            .state()
-            .tracked_notifications()
-            .map(|tracked| {
-                let notice = &tracked.notification;
-                (
-                    notice.id().clone(),
-                    notice.app_name().to_owned(),
-                    notice.summary().to_owned(),
-                    notice.body().to_owned(),
-                )
-            })
-            .collect();
+        let entries: Vec<_> = coord.state().tracked_notifications().cloned().collect();
         drop(coord);
 
         let list = div()
@@ -1099,8 +1088,46 @@ impl SystemMenu {
         if entries.is_empty() {
             list = list.child(div().p_3().text_color(secondary).child("No notifications"));
         }
-        for (id, app, summary, body) in entries {
+        for tracked in entries {
+            let notice = tracked.notification;
+            let id = notice.id().clone();
             let serial = id.serial();
+            let actions = tracked.close_reason.is_none().then(|| {
+                let version = tracked.version;
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .children(notice.actions().iter().map(|action| {
+                        let shell = self.shell.clone();
+                        let id = id.clone();
+                        let key = action.key.clone();
+                        let label = if action.label.is_empty() {
+                            "Open".to_owned()
+                        } else {
+                            action.label.clone()
+                        };
+                        controls::ghost(
+                            format!("notification-action-{serial}-{key}"),
+                            tokens,
+                            ControlState::Resting,
+                        )
+                        .on_click(move |_, _, cx| {
+                            shell.update(cx, |shell, cx| {
+                                shell.invoke_notification_action(
+                                    id.clone(),
+                                    version,
+                                    key.clone(),
+                                    cx,
+                                );
+                            });
+                        })
+                        .child(controls::press_content(label, tokens))
+                    }))
+            });
+            let app = notice.app_name().to_owned();
+            let summary = notice.summary().to_owned();
+            let body = notice.body().to_owned();
             let shell = self.shell.clone();
             let dismiss = cx.listener(move |_, _, _, cx| {
                 shell.update(cx, |shell, _| {
@@ -1147,7 +1174,8 @@ impl SystemMenu {
                     )
                     .when(!body.is_empty(), |row| {
                         row.child(div().text_size(px(13.)).child(body))
-                    }),
+                    })
+                    .children(actions),
             );
         }
         let shell = self.shell.clone();
@@ -1162,12 +1190,20 @@ impl SystemMenu {
             });
             cx.notify();
         });
+        let shell = self.shell.clone();
+        let toggle_dnd = cx.listener(move |_, _, _, cx| {
+            shell.update(cx, |shell, cx| shell.toggle_notification_dnd(cx));
+        });
         div()
             .min_h(px(0.))
             .flex_1()
             .flex()
             .flex_col()
             .gap_3()
+            .child(
+                controls::toggle("notification-dnd", "Do Not Disturb", dnd, tokens)
+                    .on_click(toggle_dnd),
+            )
             .child(
                 div()
                     .flex()

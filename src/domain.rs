@@ -257,6 +257,15 @@ pub struct Notification {
     desktop_entry: Option<String>,
     summary: String,
     body: String,
+    actions: Vec<NotificationAction>,
+    critical: bool,
+}
+
+/// One action offered by a notification sender.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct NotificationAction {
+    pub key: String,
+    pub label: String,
 }
 
 impl Notification {
@@ -272,12 +281,32 @@ impl Notification {
             desktop_entry: None,
             summary: summary.into(),
             body: body.into(),
+            actions: Vec::new(),
+            critical: false,
         }
     }
 
     pub fn with_desktop_entry(mut self, desktop_entry: impl Into<String>) -> Self {
         self.desktop_entry = Some(desktop_entry.into());
         self
+    }
+
+    pub fn with_actions(mut self, actions: Vec<NotificationAction>) -> Self {
+        self.actions = actions;
+        self
+    }
+
+    pub fn with_critical(mut self, critical: bool) -> Self {
+        self.critical = critical;
+        self
+    }
+
+    pub fn actions(&self) -> &[NotificationAction] {
+        &self.actions
+    }
+
+    pub fn is_critical(&self) -> bool {
+        self.critical
     }
 
     pub fn desktop_entry(&self) -> Option<&str> {
