@@ -16,6 +16,7 @@ mod tests_projective_renderer {
     const BLUE: [u8; 4] = [0, 0, 255, 255];
 
     #[test]
+    #[ignore = "requires a usable headless WGPU adapter"]
     fn test_tests_projective_renderer_retained_scene_group_preserves_paint_order() -> TestResult<()>
     {
         // -- Setup & Fixtures
@@ -58,6 +59,7 @@ mod tests_projective_renderer {
     }
 
     #[test]
+    #[ignore = "requires a usable headless WGPU adapter"]
     fn test_tests_projective_renderer_cropped_paths_keep_fractional_scale_pixels() -> TestResult<()>
     {
         // -- Setup & Fixtures
