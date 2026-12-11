@@ -12,11 +12,15 @@ impl ShellApp {
         reply_tx: std::sync::mpsc::Sender<String>,
         cx: &mut Context<Self>,
     ) {
-        if command == "launcher" {
-            self.toggle_launcher_with_reply(cx, Some(reply_tx), None);
-            return;
-        }
         let result = match command {
+            "launcher" | "windows" => {
+                self.toggle_launcher_with_reply(cx, Some(reply_tx), None, command == "windows");
+                return;
+            }
+            "overview" => {
+                self.toggle_overview_with_reply(cx, Some(reply_tx));
+                return;
+            }
             "settings" => self.toggle_settings(cx),
             _ => "error: unknown command".to_owned(),
         };

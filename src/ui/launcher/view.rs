@@ -7,6 +7,7 @@ use gpui_kit::{
     Task, Window, div, prelude::*, px,
 };
 
+use crate::domain::WindowId;
 use crate::services::launcher_search::{self, FileMatch, Plugin};
 use crate::theme::{ControlState, MaterialType, controls, materials};
 use crate::ui::emerge;
@@ -25,6 +26,7 @@ pub struct LauncherView {
     searches: Vec<Task<()>>,
     file_status: FileStatus,
     activating: bool,
+    windows_only: bool,
 
     /// The focus handles of the listed rows.
     pub(in crate::ui) rows: RowFocus,
@@ -86,6 +88,7 @@ pub(in crate::ui) struct LauncherItem {
 #[derive(Clone, Debug)]
 enum LauncherAction {
     App(String),
+    Window(WindowId),
     Copy(String),
     File(String),
     Plugin(Plugin, String),
@@ -158,10 +161,16 @@ impl LauncherView {
         window: &mut gpui_kit::Window,
         cx: &mut Context<Self>,
         motion: emerge::Emerge,
+        windows_only: bool,
     ) -> Self {
         let search = cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx));
         search.update(cx, |state, cx| {
-            state.set_placeholder("Search apps and files or calculate", window, cx);
+            let placeholder = if windows_only {
+                "Search open windows"
+            } else {
+                "Search apps and files or calculate"
+            };
+            state.set_placeholder(placeholder, window, cx);
             state.focus(window, cx);
         });
         cx.subscribe(
@@ -172,6 +181,7 @@ impl LauncherView {
             },
         )
         .detach();
+        cx.observe(&shell, |_, _, cx| cx.notify()).detach();
 
         let key_subscription = {
             let weak_view = cx.weak_entity();
@@ -194,6 +204,7 @@ impl LauncherView {
             search,
             query: String::new(),
             selected_id: None,
+            windows_only,
             scroll: gpui_kit::UniformListScrollHandle::new(),
             rows: RowFocus::default(),
             supplemental: Vec::new(),
@@ -245,6 +256,9 @@ impl LauncherView {
         self.file_status = FileStatus::Idle;
 
         let query = self.query.trim();
+        if self.windows_only || query.starts_with("windows:") {
+            return;
+        }
         let files_only = query.starts_with("files:");
         let terms = query.strip_prefix("files:").unwrap_or(query).trim();
         if terms.chars().count() < 2
@@ -349,6 +363,10 @@ impl LauncherView {
     }
 
     pub(in crate::ui) fn matching_items(&self, cx: &gpui_kit::App) -> Vec<LauncherItem> {
+        let query = self.query.trim();
+        if self.windows_only || query.starts_with("windows:") {
+            return self.matching_windows(query.strip_prefix("windows:").unwrap_or(query), cx);
+        }
         if let Some(value) = launcher_search::calculate(&self.query) {
             return vec![LauncherItem {
                 id: "calculator".to_owned(),
@@ -380,6 +398,38 @@ impl LauncherView {
         };
         apps.into_iter()
             .chain(self.supplemental.iter().cloned())
+            .collect()
+    }
+
+    fn matching_windows(&self, query: &str, cx: &App) -> Vec<LauncherItem> {
+        let shell = self.shell.read(cx);
+        let state = shell.state();
+        let focused = state.focused_window();
+        let terms = query.to_lowercase();
+        state
+            .windows_by_recent_focus()
+            .filter(|window| Some(window.id()) != focused)
+            .chain(focused.and_then(|id| state.window(id)))
+            .filter_map(|window| {
+                let app = window.app_id().unwrap_or("Window");
+                let title = window.title();
+                let workspace = window
+                    .workspace()
+                    .and_then(|id| state.workspace(id))
+                    .map(|workspace| format!("Workspace {}", workspace.number()));
+                let detail = workspace.map_or_else(|| app.to_owned(), |ws| format!("{app} · {ws}"));
+                let searchable = format!("{title} {detail}").to_lowercase();
+                terms
+                    .split_whitespace()
+                    .all(|term| searchable.contains(term))
+                    .then(|| LauncherItem {
+                        id: format!("window:{}", window.id().as_str()),
+                        name: if title.is_empty() { app } else { title }.to_owned(),
+                        icon_path: None,
+                        detail: Some(detail),
+                        action: LauncherAction::Window(window.id().clone()),
+                    })
+            })
             .collect()
     }
 
@@ -449,6 +499,16 @@ impl LauncherView {
             LauncherAction::App(id) => {
                 self.shell
                     .update(cx, |shell, _| shell.launch_desktop_entry(id, true));
+            }
+            LauncherAction::Window(id) => {
+                let shell = self.shell.clone();
+                cx.defer(move |cx| {
+                    shell.update(cx, |shell, cx| {
+                        shell.close_launcher(cx);
+                        shell.request_window_after_layer(id, LAUNCHER_NAMESPACE);
+                        cx.notify();
+                    });
+                });
             }
             LauncherAction::Copy(value) => {
                 cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(value));
@@ -741,7 +801,9 @@ impl gpui_kit::Render for LauncherView {
         .min_h(px(0.))
         .p(px(room));
 
-        let empty_hint = if self.query.trim_start().starts_with('=') {
+        let empty_hint = if self.windows_only || self.query.trim_start().starts_with("windows:") {
+            "No matching windows"
+        } else if self.query.trim_start().starts_with('=') {
             "Enter an arithmetic expression"
         } else if self.query.trim_start().starts_with("files:") {
             match self.file_status {

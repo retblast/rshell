@@ -137,6 +137,7 @@ pub struct Client {
     pub class: String,
     pub workspace: Option<i64>,
     pub monitor: Option<i64>,
+    pub focus_history_id: Option<u32>,
 }
 
 /// A complete compositor snapshot taken over the request socket.
@@ -323,6 +324,15 @@ pub fn fetch_surface_layout(paths: &SocketPaths) -> Result<SurfaceLayout, IpcErr
         &format!("[[BATCH]]j/monitors;j/clients;j/layers{options}"),
     )?;
     SurfaceLayout::from_batch(&reply)
+}
+
+/// Read whether the compositor still has a layer with this namespace.
+pub fn layer_is_mapped(paths: &SocketPaths, namespace: &str) -> Result<bool, IpcError> {
+    let outputs: HashMap<String, LayoutLevels> = query_json(paths, "layers")?;
+    Ok(outputs
+        .values()
+        .flat_map(|output| output.levels.values().flatten())
+        .any(|layer| layer.namespace == namespace))
 }
 
 /// The blur options read for [`Blur`], in the order they are requested.
@@ -553,6 +563,7 @@ impl Client {
             class: raw.class,
             workspace: raw.workspace.and_then(|w| valid_workspace_id(w.id)),
             monitor: raw.monitor,
+            focus_history_id: raw.focus_history_id.and_then(|id| u32::try_from(id).ok()),
         })
     }
 }
@@ -1618,6 +1629,9 @@ struct RawClient {
 
     #[serde(default)]
     floating: bool,
+
+    #[serde(default, rename = "focusHistoryID")]
+    focus_history_id: Option<i64>,
 }
 
 // region:    --- Tests
@@ -1831,6 +1845,22 @@ mod tests {
 
         // -- Exec & Check
         assert!(Client::from_raw(raw).is_none());
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_hyprland_client_from_raw_reads_optional_focus_history() -> Result<()> {
+        // -- Exec & Check
+        for (input, expected) in [
+            (r#"{"address":"0xab","focusHistoryID":2}"#, Some(2)),
+            (r#"{"address":"0xab","focusHistoryID":-1}"#, None),
+            (r#"{"address":"0xab"}"#, None),
+        ] {
+            let raw = serde_json::from_str(input)?;
+            let client = Client::from_raw(raw).ok_or("Should parse the client address")?;
+            assert_eq!(client.focus_history_id, expected);
+        }
 
         Ok(())
     }
