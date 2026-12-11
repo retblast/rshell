@@ -5,7 +5,7 @@ use gpui_kit::{
     div, prelude::*, px,
 };
 
-use crate::theme::{ControlState, MaterialType, controls, materials};
+use crate::theme::{ControlState, controls, materials};
 use crate::ui::emerge;
 use crate::ui::launcher::{RowFocus, next_selection_index};
 use crate::ui::shell::{CLIPBOARD_NAMESPACE, ShellApp};
@@ -295,12 +295,9 @@ impl Render for ClipboardHistoryView {
             } else {
                 ControlState::Resting
             };
-            let (background, border, text) =
-                materials::resolve_style(state, MaterialType::Utility, &tokens);
-            let (hover_background, _, _) =
-                materials::resolve_style(ControlState::Hovered, MaterialType::Utility, &tokens);
-            let (pressed_background, _, _) =
-                materials::resolve_style(ControlState::Pressed, MaterialType::Utility, &tokens);
+            let (background, border, text) = controls::ghost_style(state, &tokens);
+            let (hover_background, _, _) = controls::ghost_style(ControlState::Hovered, &tokens);
+            let (pressed_background, _, _) = controls::ghost_style(ControlState::Pressed, &tokens);
             let shell_entity = self.shell.clone();
             let on_copy = cx.listener(move |_view, _, _, cx| {
                 shell_entity.update(cx, |shell, cx| {
@@ -327,24 +324,24 @@ impl Render for ClipboardHistoryView {
                 .border_1()
                 .border_color(border.unwrap_or(background))
                 .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
-                .on_click(on_copy)
-                .child(controls::press_content(
-                    div().min_w(px(0.)).truncate().child(preview.clone()),
-                    &tokens,
-                ));
+                .on_click(on_copy);
             let faces = if selected {
                 [background; 3]
             } else {
                 [background, hover_background, pressed_background]
             };
             let radius = tokens.inset_radius();
-            let row = controls::control_face(row, radius, &tokens, faces);
+            let row =
+                controls::control_face(row, radius, &tokens, faces).child(controls::press_content(
+                    div().min_w(px(0.)).truncate().child(preview.clone()),
+                    &tokens,
+                ));
             list = list.child(controls::focus_ring(row, radius, &tokens));
         }
 
         let on_clear = cx.listener(|view, _, _, cx| view.clear_history(cx));
         let clear_button =
-            materials::control("clear-clipboard-history", &tokens, ControlState::Resting)
+            controls::ghost("clear-clipboard-history", &tokens, ControlState::Resting)
                 .debug_selector(|| "clear-clipboard-history".to_owned())
                 .aria_label("Clear history")
                 .flex_shrink_0()

@@ -2081,6 +2081,7 @@ fn droplet_glint(
 }
 
 /// Give an interactive face the standard hover, cursor light, and press.
+/// Add the visible contents after the face so the fill stays behind them.
 pub(crate) fn control_face(
     control: Stateful<Div>,
     radius: f32,
