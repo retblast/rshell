@@ -1994,7 +1994,10 @@ impl Render for SystemMenu {
                         controls::ghost("show-calendar", &tokens, ControlState::Resting)
                             .gap_2()
                             .aria_label("Open calendar")
-                            .child(icon(IconName::Calendar, secondary))
+                            .child(controls::press_content(
+                                icon(IconName::Calendar, secondary),
+                                &tokens,
+                            ))
                             .child(controls::press_content(
                                 self.shell
                                     .read(cx)

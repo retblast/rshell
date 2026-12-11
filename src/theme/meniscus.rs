@@ -676,14 +676,17 @@ pub struct Toggle {
     pub off: Color,
 }
 
-/// A segmented control: a group at the group radius whose active segment is
-/// a mini droplet. §3, §7
+/// A segmented control with one sliding highlight. §3, §7.1
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Segmented {
-    /// The padding between the group's edge and its segments, 2.
-    /// *(new, rshell)*
+    /// The padding between the group's edge and its segments.
     pub padding: f32,
+
+    /// Group tint and selected face from the right-hand Meniscus comparison.
+    pub track: Color,
+    pub chosen: Color,
+    pub ink: Color,
 }
 
 /// A slider: a pill track and a droplet thumb. §3, §7. The document gives
@@ -1039,7 +1042,12 @@ impl Default for Controls {
                 inset: 2.,
                 off: black(10),
             },
-            segmented: Segmented { padding: 4. },
+            segmented: Segmented {
+                padding: 4.,
+                track: Color::new(0x23, 0x3B, 0x4C, 0x15),
+                chosen: Color::new(0xF0, 0xF6, 0xF8, 0xD9),
+                ink: Color::from_rgb(0x17, 0x3E, 0x59),
+            },
             slider: Slider::default(),
             lighting: ControlLighting {
                 press_shade: Opacity::from_percent(22),

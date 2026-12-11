@@ -7,7 +7,7 @@
 //! | Meaning | Signal | Built by |
 //! |---|---|---|
 //! | on or off | a pill track with an accent fill and a droplet knob | [`toggle`], [`switch`] |
-//! | one of a few | a group whose chosen segment is a mini droplet | [`segmented`], [`segment`] |
+//! | one of a few | a group with one sliding highlight | [`segmented`], [`segment`] |
 //! | selected row or tab | the hug, with a bold accent-ink label | [`ghost`] or `materials::control` in [`ControlState::Selected`] |
 //! | keyboard focus | a ring that stands off the control: one on a rounded rectangle, two on a droplet, and a ring at the edge of a text input with an accent border | [`focus_ring`], [`droplet_focus`], [`field`] |
 //! | a tool on frost | no fill until hover | [`ghost`] |
@@ -176,14 +176,18 @@ pub fn ghost_style(state: ControlState, tokens: &Tokens) -> (Rgba, Option<Rgba>,
 /// Pure resolution of a segment's colours. Returns (background, optional
 /// border, text).
 ///
-/// The chosen segment is a mini droplet: the droplet's body, its refraction
-/// edge, and a bold accent-ink label. The others are ghosts.
+/// The chosen segment has a pale face and bold ink. The others are ghosts.
 pub fn segment_style(chosen: bool, tokens: &Tokens) -> (Rgba, Option<Rgba>, Rgba) {
-    if chosen {
-        resolve_style(ControlState::Resting, MaterialType::Droplet, tokens)
-    } else {
-        let (fill, _, ink) = ghost_style(ControlState::Resting, tokens);
-        (fill, None, ink)
+    match (chosen, tokens.preferences().high_contrast) {
+        (true, true) => resolve_style(ControlState::Resting, MaterialType::Droplet, tokens),
+        (true, false) => {
+            let colors = tokens.controls.segmented;
+            (to_rgba(colors.chosen), None, to_rgba(colors.ink))
+        }
+        (false, _) => {
+            let (fill, _, ink) = ghost_style(ControlState::Resting, tokens);
+            (fill, None, ink)
+        }
     }
 }
 
@@ -683,7 +687,7 @@ pub fn toggled(on: bool) -> Toggled {
 /// The group of a segmented control, which picks one of a few. The caller
 /// adds one [`segment`] for each choice.
 pub fn segmented(id: impl Into<ElementId>, tokens: &Tokens) -> SegmentedGroup<'_> {
-    let Segmented { padding } = tokens.controls.segmented;
+    let Segmented { padding, track, .. } = tokens.controls.segmented;
     let edge = if tokens.preferences().high_contrast {
         tokens.fallbacks.edge
     } else {
@@ -700,7 +704,7 @@ pub fn segmented(id: impl Into<ElementId>, tokens: &Tokens) -> SegmentedGroup<'_
         .gap(px(padding * 0.5))
         .p(px(padding))
         .rounded(px(tokens.radii.group))
-        .bg(to_rgba(tokens.controls.toggle.off))
+        .bg(to_rgba(track))
         .when(tokens.preferences().high_contrast, |group| {
             group.border_1().border_color(to_rgba(edge))
         })
@@ -753,8 +757,7 @@ impl SegmentedGroup<'_> {
     }
 }
 
-/// One choice of a [`segmented`] control. The chosen segment is a mini
-/// droplet. The caller adds the click handler, which makes the choice.
+/// One choice of a [`segmented`] control. The caller adds its click handler.
 fn segment(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
@@ -766,7 +769,7 @@ fn segment(
     let (fill, edge, ink) = segment_style(chosen, tokens);
     let (hovered, _, _) = ghost_style(ControlState::Hovered, tokens);
     let (pressed, _, _) = ghost_style(ControlState::Pressed, tokens);
-    let Segmented { padding } = tokens.controls.segmented;
+    let padding = tokens.controls.segmented.padding;
     let radius = tokens.radii.concentric(tokens.radii.group, padding);
     let control = div()
         .id(ElementId::from(id.clone()))
@@ -2674,7 +2677,7 @@ mod tests {
     }
 
     #[test]
-    fn test_theme_controls_segment_style_chosen_is_a_mini_droplet_and_reads() -> Result<()> {
+    fn test_theme_controls_segment_style_chosen_uses_its_own_highlight_and_ink() -> Result<()> {
         // -- Setup & Fixtures
         let tokens = Tokens::default();
 
@@ -2683,9 +2686,9 @@ mod tests {
         let (other, other_edge, other_ink) = segment_style(false, &tokens);
 
         // -- Check
-        assert_eq!(to_color(fill), tokens.droplet.background);
-        assert!(edge.is_some());
-        assert_eq!(to_color(ink), tokens.accent_ink);
+        assert_eq!(to_color(fill), tokens.controls.segmented.chosen);
+        assert_eq!(edge, None);
+        assert_eq!(to_color(ink), tokens.controls.segmented.ink);
         assert!(to_color(ink).contrast_ratio(on_frost(fill, &tokens)) >= MIN_TEXT_CONTRAST);
         assert_eq!(other.a, 0.);
         assert_eq!(other_edge, None);

@@ -721,6 +721,9 @@ impl Override for Segmented {
         each(key, value, |name, key, value| {
             match name {
                 "padding" => self.padding = length(key, value)?,
+                "track" => self.track = color(key, value)?,
+                "chosen" => self.chosen = color(key, value)?,
+                "ink" => self.ink = solid_color(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
             Ok(())
@@ -1355,6 +1358,19 @@ fn validate_controls(controls: &Controls) -> Result<()> {
             rule: "a segment must fit in the group, so twice the padding must be under the target",
         });
     }
+    for backdrop in [Color::black(), Color::white()] {
+        let ratio = segmented
+            .ink
+            .contrast_ratio(segmented.chosen.over(backdrop));
+        if ratio < MIN_TEXT_CONTRAST {
+            return Err(Error::LowContrast {
+                ink: "controls.segmented.ink",
+                surface: "controls.segmented.chosen",
+                ratio,
+                needed: MIN_TEXT_CONTRAST,
+            });
+        }
+    }
     // A slider is a pill track with a droplet thumb. The thumb covers the
     // track, so the track stays under the thumb, and the thumb fits in the
     // row's target height.
@@ -1821,6 +1837,16 @@ mod tests {
         };
         assert_eq!((ink, surface), ("colors.danger", "colors.paper"));
 
+        let Err(Error::LowContrast { ink, surface, .. }) =
+            parse("[controls.segmented]\nink = \"#F0F6F8\"")
+        else {
+            return Err("a pale segment label should fail contrast".into());
+        };
+        assert_eq!(
+            (ink, surface),
+            ("controls.segmented.ink", "controls.segmented.chosen")
+        );
+
         let Err(Error::LowContrast { ink, surface, .. }) = parse("[glass]\ntint = \"#C8C8C8\"")
         else {
             return Err("a grey glass tint should fail its glass inks".into());
@@ -1982,7 +2008,7 @@ mod tests {
             selection = { opacity = 90, border = 50 }
             focus = { width = 3, gap = 2, opacity = 80 }
             toggle = { width = 40, height = 24, inset = 3, off = "#00000033" }
-            segmented = { padding = 3 }
+            segmented = { padding = 3, track = "#173E591F", chosen = "#F7F8FAEE", ink = "#233B4C" }
             slider = { track = 8, thumb = 20, off = "#00000022", stretch = 1.2 }
         "##;
 
@@ -2006,6 +2032,12 @@ mod tests {
         );
         assert_eq!(controls.toggle.off, Color::new(0, 0, 0, 0x33));
         assert_eq!(controls.segmented.padding, 3.);
+        assert_eq!(controls.segmented.track, Color::new(0x17, 0x3E, 0x59, 0x1F));
+        assert_eq!(
+            controls.segmented.chosen,
+            Color::new(0xF7, 0xF8, 0xFA, 0xEE)
+        );
+        assert_eq!(controls.segmented.ink, Color::from_rgb(0x23, 0x3B, 0x4C));
         assert_eq!(
             (
                 controls.slider.track,

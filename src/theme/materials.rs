@@ -612,11 +612,11 @@ pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
     lit_edge(
         row,
         tokens,
-        false,
-        move |bounds, position, _, window, cx| {
+        true,
+        move |bounds, position, opacity, window, cx| {
             let outline = rounded_outline(bounds, radius);
             let light = Rgba {
-                a: light.a * gain * controls::rim_light_scale(window, cx),
+                a: light.a * gain * opacity * controls::rim_light_scale(window, cx),
                 ..light
             };
             RimLight {
