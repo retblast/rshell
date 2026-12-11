@@ -1,13 +1,15 @@
 //! D-Bus notification server using zbus blocking API.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use log::info;
+use log::{info, warn};
 use zbus::blocking::Connection;
 use zbus::interface;
 use zbus::object_server::SignalEmitter;
 
+use crate::domain::{NotificationAction, NotificationId};
 use crate::services::bus_name::{self, Claim};
 
 /// Bus name of the notification service.
@@ -18,6 +20,16 @@ pub const NOTIFICATION_PATH: &str = "/org/freedesktop/Notifications";
 
 /// Maximum time the scheduler waits before it checks for state changes.
 const SCHEDULER_MAX_WAIT: Duration = Duration::from_millis(50);
+
+/// Commands handled by the thread that owns the notification connection.
+pub enum NotificationCommand {
+    Invoke {
+        id: NotificationId,
+        version: u64,
+        key: String,
+    },
+    Shutdown,
+}
 
 /// Notification server implementing org.freedesktop.Notifications.
 pub struct NotificationServer {
@@ -33,7 +45,7 @@ struct NotificationInterface {
 #[interface(name = "org.freedesktop.Notifications")]
 impl NotificationInterface {
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["body".to_string()]
+        vec!["actions".to_owned(), "body".to_owned()]
     }
 
     #[zbus(out_args("id"))]
@@ -49,11 +61,11 @@ impl NotificationInterface {
         _app_icon: &str,
         summary: &str,
         body: &str,
-        _actions: Vec<&str>,
+        actions: Vec<&str>,
         hints: std::collections::HashMap<String, zbus::zvariant::Value<'_>>,
         expire_timeout: i32,
     ) -> u32 {
-        use crate::domain::{Notification, NotificationId};
+        use crate::domain::Notification;
 
         let deadline = (expire_timeout > 0)
             .then(|| Instant::now() + Duration::from_millis(expire_timeout as u64));
@@ -74,7 +86,9 @@ impl NotificationInterface {
             let serial = coord.state_mut().allocate_serial();
             NotificationId::new(app_name, serial)
         };
-        let mut notif = Notification::new(id.clone(), app_name, summary, body);
+        let mut notif = Notification::new(id.clone(), app_name, summary, body)
+            .with_actions(notification_actions(&actions))
+            .with_critical(is_critical(&hints));
         if let Some(entry) = desktop_entry_hint(&hints) {
             notif = notif.with_desktop_entry(entry);
         }
@@ -126,6 +140,13 @@ impl NotificationInterface {
         emitter: SignalEmitter<'_>,
         id: u32,
         reason: u32,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal)]
+    async fn action_invoked(
+        emitter: SignalEmitter<'_>,
+        id: u32,
+        action_key: &str,
     ) -> zbus::Result<()>;
 }
 
@@ -207,7 +228,7 @@ impl NotificationServer {
     #[expect(clippy::disallowed_methods, reason = "legacy: lane 10")]
     pub fn run_scheduler(
         self,
-        shutdown: mpsc::Receiver<()>,
+        commands: mpsc::Receiver<NotificationCommand>,
         mut on_claim: impl FnMut(Claim),
     ) -> zbus::Result<()> {
         let server = self;
@@ -226,17 +247,43 @@ impl NotificationServer {
                 .map(|deadline| deadline.saturating_duration_since(now))
                 .unwrap_or(SCHEDULER_MAX_WAIT)
                 .min(SCHEDULER_MAX_WAIT);
-            match shutdown.recv_timeout(timeout) {
-                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if claim == Claim::Waiting && matches!(server.claim(), Ok(Claim::Owned)) {
-                        claim = Claim::Owned;
-                        info!("rshell now owns {NOTIFICATION_BUS_NAME} and shows notifications");
-                        on_claim(claim);
-                    }
-                    server.expire_due(Instant::now());
+            match commands.recv_timeout(timeout) {
+                Ok(NotificationCommand::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    break;
                 }
+                Ok(NotificationCommand::Invoke { id, version, key }) if claim == Claim::Owned => {
+                    // Keep replacement and expiry from changing this version
+                    // between validation and delivery.
+                    let coord = server
+                        .coordinator
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    if coord
+                        .state()
+                        .tracked(&id)
+                        .is_some_and(|tracked| tracked.can_invoke(version, &key, Instant::now()))
+                        && let Err(error) =
+                            SignalEmitter::new(server.conn.inner(), NOTIFICATION_PATH).and_then(
+                                |emitter| {
+                                    zbus::block_on(NotificationInterface::action_invoked(
+                                        emitter,
+                                        id.serial(),
+                                        &key,
+                                    ))
+                                },
+                            )
+                    {
+                        warn!("could not send notification action: {error}");
+                    }
+                }
+                Ok(NotificationCommand::Invoke { .. }) | Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
+            if claim == Claim::Waiting && matches!(server.claim(), Ok(Claim::Owned)) {
+                claim = Claim::Owned;
+                info!("rshell now owns {NOTIFICATION_BUS_NAME} and shows notifications");
+                on_claim(claim);
+            }
+            server.expire_due(Instant::now());
         }
         Ok(())
     }
@@ -249,6 +296,34 @@ impl Drop for NotificationServer {
 }
 
 // region:    --- Support
+
+fn notification_actions(actions: &[&str]) -> Vec<NotificationAction> {
+    let mut seen = HashSet::new();
+    actions
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .filter_map(|[key, label]| {
+            if key.trim().is_empty()
+                || (*key != "default" && label.trim().is_empty())
+                || !seen.insert(*key)
+            {
+                return None;
+            }
+            Some(NotificationAction {
+                key: (*key).to_owned(),
+                label: (*label).to_owned(),
+            })
+        })
+        .collect()
+}
+
+fn is_critical(hints: &std::collections::HashMap<String, zbus::zvariant::Value<'_>>) -> bool {
+    hints
+        .get("urgency")
+        .and_then(|value| u8::try_from(value).ok())
+        == Some(2)
+}
 
 /// The sender's desktop entry from the `desktop-entry` hint. A hint that is
 /// empty or not a string is ignored, as the specification lets a server
@@ -466,6 +541,17 @@ mod tests {
             "org.freedesktop.Notifications",
         )?;
         let mut signals = proxy.receive_signal("NotificationClosed")?;
+        let mut actions = proxy.receive_signal("ActionInvoked")?;
+        let (action_tx, action_rx) = mpsc::channel();
+        std::thread::Builder::new().spawn(move || {
+            let result = (|| -> crate::Result<(u32, String)> {
+                let message = actions
+                    .next()
+                    .ok_or("notification action signal stream ended")?;
+                Ok(message.body().deserialize::<(u32, String)>()?)
+            })();
+            let _ = action_tx.send(result);
+        })?;
         let (signal_tx, signal_rx) = mpsc::channel();
         std::thread::Builder::new().spawn(move || {
             let result = (|| -> crate::Result<(u32, u32)> {
@@ -502,12 +588,27 @@ mod tests {
                 "",
                 "Second",
                 "Body",
-                Vec::<&str>::new(),
+                vec!["stale", "Another action", "open", "Open"],
                 std::collections::HashMap::<String, zbus::zvariant::Value>::new(),
                 600i32,
             ),
         )?;
         assert_eq!(replaced_id, id);
+        let notification_id = NotificationId::new("app", id);
+        shutdown_tx.send(NotificationCommand::Invoke {
+            id: notification_id.clone(),
+            version: 1,
+            key: "stale".to_owned(),
+        })?;
+        shutdown_tx.send(NotificationCommand::Invoke {
+            id: notification_id,
+            version: 2,
+            key: "open".to_owned(),
+        })?;
+        assert_eq!(
+            action_rx.recv_timeout(Duration::from_secs(2))??,
+            (id, "open".to_owned())
+        );
 
         let (closed_id, reason) = signal_rx.recv_timeout(Duration::from_secs(2))??;
         assert_eq!(closed_id, id);
@@ -527,7 +628,7 @@ mod tests {
             assert_eq!(tracked.version, 2);
         }
 
-        shutdown_tx.send(())?;
+        shutdown_tx.send(NotificationCommand::Shutdown)?;
         handle
             .join()
             .map_err(|_| "Should join the notification worker")??;
@@ -646,7 +747,7 @@ mod tests {
         // The name arrives once, so the scheduler reports nothing more.
         assert!(claim_rx.try_recv().is_err());
 
-        shutdown_tx.send(())?;
+        shutdown_tx.send(NotificationCommand::Shutdown)?;
         handle
             .join()
             .map_err(|_| "Should join the notification worker")??;

@@ -10,7 +10,7 @@ use gpui_kit::{
     WindowOptions, div, layer_shell, prelude::*, px, size,
 };
 
-use crate::domain::{Notification, WindowId};
+use crate::domain::{Notification, NotificationId, WindowId};
 use crate::theme::{ControlState, Tokens, controls, materials};
 use crate::ui::shell::{DeferredWindowRequest, PassivePointer, ShellApp, defer_window_open};
 use crate::ui::{bar, emerge, system_menu};
@@ -28,10 +28,24 @@ const BODY_LINES: usize = 2;
 
 pub(in crate::ui) struct Toast {
     notice: Notification,
+    version: u64,
     until: Instant,
 }
 
 impl ShellApp {
+    pub(in crate::ui) fn toggle_notification_dnd(&mut self, cx: &mut Context<Self>) {
+        self.notification_dnd = !self.notification_dnd;
+        if self.notification_dnd
+            && self
+                .notification_toast
+                .as_ref()
+                .is_some_and(|toast| !toast.notice.is_critical())
+        {
+            self.close_notification_toast(cx);
+        }
+        cx.notify();
+    }
+
     #[expect(clippy::disallowed_methods, reason = "legacy: lane 10")]
     pub(in crate::ui) fn sync_notification_toast(&mut self, revision: u64, cx: &mut Context<Self>) {
         let now = Instant::now();
@@ -45,47 +59,37 @@ impl ShellApp {
         if revision == self.last_notification_revision {
             return;
         }
-        self.last_notification_revision = revision;
-
-        let (arrival, active) = {
+        let (arrival, active, current_revision) = {
             let coordinator = self
                 .notification_coordinator
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
             let state = coordinator.state();
-            let arrival = state.latest_arrival().map(|(version, tracked)| {
-                (
-                    version,
-                    tracked
-                        .close_reason
-                        .is_none()
-                        .then(|| tracked.notification.clone()),
-                )
-            });
+            let arrival = state
+                .latest_arrival_after(self.last_notification_revision, self.notification_dnd)
+                .map(|tracked| (tracked.notification.clone(), tracked.version));
             let active = self.notification_toast.as_ref().is_none_or(|toast| {
-                state
-                    .tracked(toast.notice.id())
-                    .is_some_and(|tracked| tracked.close_reason.is_none())
+                state.tracked(toast.notice.id()).is_some_and(|tracked| {
+                    tracked.close_reason.is_none()
+                        && (!self.notification_dnd || tracked.notification.is_critical())
+                })
             });
-            (arrival, active)
+            (arrival, active, state.revision())
         };
+        self.last_notification_revision = current_revision;
         if !active {
             self.close_notification_toast(cx);
         }
-        if let Some((version, notice)) = arrival
-            && version != self.last_notification_arrival
+        if let Some((notice, version)) = arrival
+            && self.availability.command_session().is_some()
         {
-            self.last_notification_arrival = version;
-            if let Some(notice) = notice
-                && self.availability.command_session().is_some()
-            {
-                self.notification_toast = Some(Toast {
-                    notice,
-                    until: now + TOAST_DURATION,
-                });
-                if self.toast_window.is_none() && self.toast_request.is_none() {
-                    self.open_notification_toast(cx);
-                }
+            self.notification_toast = Some(Toast {
+                notice,
+                version,
+                until: now + TOAST_DURATION,
+            });
+            if self.toast_window.is_none() && self.toast_request.is_none() {
+                self.open_notification_toast(cx);
             }
         }
         cx.notify();
@@ -174,16 +178,27 @@ impl ShellApp {
 
     fn activate_notification_toast(
         &mut self,
-        id: &crate::domain::NotificationId,
+        id: &NotificationId,
+        version: u64,
         cx: &mut Context<Self>,
     ) {
         let Some(toast) = self
             .notification_toast
             .as_ref()
-            .filter(|toast| toast.notice.id() == id)
+            .filter(|toast| toast.notice.id() == id && toast.version == version)
         else {
             return;
         };
+        if toast
+            .notice
+            .actions()
+            .iter()
+            .any(|action| action.key == "default")
+        {
+            self.close_notification_toast(cx);
+            self.invoke_notification_action(id.clone(), version, "default".to_owned(), cx);
+            return;
+        }
         let target = notification_target(
             &toast.notice,
             &self.dock_apps,
@@ -301,54 +316,103 @@ impl ToastView {
         let summary = notice.summary().to_owned();
         let body = notice.body().to_owned();
         let id = notice.id().clone();
+        let version = toast.version;
         let close = self.shell.clone();
+        let actions = div().flex().gap_1().children(
+            notice
+                .actions()
+                .iter()
+                .filter(|action| action.key != "default")
+                .take(2)
+                .map(|action| {
+                    let shell = self.shell.clone();
+                    let id = id.clone();
+                    let key = action.key.clone();
+                    controls::ghost(format!("toast-action-{key}"), tokens, ControlState::Resting)
+                        .min_w(px(0.))
+                        .flex_1()
+                        .aria_label(action.label.clone())
+                        .on_click(move |_, _, cx| {
+                            let shell = shell.clone();
+                            let id = id.clone();
+                            let key = key.clone();
+                            cx.defer(move |cx| {
+                                shell.update(cx, |shell, cx| {
+                                    let matches =
+                                        shell.notification_toast.as_ref().is_some_and(|toast| {
+                                            toast.notice.id() == &id && toast.version == version
+                                        });
+                                    if matches {
+                                        shell.close_notification_toast(cx);
+                                        shell.invoke_notification_action(id, version, key, cx);
+                                    }
+                                });
+                            });
+                        })
+                        .child(controls::press_content(
+                            div().truncate().child(action.label.clone()),
+                            tokens,
+                        ))
+                }),
+        );
         card.child(
             div()
                 .pt(px(3.))
                 .child(system_menu::icon(IconName::Bell, ink)),
         )
         .child(
-            crate::theme::controls::block_panel_press(div().id("notification-toast-open"))
-                .size_full()
-                .cursor_pointer()
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .h_full()
                 .flex()
                 .flex_col()
                 .gap_1()
                 .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(muted)
-                        .truncate()
-                        .child(app),
+                    crate::theme::controls::block_panel_press(div().id("notification-toast-open"))
+                        .size_full()
+                        .cursor_pointer()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(muted)
+                                .truncate()
+                                .child(app),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(15.))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .truncate()
+                                .child(summary),
+                        )
+                        // The text system ends a body longer than its two lines in
+                        // an ellipsis, at a character boundary.
+                        .when(!body.is_empty(), |card| {
+                            card.child(
+                                div()
+                                    .debug_selector(|| "notification-toast-body".to_owned())
+                                    .line_clamp(BODY_LINES)
+                                    .text_ellipsis()
+                                    .child(body),
+                            )
+                        })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            let shell = view.shell.clone();
+                            let id = id.clone();
+                            cx.defer(move |cx| {
+                                shell.update(cx, |shell, cx| {
+                                    shell.activate_notification_toast(&id, version, cx)
+                                })
+                            });
+                        }))
+                        .flex_1()
+                        .min_h(px(0.)),
                 )
-                .child(
-                    div()
-                        .text_size(px(15.))
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                        .truncate()
-                        .child(summary),
-                )
-                // The text system ends a body longer than its two lines in
-                // an ellipsis, at a character boundary.
-                .when(!body.is_empty(), |card| {
-                    card.child(
-                        div()
-                            .debug_selector(|| "notification-toast-body".to_owned())
-                            .line_clamp(BODY_LINES)
-                            .text_ellipsis()
-                            .child(body),
-                    )
-                })
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    let shell = view.shell.clone();
-                    let id = id.clone();
-                    cx.defer(move |cx| {
-                        shell.update(cx, |shell, cx| shell.activate_notification_toast(&id, cx))
-                    });
-                }))
-                .flex_1()
-                .min_w(px(0.))
-                .h_full(),
+                .child(actions),
         )
         .child(
             controls::ghost("notification-toast-close", tokens, ControlState::Resting)

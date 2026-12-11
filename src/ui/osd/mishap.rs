@@ -23,6 +23,7 @@ pub(in crate::ui) enum Mishap {
     },
     Media,
     TrayItem,
+    NotificationAction,
     KeepAwake,
     LockSession,
     LogOut,
@@ -70,6 +71,7 @@ impl Mishap {
             }
             Self::Media => "Couldn't control playback",
             Self::TrayItem => "The tray item didn't respond",
+            Self::NotificationAction => "Couldn't send the notification action",
             Self::KeepAwake => "Couldn't turn on Keep Awake",
             Self::LockSession => "Couldn't lock the session",
             Self::LogOut => "Couldn't log out",
@@ -103,6 +105,7 @@ impl Mishap {
             Self::OpenSearchResult { .. } => "Open search result",
             Self::Media => "Control media playback",
             Self::TrayItem => "Activate system tray item",
+            Self::NotificationAction => "Send notification action",
             Self::KeepAwake => "Keep Awake",
             Self::LockSession => "Lock the session",
             Self::LogOut => "Log out",
