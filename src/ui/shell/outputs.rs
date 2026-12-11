@@ -48,6 +48,8 @@ impl ShellApp {
             ))),
             focus: false,
             show: true,
+            // The bar never takes keyboard focus, but it animates under the pointer.
+            inactive_frame_interval: None,
             kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: BAR_NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Top,

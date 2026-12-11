@@ -48,11 +48,16 @@ pub(in crate::ui) fn defer_window_open<V: Render + 'static>(
     cx: &mut Context<ShellApp>,
     request: DeferredWindowRequest,
     label: &'static str,
-    options: WindowOptions,
+    mut options: WindowOptions,
     build_root_view: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
     on_open: impl FnOnce(&mut ShellApp, AnyWindowHandle) + 'static,
     on_error: impl FnOnce(&mut ShellApp) + 'static,
 ) {
+    // Layer surfaces receive pointer input and animate without keyboard focus.
+    // Let the compositor pace their requested frames in that state.
+    if matches!(&options.kind, gpui_kit::WindowKind::LayerShell(_)) {
+        options.inactive_frame_interval = None;
+    }
     let shell = cx.entity();
     cx.defer(move |cx| {
         if !request.is_active() {
