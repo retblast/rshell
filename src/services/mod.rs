@@ -33,6 +33,7 @@ pub mod output_router;
 pub mod overview_state;
 pub mod popup_backdrop;
 pub mod popup_blur;
+pub mod power_actions;
 pub mod quick_controls;
 pub mod sensors;
 pub mod session;
