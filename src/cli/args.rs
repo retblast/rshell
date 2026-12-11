@@ -81,7 +81,10 @@ impl Args {
                 "--capture-app-id" => {
                     capture_target_app_id = Some(required("--capture-app-id", args.next())?);
                 }
-                "ping" | "settings" | "launcher" | "windows" | "overview" if is_first => {
+                "ping" | "settings" | "launcher" | "windows" | "overview" | "menu"
+                | "notifications" | "clipboard"
+                    if is_first =>
+                {
                     command = Some(argument);
                 }
                 _ => {}

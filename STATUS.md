@@ -113,6 +113,9 @@ The nested compositor advertised `hyprland_toplevel_mapping_manager_v1` and `ext
 
 ## Pending live acceptance
 
+Use the [desktop acceptance matrix](docs/desktop-acceptance.md) to record
+keyboard, Orca, mixed-scale display, and desktop integration results.
+
 The following checks still require the owner Hyprland session:
 
 - Start the normal shell and confirm the bar on the intended output.
