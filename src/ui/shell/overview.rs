@@ -23,10 +23,21 @@ impl ShellApp {
     /// Toggle the overview panel. Showing starts the per-window capture stream;
     /// hiding stops it and returns focus.
     pub(in crate::ui) fn toggle_overview(&mut self, cx: &mut Context<Self>) {
+        self.toggle_overview_with_reply(cx, None);
+    }
+
+    pub(super) fn toggle_overview_with_reply(
+        &mut self,
+        cx: &mut Context<Self>,
+        reply: Option<std::sync::mpsc::Sender<String>>,
+    ) {
         if self.overview.is_visible() || self.overview_window_request.is_some() {
             self.hide_overview(cx);
+            if let Some(reply) = reply {
+                let _ = reply.send("closed".to_owned());
+            }
         } else {
-            self.open_overview_panel(cx);
+            self.open_overview_with_reply(cx, reply);
         }
     }
 
@@ -49,7 +60,16 @@ impl ShellApp {
 
     /// Open the overview panel surface on the focused output.
     ///
+    #[cfg(test)]
     pub(in crate::ui) fn open_overview_panel(&mut self, cx: &mut Context<Self>) {
+        self.open_overview_with_reply(cx, None);
+    }
+
+    fn open_overview_with_reply(
+        &mut self,
+        cx: &mut Context<Self>,
+        reply: Option<std::sync::mpsc::Sender<String>>,
+    ) {
         if self.availability.command_session().is_some() {
             self.close_launcher(cx);
             self.close_clipboard_history(cx);
@@ -93,6 +113,7 @@ impl ShellApp {
         };
         let captured = Rc::new(RefCell::new(None));
         let captured_for_open = captured.clone();
+        let failure_reply = reply.clone();
         defer_window_open(
             cx,
             request,
@@ -121,8 +142,11 @@ impl ShellApp {
                 shell.overview_panel_entity = captured.borrow().clone();
                 shell.overview_window_request = None;
                 shell.overview.set_visible(true);
+                if let Some(reply) = reply {
+                    let _ = reply.send("opened".to_owned());
+                }
             },
-            |shell| {
+            move |shell| {
                 shell.overview_window_request = None;
                 shell.stop_capture();
                 shell.osd.fail(
@@ -130,6 +154,9 @@ impl ShellApp {
                     crate::Error::custom("could not open the layer surface"),
                     &mut shell.failure_history,
                 );
+                if let Some(reply) = failure_reply {
+                    let _ = reply.send("error: failed to open overview".to_owned());
+                }
             },
         );
     }

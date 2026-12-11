@@ -55,7 +55,7 @@ impl ShellApp {
         anchor: Option<emerge::OverlayAnchor>,
         cx: &mut Context<Self>,
     ) {
-        self.toggle_launcher_with_reply(cx, None, anchor);
+        self.toggle_launcher_with_reply(cx, None, anchor, false);
     }
 
     pub(super) fn toggle_launcher_with_reply(
@@ -63,6 +63,7 @@ impl ShellApp {
         cx: &mut Context<Self>,
         reply: Option<std::sync::mpsc::Sender<String>>,
         anchor: Option<emerge::OverlayAnchor>,
+        windows_only: bool,
     ) {
         if self.launcher_visible() {
             if let Some(reply) = reply {
@@ -74,7 +75,7 @@ impl ShellApp {
                 self.close_launcher(cx);
             }
         } else {
-            self.show_launcher(cx, reply, anchor);
+            self.show_launcher(cx, reply, anchor, windows_only);
         }
     }
 
@@ -84,6 +85,7 @@ impl ShellApp {
         cx: &mut Context<Self>,
         reply: Option<std::sync::mpsc::Sender<String>>,
         anchor: Option<emerge::OverlayAnchor>,
+        windows_only: bool,
     ) {
         if self.availability.command_session().is_some() {
             if self.overview_visible() || self.overview_window_request.is_some() {
@@ -102,7 +104,7 @@ impl ShellApp {
                 size(px(520.), px(440.)),
             ))),
             titlebar: Some(gpui_kit::TitlebarOptions {
-                title: Some("Apps".into()),
+                title: Some(if windows_only { "Windows" } else { "Apps" }.into()),
                 ..Default::default()
             }),
             focus: true,
@@ -137,8 +139,9 @@ impl ShellApp {
             "launcher",
             options,
             move |window, cx| {
-                let entity =
-                    cx.new(|cx| LauncherView::new(shell_entity.clone(), window, cx, motion));
+                let entity = cx.new(|cx| {
+                    LauncherView::new(shell_entity.clone(), window, cx, motion, windows_only)
+                });
                 *captured_for_open.borrow_mut() = Some(entity.clone());
                 entity
             },
