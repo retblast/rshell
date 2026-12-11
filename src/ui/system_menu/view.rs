@@ -20,6 +20,8 @@ use crate::ui::settings::SettingsPanel;
 use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
 use crate::ui::{emerge, tooltip};
 
+use super::devices;
+
 /// The layer-shell namespace of the system menu and the panels it shows.
 pub(in crate::ui) const NAMESPACE: &str = "rshell-system-menu";
 
@@ -584,7 +586,7 @@ pub(in crate::ui) enum MenuEntry {
 }
 
 pub(in crate::ui) struct SystemMenu {
-    shell: Entity<ShellApp>,
+    pub(super) shell: Entity<ShellApp>,
     focus: FocusHandle,
     showing_notifications: bool,
     settings: Option<Entity<SettingsPanel>>,
@@ -595,6 +597,7 @@ pub(in crate::ui) struct SystemMenu {
     quick_request: u64,
     quick_pending: bool,
     quick_error: Option<crate::Error>,
+    pub(super) devices: devices::Controls,
     confirm_logout: bool,
     motion: emerge::Emerge,
     page_motion: emerge::Emerge,
@@ -643,6 +646,7 @@ impl SystemMenu {
             quick_request: 0,
             quick_pending: false,
             quick_error: None,
+            devices: devices::Controls::default(),
             confirm_logout: false,
             motion,
             page_motion: emerge::Emerge::settled(),
@@ -721,6 +725,7 @@ impl SystemMenu {
         self.quick_controls = None;
         self.quick_pending = false;
         self.quick_request = self.quick_request.wrapping_add(1);
+        self.devices.clear();
         self.confirm_logout = false;
         self.showing_sensors = false;
         self.showing_notifications = false;
@@ -790,6 +795,7 @@ impl SystemMenu {
         self.confirm_logout = false;
         self.page_motion = emerge::Emerge::new(Some(self.motion.local_origin(bounds.center())));
         self.request_quick_controls(None, cx);
+        self.request_audio(None, cx);
     }
 
     fn request_quick_controls(
@@ -828,6 +834,13 @@ impl SystemMenu {
                         if view.quick_controls.is_some()
                             && let Some(state) = state
                         {
+                            let wifi_changed = view
+                                .quick_controls
+                                .as_ref()
+                                .is_none_or(|previous| previous.wifi != state.wifi);
+                            if wifi_changed && state.wifi == Some(true) {
+                                view.request_wifi(None, cx);
+                            }
                             view.quick_controls = Some(state);
                         }
                         view.quick_error = error;
@@ -905,21 +918,30 @@ impl SystemMenu {
                         .children(enabled.map(|on| {
                             controls::press_content(controls::switch(on, tokens), tokens)
                         }))
-                        .when_some(enabled.filter(|_| !pending), |button, enabled| {
-                            button.on_click(cx.listener(move |view, _, _, cx| {
-                                let action = if id == "wifi" {
-                                    quick_controls::RadioOrPower::Wifi(!enabled)
-                                } else {
-                                    quick_controls::RadioOrPower::Bluetooth(!enabled)
-                                };
-                                view.request_quick_controls(
-                                    Some(quick_controls::Action::RadioOrPower(action)),
-                                    cx,
-                                );
-                            }))
-                        }),
+                        .when_some(
+                            enabled.filter(|_| {
+                                !pending && (id != "wifi" || !self.devices.wifi_pending())
+                            }),
+                            |button, enabled| {
+                                button.on_click(cx.listener(move |view, _, _, cx| {
+                                    let action = if id == "wifi" {
+                                        quick_controls::RadioOrPower::Wifi(!enabled)
+                                    } else {
+                                        quick_controls::RadioOrPower::Bluetooth(!enabled)
+                                    };
+                                    view.request_quick_controls(
+                                        Some(quick_controls::Action::RadioOrPower(action)),
+                                        cx,
+                                    );
+                                }))
+                            },
+                        ),
                 );
             }
+            if state.wifi == Some(true) {
+                list = list.child(self.wifi_controls(tokens, cx));
+            }
+            list = list.child(self.audio_controls(tokens, cx));
             list = list.child(div().mt_2().text_color(secondary).child("Power profile"));
             if state.profiles.is_empty() && !pending {
                 list = list.child(
