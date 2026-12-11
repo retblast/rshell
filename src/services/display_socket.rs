@@ -31,6 +31,16 @@ pub(crate) fn connect_to(display: Option<&DisplaySocket>) -> Result<Connection, 
 }
 
 impl DisplaySocket {
+    /// Give a capture helper the socket of this exact shell instance.
+    pub(super) fn capture_command(&self, program: &str) -> async_process::Command {
+        let mut command = async_process::Command::new(program);
+        command
+            .env("WAYLAND_DISPLAY", &self.0)
+            .env_remove("WAYLAND_SOCKET")
+            .kill_on_drop(true);
+        command
+    }
+
     /// The socket that `WAYLAND_DISPLAY` names, or `None` when the
     /// environment names no display.
     pub fn from_env() -> Option<Self> {

@@ -234,6 +234,7 @@ pub struct ShellApp {
     /// retarget. The poller captures this value at spawn time and rejects
     /// frames and statuses from replaced workers.
     pub(in crate::ui) capture_instance: u64,
+    pub(in crate::ui) screenshot_job: Option<crate::ui::system_menu::CaptureJob>,
     pub(in crate::ui) bar_window: Option<AnyWindowHandle>,
     pub(in crate::ui) bar_light: materials::SurfaceLight,
     pub(in crate::ui) bar_refraction: crate::ui::emerge::RefractionPaint,
@@ -1261,6 +1262,7 @@ impl ShellApp {
                 crate::services::notification_state::NotificationCoordinator::default(),
             )),
             capture_instance: 0,
+            screenshot_job: None,
             bar_window: None,
             bar_light: Default::default(),
             bar_refraction: Default::default(),

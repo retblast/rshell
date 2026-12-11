@@ -42,6 +42,20 @@ pub(crate) fn frame_to_thumbnail(frame: &CapturedFrame) -> Result<Arc<gpui_kit::
     )])))
 }
 
+pub(super) fn frame_to_png(frame: &CapturedFrame) -> Result<Vec<u8>> {
+    use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+
+    let mut pixels = captured_pixels(frame)?.into_raw();
+    for pixel in pixels.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(&pixels, frame.width, frame.height, ExtendedColorType::Rgba8)
+        .map_err(crate::Error::custom_from_err)?;
+    Ok(png)
+}
+
 // region:    --- Support
 
 fn captured_pixels(frame: &CapturedFrame) -> Result<RgbaImage> {
@@ -88,3 +102,35 @@ fn captured_pixels(frame: &CapturedFrame) -> Result<RgbaImage> {
 }
 
 // endregion: --- Support
+
+// region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_capture_frame_frame_to_png_corrects_bgra_and_opaque_padding() -> Result<()> {
+        // -- Setup & Fixtures
+        let frame = CapturedFrame {
+            width: 1,
+            height: 1,
+            stride: 8,
+            format: CapturePixelFormat::Xrgb8888,
+            bytes: vec![5, 40, 190, 0, 1, 2, 3, 4],
+            dropped_frames: 0,
+        };
+
+        // -- Exec
+        let png = frame_to_png(&frame)?;
+        let decoded = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+            .map_err(crate::Error::custom_from_err)?
+            .into_rgba8();
+
+        // -- Check
+        assert_eq!(decoded.into_raw(), [190, 40, 5, 255]);
+        Ok(())
+    }
+}
+
+// endregion: --- Tests
