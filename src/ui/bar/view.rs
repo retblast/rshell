@@ -280,7 +280,7 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         // distance off it.
         .border_1()
         .border_color(border.unwrap_or(bg));
-    let element = controls::control_face(
+    let element = controls::control_face_projective(
         element,
         tokens.radii.chip,
         tokens,
@@ -301,7 +301,10 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
     });
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
-    controls::focus_ring(element, tokens.radii.chip, tokens)
+    controls::projective_press(
+        controls::focus_ring(element, tokens.radii.chip, tokens),
+        tokens,
+    )
 }
 
 /// Render the focused window title.
@@ -510,8 +513,8 @@ fn render_status(
                 .gap_1()
                 .text_color(secondary)
                 .text_size(px(BODY_SIZE))
-                .child(
-                    controls::control_face(
+                .child(controls::projective_press(
+                    controls::control_face_projective(
                         div()
                             .id("media-playpause")
                             .on_click(on_click)
@@ -531,7 +534,8 @@ fn render_status(
                         ),
                         tokens,
                     )),
-                )
+                    tokens,
+                ))
                 .child(render_media_label(label, tokens, window, cx)),
         );
     }

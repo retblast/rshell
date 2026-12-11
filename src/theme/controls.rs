@@ -1691,6 +1691,7 @@ fn press_position(bounds: Bounds<Pixels>, position: Point<Pixels>) -> [f32; 2] {
     ]
 }
 
+#[cfg(test)]
 pub(crate) fn press_button(control: Stateful<Div>, radius: f32, tokens: &Tokens) -> Stateful<Div> {
     let pressure = Pressure::new(tokens);
     pressure
@@ -2391,6 +2392,7 @@ fn droplet_glint(
 
 /// Give an interactive face the standard hover, cursor light, and press.
 /// Add the visible contents after the face so the fill stays behind them.
+#[cfg(test)]
 pub(crate) fn control_face(
     control: Stateful<Div>,
     radius: f32,
