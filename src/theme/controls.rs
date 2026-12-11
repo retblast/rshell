@@ -883,13 +883,13 @@ fn segment(
         .rounded(px(radius))
         .text_color(ink)
         .text_size(px(LABEL))
+        .font_weight(FontWeight::SEMIBOLD)
         .border_1()
         .border_color(if chosen && !tokens.preferences().high_contrast {
             transparent_black().into()
         } else {
             edge.unwrap_or(fill)
-        })
-        .when(chosen, |control| control.font_weight(FontWeight::BOLD));
+        });
     let clear = transparent_black().into();
     let hovered = if chosen { clear } else { hovered };
     let pressed = if chosen { clear } else { pressed };
