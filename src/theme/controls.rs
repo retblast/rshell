@@ -49,8 +49,8 @@ use crate::theme::{Color, ControlState, CubicBezier, MaterialType, Tokens};
 /// does not move when a state gives it a border.
 const EDGE: f32 = 1.;
 
-/// A control's label size, 13 px. §5.2
-const LABEL: f32 = 13.;
+/// A control's label size, 14 px. §5.2
+const LABEL: f32 = 14.;
 
 /// The mark a keyboard-focused control leaves in the text style its children
 /// inherit: a text background nothing can see.
@@ -955,10 +955,10 @@ pub fn droplet_button(
         .child(pressure.layer(radius, tokens))
         .child(
             div()
-                .px_2()
+                .px(px(tokens.spacing.scale[5]))
                 .text_color(resting.ink)
                 .text_size(px(LABEL))
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .child(content),
         );
     let shadow = tokens.meniscus().droplet.shadow.key;

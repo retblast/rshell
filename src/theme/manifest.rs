@@ -2183,7 +2183,7 @@ mod tests {
             ),
             ("[controls.toggle]\ninset = 10", "controls.toggle.inset"),
             (
-                "[controls.segmented]\npadding = 14",
+                "[controls.segmented]\npadding = 15",
                 "controls.segmented.padding",
             ),
         ] {
@@ -2194,7 +2194,7 @@ mod tests {
         }
         for (text, keys) in [
             (
-                "[controls.toggle]\nheight = 30",
+                "[controls.toggle]\nheight = 31",
                 ("controls.toggle.height", "controls.target"),
             ),
             (

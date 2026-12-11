@@ -1021,7 +1021,7 @@ impl Default for Spacing {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            target: 28.,
+            target: 30.,
             selection: Selection {
                 tint: Color::white(),
                 opacity: Opacity::from_percent(82),
