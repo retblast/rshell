@@ -14,6 +14,9 @@ const GENERIC_SENTENCE: &str = "Something went wrong";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::ui) enum Mishap {
     Volume,
+    SoundDevices,
+    WifiNetworks,
+    ConnectWifi,
     Brightness,
     Launch {
         name: String,
@@ -65,6 +68,9 @@ impl Mishap {
     pub(in crate::ui) fn sentence(&self) -> String {
         let sentence = match self {
             Self::Volume => "Couldn't change the volume",
+            Self::SoundDevices => "Couldn't change the sound device or microphone",
+            Self::WifiNetworks => "Couldn't refresh Wi-Fi networks",
+            Self::ConnectWifi => "Couldn't connect to the Wi-Fi network",
             Self::Brightness => "Couldn't change the brightness",
             Self::Launch { name } | Self::OpenSearchResult { name } => {
                 return format!("Couldn't open {name}");
@@ -100,6 +106,9 @@ impl Mishap {
     pub(in crate::ui) fn action(&self) -> String {
         let action = match self {
             Self::Volume => "Read or adjust volume",
+            Self::SoundDevices => "Change sound device or microphone",
+            Self::WifiNetworks => "Refresh Wi-Fi networks",
+            Self::ConnectWifi => "Connect to Wi-Fi",
             Self::Brightness => "Adjust screen brightness",
             Self::Launch { .. } => "Launch application",
             Self::OpenSearchResult { .. } => "Open search result",
