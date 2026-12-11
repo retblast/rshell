@@ -184,6 +184,40 @@ impl ScrollSteps {
 }
 
 impl ShellApp {
+    pub(in crate::ui) fn toggle_keyboard_menu(
+        &mut self,
+        entry: MenuEntry,
+        reply: std::sync::mpsc::Sender<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let surface_open = self.system_menu_window.is_some() || self.system_menu_request.is_some();
+        if surface_open && self.system_menu_entry == Some(entry) {
+            self.close_system_menu(cx);
+            let _ = reply.send("closed".to_owned());
+        } else if let Some(menu) = self
+            .system_menu_window
+            .and_then(|window| window.downcast::<SystemMenu>())
+        {
+            cx.defer(move |cx| {
+                let result = menu.update(cx, |menu, window, cx| {
+                    menu.back_to_controls(window, cx);
+                    if entry == MenuEntry::Notifications {
+                        menu.open_notifications(cx);
+                    }
+                });
+                let response = if result.is_ok() {
+                    "opened"
+                } else {
+                    "error: system menu closed before changing pages"
+                };
+                let _ = reply.send(response.to_owned());
+            });
+        } else {
+            self.close_system_menu(cx);
+            self.show_system_menu_with_reply(entry, None, Some(reply), cx);
+        }
+    }
+
     fn scroll_system_control(&mut self, control: Control, event: &ScrollEvent) {
         let scroll = match control {
             Control::Volume => &mut self.system_scroll.volume,
@@ -242,6 +276,16 @@ impl ShellApp {
         anchor: Option<emerge::OverlayAnchor>,
         cx: &mut Context<Self>,
     ) {
+        self.show_system_menu_with_reply(entry, anchor, None, cx);
+    }
+
+    fn show_system_menu_with_reply(
+        &mut self,
+        entry: MenuEntry,
+        anchor: Option<emerge::OverlayAnchor>,
+        reply: Option<std::sync::mpsc::Sender<String>>,
+        cx: &mut Context<Self>,
+    ) {
         self.close_notification_toast(cx);
         self.close_clipboard_history(cx);
         self.close_launcher(cx);
@@ -293,17 +337,21 @@ impl ShellApp {
             anchor,
             cx,
         );
+        let failure_reply = reply.clone();
         defer_window_open(
             cx,
             request,
             "system menu",
             options,
             move |window, cx| cx.new(|cx| SystemMenu::new(shell, entry, motion, window, cx)),
-            |shell, handle| {
+            move |shell, handle| {
                 shell.system_menu_request = None;
                 shell.system_menu_window = Some(handle);
+                if let Some(reply) = reply {
+                    let _ = reply.send("opened".to_owned());
+                }
             },
-            |shell| {
+            move |shell| {
                 shell.system_menu_request = None;
                 shell.system_menu_entry = None;
                 shell.osd.fail(
@@ -311,6 +359,9 @@ impl ShellApp {
                     crate::Error::custom("could not open the layer surface"),
                     &mut shell.failure_history,
                 );
+                if let Some(reply) = failure_reply {
+                    let _ = reply.send("error: failed to open system menu".to_owned());
+                }
             },
         );
     }
@@ -587,6 +638,7 @@ pub(in crate::ui) enum MenuEntry {
     Controls,
     Settings,
     Sensors,
+    Notifications,
 }
 
 pub(in crate::ui) struct SystemMenu {
@@ -644,7 +696,7 @@ impl SystemMenu {
         let mut menu = Self {
             shell,
             focus,
-            showing_notifications: false,
+            showing_notifications: entry == MenuEntry::Notifications,
             settings: None,
             information: None,
             clipboard: None,
@@ -721,12 +773,13 @@ impl SystemMenu {
     }
 
     pub(in crate::ui) fn back_to_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings.take().is_some() {
+        let had_settings = self.settings.take().is_some();
+        if had_settings || self.showing_notifications || self.showing_sensors {
             self.shell.update(cx, |shell, cx| {
-                shell.settings_entity = None;
-                if shell.system_menu_entry == Some(MenuEntry::Settings) {
-                    shell.system_menu_entry = Some(MenuEntry::Controls);
+                if had_settings {
+                    shell.settings_entity = None;
                 }
+                shell.system_menu_entry = Some(MenuEntry::Controls);
                 cx.notify();
             });
         }
@@ -743,6 +796,15 @@ impl SystemMenu {
         self.capture_page = None;
         self.showing_notifications = false;
         self.focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn open_notifications(&mut self, cx: &mut Context<Self>) {
+        self.showing_notifications = true;
+        self.shell.update(cx, |shell, cx| {
+            shell.system_menu_entry = Some(MenuEntry::Notifications);
+            cx.notify();
+        });
         cx.notify();
     }
 
@@ -1278,6 +1340,20 @@ impl SystemMenu {
             cx,
             |view, bounds, _, cx| view.open_quick_controls(bounds, cx),
         ));
+        row = row.child(emerge::trigger(
+            controls::ghost("show-accessibility", tokens, ControlState::Resting)
+                .child(controls::press_content("Accessibility", tokens)),
+            cx,
+            |view, bounds, window, cx| {
+                view.open_settings(window, cx);
+                if let Some(settings) = &view.settings {
+                    settings.update(cx, |settings, cx| settings.open_appearance(cx));
+                }
+                view.page_motion =
+                    emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                cx.notify();
+            },
+        ));
         let awake = shell.keep_awake.is_some();
         let pending = shell.keep_awake_pending;
         row = row.child(
@@ -1702,6 +1778,9 @@ impl Render for SystemMenu {
         let sensor_panel = showing_sensors.then(|| Self::sensor_readings(&shell.sensors, &tokens));
         let showing_clipboard = self.clipboard.is_some();
         let content = div()
+            .id("system-menu-dialog")
+            .role(Role::Dialog)
+            .aria_label("System menu")
             .size_full()
             .p_4()
             .flex()
@@ -1757,6 +1836,9 @@ impl Render for SystemMenu {
                     ))
                     .child(
                         div()
+                            .id("system-menu-heading")
+                            .role(Role::Heading)
+                            .aria_level(1)
                             .flex_1()
                             .text_size(px(if showing_subpage { 17. } else { 22. }))
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
@@ -1807,7 +1889,7 @@ impl Render for SystemMenu {
                             if showing_subpage {
                                 view.back_to_controls(window, cx);
                             } else {
-                                view.showing_notifications = true;
+                                view.open_notifications(cx);
                             }
                             view.page_motion = emerge::Emerge::new(Some(origin));
                             cx.notify();
