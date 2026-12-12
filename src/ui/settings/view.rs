@@ -1,5 +1,6 @@
 //! Settings pages and form state.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::{
     Context, Entity, Focusable, IntoElement, Render, Role, Window, div, prelude::*, px,
 };
@@ -15,6 +16,7 @@ use crate::services::wallpaper::WallpaperMode;
 use crate::theme::{ControlState, Tokens, controls, materials};
 use crate::ui::osd::Mishap;
 use crate::ui::shell::ShellApp;
+use crate::ui::system_menu::icon;
 
 /// Settings panel surface.
 ///
@@ -39,6 +41,12 @@ enum Tuning {
 pub(in crate::ui) struct SettingsPanel {
     shell: Entity<ShellApp>,
     page: SettingsPage,
+    showing_pages: bool,
+
+    /// The page link and its source row share one keyboard stop. Only one
+    /// is in the tree at once, so returning restores focus to the source.
+    navigation_focus: gpui_kit::FocusHandle,
+
     static_path_state: Entity<gpui_kit::component::input::InputState>,
     slideshow_folder_state: Entity<gpui_kit::component::input::InputState>,
     interval_state: Entity<gpui_kit::component::input::InputState>,
@@ -83,7 +91,7 @@ pub(in crate::ui) struct SettingsPanel {
 
     /// Where the page is scrolled to. The page brings the control that
     /// takes the keyboard into view.
-    pub(in crate::ui) scroll: gpui_kit::ScrollHandle,
+    pub(in crate::ui) scroll: controls::PageScroll,
 }
 
 impl SettingsPanel {
@@ -181,30 +189,137 @@ impl SettingsPanel {
             choosing_folder: None,
             pending_bar_output: None,
             default_apps,
-            scroll: gpui_kit::ScrollHandle::new(),
+            scroll: controls::PageScroll::default(),
             page: SettingsPage::Wallpaper,
+            showing_pages: true,
+            navigation_focus: cx.focus_handle().tab_index(0).tab_stop(true),
         }
+    }
+
+    fn show_page(&mut self, page: SettingsPage, cx: &mut Context<Self>) {
+        self.page = page;
+        self.showing_pages = false;
+        self.scroll.cancel();
+        self.scroll.set_offset(Default::default());
+        self.status = None;
+        cx.notify();
     }
 
     /// Show the Default Apps page and read the defaults in effect.
     pub(in crate::ui) fn open_default_apps(&mut self, cx: &mut Context<Self>) {
-        self.page = SettingsPage::DefaultApps;
-        self.status = None;
+        self.show_page(SettingsPage::DefaultApps, cx);
         self.default_apps.update(cx, |page, cx| page.open(cx));
-        cx.notify();
     }
 
     pub(in crate::ui) fn open_displays(&mut self, cx: &mut Context<Self>) {
-        self.page = SettingsPage::Displays;
-        self.status = None;
-        cx.notify();
+        self.show_page(SettingsPage::Displays, cx);
     }
 
     /// Open the appearance controls used for accessibility.
     pub(in crate::ui) fn open_appearance(&mut self, cx: &mut Context<Self>) {
-        self.page = SettingsPage::Appearance;
-        self.status = None;
-        cx.notify();
+        self.show_page(SettingsPage::Appearance, cx);
+    }
+
+    /// Keep the menu's narrow column for the form or its list of pages.
+    fn page_list(
+        &self,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let (_, ink, secondary) = materials::frost_palette(tokens);
+        let mut list = div()
+            .id("settings-pages")
+            .role(Role::List)
+            .aria_label("Settings pages")
+            .flex()
+            .flex_col()
+            .gap_2();
+        for (page, id, name, symbol, hint) in [
+            (
+                SettingsPage::Wallpaper,
+                "page-wallpaper",
+                "Wallpaper",
+                IconName::Image,
+                "Static or slideshow",
+            ),
+            (
+                SettingsPage::Appearance,
+                "page-appearance",
+                "Appearance",
+                IconName::Palette,
+                "Colour and motion",
+            ),
+            (
+                SettingsPage::Displays,
+                "page-displays",
+                "Displays",
+                IconName::Monitor,
+                "Bar and Night Light",
+            ),
+            (
+                SettingsPage::Shell,
+                "page-shell",
+                "Shell",
+                IconName::LayoutDashboard,
+                "Clock, bar and dock",
+            ),
+            (
+                SettingsPage::DefaultApps,
+                "page-default-apps",
+                "Default Apps",
+                IconName::AppWindow,
+                "Files and links",
+            ),
+        ] {
+            let row = controls::projective_ghost(id, tokens, ControlState::Resting)
+                .role(Role::Button)
+                .aria_label(name)
+                .when(self.page == page, |row| {
+                    row.track_focus(&self.navigation_focus)
+                })
+                .w_full()
+                .py_2()
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    panel.navigation_focus.focus(window, cx);
+                    if page == SettingsPage::DefaultApps {
+                        panel.open_default_apps(cx);
+                    } else {
+                        panel.show_page(page, cx);
+                    }
+                }))
+                .child(controls::press_content(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(icon(symbol, ink))
+                        .child(
+                            div()
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child(name),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .truncate()
+                                .text_right()
+                                .text_size(px(13.))
+                                .text_color(secondary)
+                                .child(hint),
+                        )
+                        .child(icon(IconName::ChevronRight, secondary)),
+                    tokens,
+                ));
+            list = list.child(
+                div()
+                    .id(format!("{id}-row"))
+                    .role(Role::ListItem)
+                    .child(controls::projective_press(row, tokens)),
+            );
+        }
+        list
     }
 
     /// Take in what the Night Light worker reports.
@@ -403,32 +518,22 @@ impl Render for SettingsPanel {
         ));
         let rings = px(controls::focus_room(controls::FocusShape::Droplet, &tokens));
 
-        let on_page_wallpaper = cx.listener(|panel, _, _, cx| {
-            panel.page = SettingsPage::Wallpaper;
-            panel.status = None;
-            cx.notify();
-        });
-        let on_page_appearance = cx.listener(|panel, _, _, cx| {
-            panel.page = SettingsPage::Appearance;
-            panel.status = None;
-            cx.notify();
-        });
-        let on_page_shell = cx.listener(|panel, _, _, cx| {
-            panel.page = SettingsPage::Shell;
-            panel.status = None;
-            cx.notify();
-        });
-        let displays = cx.listener(|panel, _, _, cx| panel.open_displays(cx));
-        let on_page_default_apps = cx.listener(|panel, _, _, cx| panel.open_default_apps(cx));
-
-        let body: gpui_kit::AnyElement = match self.page {
-            SettingsPage::Wallpaper => self.wallpaper_page(&tokens, window, cx).into_any_element(),
-            SettingsPage::Appearance => {
-                self.appearance_page(&tokens, window, cx).into_any_element()
+        let body = if self.showing_pages {
+            self.page_list(&tokens, cx).into_any_element()
+        } else {
+            match self.page {
+                SettingsPage::Wallpaper => {
+                    self.wallpaper_page(&tokens, window, cx).into_any_element()
+                }
+                SettingsPage::Appearance => {
+                    self.appearance_page(&tokens, window, cx).into_any_element()
+                }
+                SettingsPage::Shell => self.shell_page(&tokens, cx).into_any_element(),
+                SettingsPage::Displays => {
+                    self.displays_page(&tokens, window, cx).into_any_element()
+                }
+                SettingsPage::DefaultApps => self.default_apps.clone().into_any_element(),
             }
-            SettingsPage::Shell => self.shell_page(&tokens, cx).into_any_element(),
-            SettingsPage::Displays => self.displays_page(&tokens, window, cx).into_any_element(),
-            SettingsPage::DefaultApps => self.default_apps.clone().into_any_element(),
         };
 
         div()
@@ -438,49 +543,34 @@ impl Render for SettingsPanel {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                div()
-                    .id("settings-pages")
-                    .role(Role::TabList)
-                    .flex()
-                    .flex_wrap()
+            .when(!self.showing_pages, |panel| {
+                panel.child(controls::projective_press(
+                    controls::projective_ghost(
+                        "settings-pages-link",
+                        &tokens,
+                        ControlState::Resting,
+                    )
+                    .track_focus(&self.navigation_focus)
+                    .role(Role::Button)
+                    .aria_label("Back to Settings pages")
+                    .self_start()
                     .gap_2()
-                    .child(page_tab(
-                        "page-wallpaper",
-                        "Wallpaper",
-                        self.page == SettingsPage::Wallpaper,
-                        on_page_wallpaper,
+                    .on_click(cx.listener(|panel, _, window, cx| {
+                        panel.navigation_focus.focus(window, cx);
+                        panel.showing_pages = true;
+                        panel.scroll.cancel();
+                        panel.scroll.set_offset(Default::default());
+                        panel.status = None;
+                        cx.notify();
+                    }))
+                    .child(controls::press_content(
+                        icon(IconName::Grid2x2, secondary),
                         &tokens,
                     ))
-                    .child(page_tab(
-                        "page-appearance",
-                        "Appearance",
-                        self.page == SettingsPage::Appearance,
-                        on_page_appearance,
-                        &tokens,
-                    ))
-                    .child(page_tab(
-                        "page-displays",
-                        "Displays",
-                        self.page == SettingsPage::Displays,
-                        displays,
-                        &tokens,
-                    ))
-                    .child(page_tab(
-                        "page-shell",
-                        "Shell",
-                        self.page == SettingsPage::Shell,
-                        on_page_shell,
-                        &tokens,
-                    ))
-                    .child(page_tab(
-                        "page-default-apps",
-                        "Default Apps",
-                        self.page == SettingsPage::DefaultApps,
-                        on_page_default_apps,
-                        &tokens,
-                    )),
-            )
+                    .child(controls::press_content("Settings pages", &tokens)),
+                    &tokens,
+                ))
+            })
             .child(
                 controls::reveal_focus(
                     div()
@@ -492,6 +582,7 @@ impl Render for SettingsPanel {
                         .p(rings)
                         .overflow_y_scroll(),
                     &self.scroll,
+                    &tokens,
                 )
                 .child(body),
             )
@@ -791,12 +882,85 @@ impl SettingsPanel {
                 )
                 .finish(),
             )
+            .when(self.wallpaper_mode == WallpaperMode::Static, |page| {
+                page.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(ink)
+                                .text_size(px(12.0))
+                                .child("Image path"),
+                        )
+                        .child(text_field(&self.static_path_state, tokens, window, cx)),
+                )
+            })
+            .when(self.wallpaper_mode == WallpaperMode::Slideshow, |page| {
+                page.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(ink)
+                                .text_size(px(12.0))
+                                .child("Slideshow folder"),
+                        )
+                        .child(text_field(&self.slideshow_folder_state, tokens, window, cx))
+                        .child(
+                            controls::droplet_button(
+                                "browse-slideshow",
+                                "Browse",
+                                controls::Tone::Neutral,
+                                tokens,
+                            )
+                            .self_start()
+                            .on_click(on_browse),
+                        )
+                        .child(
+                            div()
+                                .text_color(ink)
+                                .text_size(px(12.0))
+                                .child("Interval (seconds)"),
+                        )
+                        .child(text_field(&self.interval_state, tokens, window, cx))
+                        .child(toggle_row(
+                            "Shuffle slideshow",
+                            self.wallpaper_shuffle,
+                            on_toggle_shuffle,
+                            tokens,
+                        ))
+                        .child(if slideshow_active {
+                            controls::droplet_button(
+                                "toggle-slideshow-pause",
+                                if slideshow_paused {
+                                    "Resume Slideshow"
+                                } else {
+                                    "Pause Slideshow"
+                                },
+                                controls::Tone::Neutral,
+                                tokens,
+                            )
+                            .self_start()
+                            .on_click(on_toggle_pause)
+                        } else {
+                            div()
+                                .id("slideshow-pause-unavailable")
+                                .text_color(secondary)
+                                .text_size(px(12.0))
+                                .child("Start a slideshow to enable pause and resume.")
+                        }),
+                )
+            })
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().text_color(ink).text_size(px(12.0)).child("Fit"))
+                    .child(div().text_color(secondary).text_size(px(13.)).child("Fit"))
                     .child(
                         controls::segmented("wallpaper-fit", tokens)
                             .with_choice(
@@ -829,79 +993,6 @@ impl SettingsPanel {
                             .finish(),
                     ),
             )
-            .when(self.wallpaper_mode == WallpaperMode::Static, |page| {
-                page.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_color(ink)
-                                .text_size(px(12.0))
-                                .child("Static path:"),
-                        )
-                        .child(text_field(&self.static_path_state, tokens, window, cx)),
-                )
-            })
-            .when(self.wallpaper_mode == WallpaperMode::Slideshow, |page| {
-                page.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_2()
-                        .child(
-                            div()
-                                .text_color(ink)
-                                .text_size(px(12.0))
-                                .child("Slideshow folder:"),
-                        )
-                        .child(text_field(&self.slideshow_folder_state, tokens, window, cx))
-                        .child(
-                            controls::droplet_button(
-                                "browse-slideshow",
-                                "Browse",
-                                controls::Tone::Neutral,
-                                tokens,
-                            )
-                            .self_start()
-                            .on_click(on_browse),
-                        )
-                        .child(
-                            div()
-                                .text_color(ink)
-                                .text_size(px(12.0))
-                                .child("Interval (seconds):"),
-                        )
-                        .child(text_field(&self.interval_state, tokens, window, cx))
-                        .child(toggle_row(
-                            "Shuffle slideshow",
-                            self.wallpaper_shuffle,
-                            on_toggle_shuffle,
-                            tokens,
-                        ))
-                        .child(if slideshow_active {
-                            controls::droplet_button(
-                                "toggle-slideshow-pause",
-                                if slideshow_paused {
-                                    "Resume Slideshow"
-                                } else {
-                                    "Pause Slideshow"
-                                },
-                                controls::Tone::Neutral,
-                                tokens,
-                            )
-                            .self_start()
-                            .on_click(on_toggle_pause)
-                        } else {
-                            div()
-                                .id("slideshow-pause-unavailable")
-                                .text_color(secondary)
-                                .text_size(px(12.0))
-                                .child("Start a slideshow to enable pause and resume.")
-                        }),
-                )
-            })
             .child(
                 controls::droplet_button(
                     "apply-wallpaper",
@@ -1236,37 +1327,40 @@ impl SettingsPanel {
         }
 
         div().flex().flex_col().gap_3()
-            .child(self.night_light_row(tokens, cx))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
                     .child(
-                        div()
-                            .text_color(ink)
-                            .text_size(px(12.0))
-                            .child("Bar output (empty means automatic):"),
+                        div().text_color(ink).font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .child("Bar output"),
                     )
-                    .child(text_field(&self.bar_output_state, tokens, window, cx))
-                    .child(output_buttons)
                     .child(
                         div()
+                            .debug_selector(|| "current-bar-output".to_owned())
                             .text_color(secondary)
-                            .text_size(px(11.0))
+                            .text_size(px(13.))
                             .child(match current_bar_output {
-                                Some(output) => format!("Current bar output: {output}."),
-                                None => "Current bar output: pending.".to_owned(),
+                                Some(output) => format!("Current display · {output}"),
+                                None => "Waiting for a display".to_owned(),
                             }),
                     )
+                    .child(output_buttons)
+                    .child(
+                        div().text_color(secondary).text_size(px(13.))
+                            .child("Preferred output name (blank for automatic)"),
+                    )
+                    .child(text_field(&self.bar_output_state, tokens, window, cx))
                     .child(
                         div()
                             .text_color(secondary)
-                            .text_size(px(11.0))
-                            .child("Automatic keeps the bar on its current display until it disconnects. A preferred display takes priority when available."),
+                            .text_size(px(13.))
+                            .child("Automatic keeps the current display until it disconnects. A preferred display takes priority when available."),
                     ),
             )
             .child(controls::droplet_button("apply-displays", "Apply Displays", controls::Tone::Accent, tokens).self_start().on_click(on_apply))
+            .child(self.night_light_row(tokens, cx))
     }
 
     /// The Shell page. It owns the bar layout choices.
@@ -1718,32 +1812,6 @@ fn output_choice(
                 div().min_w(px(0.)).truncate().child(label),
                 tokens,
             )),
-        tokens,
-    )
-}
-
-/// One Settings page's tab. The page shown draws the selection hug.
-fn page_tab(
-    id: &str,
-    label: &str,
-    selected: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    controls::projective_press(
-        controls::projective_ghost(
-            id.to_owned(),
-            tokens,
-            if selected {
-                ControlState::Selected
-            } else {
-                ControlState::Resting
-            },
-        )
-        .role(Role::Tab)
-        .aria_selected(selected)
-        .on_click(on_click)
-        .child(controls::press_content(label.to_owned(), tokens)),
         tokens,
     )
 }

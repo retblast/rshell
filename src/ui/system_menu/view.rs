@@ -723,7 +723,6 @@ pub(in crate::ui) struct SystemMenu {
     quick_controls: Option<quick_controls::State>,
     quick_request: u64,
     quick_pending: bool,
-    quick_error: Option<crate::Error>,
     pub(super) devices: devices::Controls,
     confirm_logout: bool,
     pub(super) power_actions: power::Controls,
@@ -739,14 +738,15 @@ pub(in crate::ui) struct SystemMenu {
 /// that takes the keyboard into view.
 #[derive(Default)]
 struct Scrolls {
-    home: gpui_kit::ScrollHandle,
+    sensors: controls::PageScroll,
+    home: controls::PageScroll,
 
     /// The level slider and position reached by the last pointer movement.
     level_pointer: Option<(String, Point<Pixels>)>,
 
-    quick_controls: gpui_kit::ScrollHandle,
-    notifications: gpui_kit::ScrollHandle,
-    tray_menu: gpui_kit::ScrollHandle,
+    quick_controls: controls::PageScroll,
+    notifications: controls::PageScroll,
+    tray_menu: controls::PageScroll,
 }
 
 impl emerge::EmergeView for SystemMenu {
@@ -781,7 +781,6 @@ impl SystemMenu {
             quick_controls: None,
             quick_request: 0,
             quick_pending: false,
-            quick_error: None,
             devices: devices::Controls::default(),
             confirm_logout: false,
             power_actions: power::Controls::default(),
@@ -885,6 +884,7 @@ impl SystemMenu {
     }
 
     fn sensor_readings(
+        scroll: &controls::PageScroll,
         sensors: &crate::services::sensors::Sample,
         tokens: &Tokens,
     ) -> impl IntoElement + use<> {
@@ -901,7 +901,7 @@ impl SystemMenu {
             })
         };
         let speed = |value: Option<u64>| value.map(|value| format!("{}/s", sensor_size(value)));
-        let mut list = div()
+        let list = div()
             .id("sensor-readings")
             .min_h(px(0.))
             .flex_1()
@@ -909,31 +909,62 @@ impl SystemMenu {
             .flex()
             .flex_col()
             .gap_1();
-        for (label, value) in [
-            ("CPU usage", percent(sensors.cpu)),
-            ("CPU temperature", temperature(sensors.cpu_temperature)),
-            ("Memory", usage(sensors.memory)),
-            ("Swap", usage(sensors.swap)),
-            ("Download", speed(sensors.receive)),
-            ("Upload", speed(sensors.transmit)),
-            ("GPU usage", percent(sensors.gpu_busy)),
-            ("GPU temperature", temperature(sensors.gpu_temperature)),
+        let mut list = controls::reveal_focus(list, scroll, tokens);
+        for (group, readings) in [
+            (
+                "CPU",
+                [
+                    ("Usage", percent(sensors.cpu)),
+                    ("Temperature", temperature(sensors.cpu_temperature)),
+                ],
+            ),
+            (
+                "GPU",
+                [
+                    ("Usage", percent(sensors.gpu_busy)),
+                    ("Temperature", temperature(sensors.gpu_temperature)),
+                ],
+            ),
+            (
+                "Memory",
+                [
+                    ("Used", usage(sensors.memory)),
+                    ("Swap", usage(sensors.swap)),
+                ],
+            ),
+            (
+                "Network",
+                [
+                    ("Download", speed(sensors.receive)),
+                    ("Upload", speed(sensors.transmit)),
+                ],
+            ),
         ] {
-            let row = div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .px_2()
-                .min_h(px(tokens.controls.target))
-                .flex_shrink_0()
-                .child(div().text_color(ink).child(label))
-                .child(
-                    div()
-                        .text_color(secondary)
-                        .child(value.unwrap_or_else(|| "Unavailable".to_owned())),
-                );
-            list = list.child(row);
+            list = list.child(
+                div()
+                    .mt_2()
+                    .flex_shrink_0()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(group),
+            );
+            for (label, value) in readings {
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .min_h(px(tokens.controls.target))
+                    .flex_shrink_0()
+                    .child(div().text_color(ink).child(label))
+                    .child(
+                        div()
+                            .text_color(if value.is_some() { ink } else { secondary })
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .child(value.unwrap_or_else(|| "Unavailable".to_owned())),
+                    );
+                list = list.child(row);
+            }
         }
         list
     }
@@ -945,8 +976,7 @@ impl SystemMenu {
         cx: &mut Context<Self>,
     ) {
         self.device_page = page;
-        self.quick_error = None;
-        self.scrolls.quick_controls = gpui_kit::ScrollHandle::default();
+        self.scrolls.quick_controls = controls::PageScroll::default();
         self.quick_controls = Some(quick_controls::State::default());
         self.confirm_logout = false;
         self.page_motion = emerge::Emerge::new(Some(self.motion.local_origin(bounds.center())));
@@ -970,7 +1000,6 @@ impl SystemMenu {
             return;
         }
         self.quick_pending = true;
-        self.quick_error = None;
         self.quick_request = self.quick_request.wrapping_add(1);
         let request = self.quick_request;
         let mishap = match &action {
@@ -993,7 +1022,7 @@ impl SystemMenu {
                 }
                 view.pairing = None;
                 view.quick_pending = false;
-                match result {
+                let error = match result {
                     Ok((state, error)) => {
                         if view.quick_controls.is_some()
                             && let Some(state) = state
@@ -1010,15 +1039,17 @@ impl SystemMenu {
                             }
                             view.quick_controls = Some(state);
                         }
-                        view.quick_error = error;
+                        error
                     }
-                    Err(error) => view.quick_error = Some(error),
-                }
-                if let Some(mishap) = mishap
-                    && let Some(error) = view.quick_error.take()
-                {
+                    Err(error) => Some(error),
+                };
+                if let Some(error) = error {
                     view.shell.update(cx, |shell, cx| {
-                        shell.osd.fail(mishap, error, &mut shell.failure_history);
+                        if let Some(mishap) = mishap {
+                            shell.osd.fail(mishap, error, &mut shell.failure_history);
+                        } else {
+                            shell.failure_history.record("Read system controls", &error);
+                        }
                         cx.notify();
                     });
                 }
@@ -1275,7 +1306,7 @@ impl SystemMenu {
         // around them, and it brings the row that takes the keyboard into
         // view.
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
-        let mut list = controls::reveal_focus(list, &self.scrolls.quick_controls);
+        let mut list = controls::reveal_focus(list, &self.scrolls.quick_controls, tokens);
         if let Some(pairing) = &self.pairing {
             return list.child(self.pairing_panel(pairing, tokens, window, cx));
         }
@@ -1357,7 +1388,12 @@ impl SystemMenu {
                 list = list.child(self.bluetooth_devices(state, tokens, cx));
             }
             if self.device_page == DevicePage::Power {
-                list = list.child(div().mt_2().text_color(secondary).child("Power profile"));
+                list = list.child(
+                    div()
+                        .mt_2()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child("Power profile"),
+                );
                 if state.profiles.is_empty() && !pending {
                     list = list.child(
                         div()
@@ -1412,12 +1448,21 @@ impl SystemMenu {
                     .child("Reading system settings…"),
             );
         }
-        if let Some(error) = &self.quick_error {
-            list = list.child(div().text_color(secondary).child(error.to_string()));
-        }
         if self.device_page == DevicePage::Power {
             list = list
+                .child(
+                    div()
+                        .mt_2()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child("Session"),
+                )
                 .child(self.session_actions(tokens, cx))
+                .child(
+                    div()
+                        .mt_2()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child("System"),
+                )
                 .child(self.system_power_actions(tokens, cx));
         }
         list
@@ -1529,7 +1574,7 @@ impl SystemMenu {
             .flex_col()
             .gap_2();
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
-        let mut list = controls::reveal_focus(list, &self.scrolls.notifications);
+        let mut list = controls::reveal_focus(list, &self.scrolls.notifications, tokens);
         if entries.is_empty() {
             list = list.child(div().p_3().text_color(secondary).child("No notifications"));
         }
@@ -1597,6 +1642,7 @@ impl SystemMenu {
                     .flex_col()
                     .gap_1()
                     .p_3()
+                    .flex_shrink_0()
                     .rounded(px(tokens.inset_radius()))
                     .child(
                         div()
@@ -1604,7 +1650,15 @@ impl SystemMenu {
                             .justify_between()
                             .items_center()
                             .gap_2()
-                            .child(div().text_color(secondary).text_size(px(12.)).child(app))
+                            .child(
+                                div()
+                                    .min_w(px(0.))
+                                    .flex_1()
+                                    .truncate()
+                                    .text_color(secondary)
+                                    .text_size(px(12.))
+                                    .child(app),
+                            )
                             .child(controls::projective_press(
                                 controls::projective_ghost(
                                     format!("dismiss-{serial}"),
@@ -1619,6 +1673,7 @@ impl SystemMenu {
                     .child(
                         div()
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_size(px(14.))
                             .child(summary),
                     )
                     .when(!body.is_empty(), |row| {
@@ -1924,7 +1979,8 @@ impl SystemMenu {
                 })),
             tokens,
         );
-        let mut list = controls::reveal_focus(list, &self.scrolls.tray_menu).child(back_button);
+        let mut list =
+            controls::reveal_focus(list, &self.scrolls.tray_menu, tokens).child(back_button);
         match &menu.items {
             None => list = list.child("Loading menu…"),
             Some(Err(message)) => list = list.child(message.to_string()),
@@ -2260,7 +2316,8 @@ impl Render for SystemMenu {
         } else {
             Vec::new()
         };
-        let sensor_panel = showing_sensors.then(|| Self::sensor_readings(&shell.sensors, &tokens));
+        let sensor_panel = showing_sensors
+            .then(|| Self::sensor_readings(&self.scrolls.sensors, &shell.sensors, &tokens));
         let showing_clipboard = self.clipboard.is_some();
         let content = div()
             .id("system-menu-dialog")
@@ -2458,10 +2515,15 @@ impl Render for SystemMenu {
                     .gap_3();
                 let controls_page =
                     controls::ring_room(controls_page, controls::FocusShape::Rectangle, &tokens);
-                let controls_page = controls::reveal_focus(controls_page, &self.scrolls.home)
-                    .child(emerge::trigger(
-                        "show-calendar",
-                        controls::projective_ghost("show-calendar", &tokens, ControlState::Resting)
+                let controls_page =
+                    controls::reveal_focus(controls_page, &self.scrolls.home, &tokens)
+                        .child(emerge::trigger(
+                            "show-calendar",
+                            controls::projective_ghost(
+                                "show-calendar",
+                                &tokens,
+                                ControlState::Resting,
+                            )
                             .gap_2()
                             .aria_label("Open calendar")
                             .child(controls::press_content(
@@ -2475,25 +2537,27 @@ impl Render for SystemMenu {
                                     .unwrap_or_else(|| "Calendar".to_owned()),
                                 &tokens,
                             )),
-                        &tokens,
-                        cx,
-                        |view, bounds, _, cx| {
-                            view.page_motion = emerge::Emerge::new(Some(
-                                view.motion.local_origin(bounds.center()),
-                            ));
-                            view.open_calendar(cx);
-                        },
-                    ))
-                    .children(show_volume.then(|| self.row(Control::Volume, None, &tokens, cx)))
-                    .children(
-                        outputs
-                            .iter()
-                            .map(|output| self.row(Control::Brightness, Some(output), &tokens, cx))
-                            .collect::<Vec<_>>(),
-                    )
-                    .children(self.system_status(&tokens, cx))
-                    .child(self.network_status(&tokens, cx))
-                    .child(self.shortcuts_and_tray(&tokens, cx));
+                            &tokens,
+                            cx,
+                            |view, bounds, _, cx| {
+                                view.page_motion = emerge::Emerge::new(Some(
+                                    view.motion.local_origin(bounds.center()),
+                                ));
+                                view.open_calendar(cx);
+                            },
+                        ))
+                        .children(show_volume.then(|| self.row(Control::Volume, None, &tokens, cx)))
+                        .children(
+                            outputs
+                                .iter()
+                                .map(|output| {
+                                    self.row(Control::Brightness, Some(output), &tokens, cx)
+                                })
+                                .collect::<Vec<_>>(),
+                        )
+                        .children(self.system_status(&tokens, cx))
+                        .child(self.network_status(&tokens, cx))
+                        .child(self.shortcuts_and_tray(&tokens, cx));
                 menu.child(controls_page)
                     .child(self.session_actions(&tokens, cx))
             });

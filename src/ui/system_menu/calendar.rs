@@ -16,7 +16,7 @@ pub(super) struct Calendar {
     month: Option<NaiveDate>,
     locale: CalendarLocale,
     agenda: Option<crate::Result<Vec<AgendaEvent>>>,
-    scroll: gpui_kit::ScrollHandle,
+    scroll: controls::PageScroll,
 }
 
 #[derive(Deserialize)]
@@ -208,6 +208,8 @@ impl SystemMenu {
                 .text_center()
                 .truncate()
                 .text_color(secondary)
+                .text_size(px(12.))
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child(name.clone())
         })));
         let cells = month_cells(shown, calendar.locale.first_weekday);
@@ -216,6 +218,8 @@ impl SystemMenu {
                 div()
                     .id(("calendar-week", row_number))
                     .role(Role::Row)
+                    .flex_shrink_0()
+                    .text_size(px(13.))
                     .flex()
                     .gap_1()
                     .children(row.iter().map(|day| {
@@ -243,6 +247,7 @@ impl SystemMenu {
                                     .rounded(px(tokens.inset_radius()))
                                     .when(*day == today, |day| {
                                         day.bg(today_fill)
+                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                             .text_color(today_ink)
                                             .when_some(today_edge, |day, edge| {
                                                 day.border_1().border_color(edge)
@@ -278,13 +283,17 @@ impl SystemMenu {
             .flex()
             .flex_col()
             .gap_2()
+            .child(
+                div()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(format!("{month_name} {}", shown.year())),
+            )
             .child(controls)
-            .child(div().child(format!("{month_name} {}", shown.year())))
             .child(days)
             .child(div().text_color(secondary).child("Next seven days"))
             .child(agenda(&calendar.agenda));
         let body = controls::ring_room(body, controls::FocusShape::Rectangle, tokens);
-        controls::reveal_focus(body, &calendar.scroll)
+        controls::reveal_focus(body, &calendar.scroll, tokens)
     }
 }
 

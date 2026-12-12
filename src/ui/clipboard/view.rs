@@ -111,7 +111,7 @@ pub struct ClipboardHistoryView {
 
     /// Where the list is scrolled to. The list brings the entry that takes
     /// the keyboard into view.
-    pub(in crate::ui) scroll: gpui_kit::ScrollHandle,
+    pub(in crate::ui) scroll: controls::PageScroll,
 
     /// Keeps the keyboard interception alive while the page is shown.
     _key_subscription: Subscription,
@@ -177,7 +177,7 @@ impl ClipboardHistoryView {
             selected_index: 0,
             focus_handle,
             rows: RowFocus::default(),
-            scroll: gpui_kit::ScrollHandle::new(),
+            scroll: controls::PageScroll::default(),
             _key_subscription: key_subscription,
         }
     }
@@ -271,7 +271,7 @@ impl Render for ClipboardHistoryView {
             .flex_col()
             .gap_1();
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, &tokens);
-        let mut list = controls::reveal_focus(list, &self.scroll);
+        let mut list = controls::reveal_focus(list, &self.scroll, &tokens);
         if !enabled {
             list = list.child(
                 div()

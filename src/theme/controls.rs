@@ -255,26 +255,193 @@ pub fn ring_room<E: Styled>(container: E, shape: FocusShape, tokens: &Tokens) ->
     container.m(-room).p(room)
 }
 
-/// Make `container`, which scrolls, bring a control into view when the
-/// keyboard reaches it. `scroll` is the handle the view keeps for the
-/// container.
-///
-/// Call it before the container's children are added: the element that
-/// names the container must paint before them. It becomes the container's
-/// first child, so the children's indexes in `scroll` start at 1.
-pub fn reveal_focus(container: Stateful<Div>, scroll: &ScrollHandle) -> Stateful<Div> {
-    let handle = scroll.clone();
-    container.track_scroll(scroll).child(
-        canvas(
-            |_, _, _| (),
-            move |_, (), window, cx| {
-                cx.default_global::<Reveal>().container =
-                    Some((window.window_handle(), handle.clone()));
-            },
+/// Each page owns its wheel destination. Keyboard reveal and precise input
+/// use the underlying GPUI handle directly.
+#[derive(Default)]
+pub struct PageScroll {
+    handle: ScrollHandle,
+    wheel: Rc<WheelState>,
+}
+
+impl std::ops::Deref for PageScroll {
+    type Target = ScrollHandle;
+
+    fn deref(&self) -> &Self::Target {
+        &self.handle
+    }
+}
+
+#[derive(Default)]
+struct WheelState {
+    motion: Cell<Option<WheelMotion>>,
+    scheduled: Cell<bool>,
+}
+
+#[derive(Clone, Copy)]
+struct WheelMotion {
+    start: Pixels,
+    last: Pixels,
+    target: Pixels,
+    started: Instant,
+    duration: Duration,
+    curve: CubicBezier,
+}
+
+impl WheelMotion {
+    fn destination(
+        current: Pixels,
+        pending: Option<Pixels>,
+        delta: Pixels,
+        limit: Pixels,
+    ) -> Pixels {
+        // A reversal must respond immediately, even during a long fling.
+        let base = pending
+            .filter(|goal| (*goal > current) == (delta > px(0.)))
+            .unwrap_or(current);
+        (base + delta).clamp(-limit, px(0.))
+    }
+
+    fn tick(
+        wheel: Weak<WheelState>,
+        handle: ScrollHandle,
+        owner: gpui_kit::EntityId,
+        window: &Window,
+    ) {
+        window.on_next_frame(move |window, cx| {
+            let Some(state) = wheel.upgrade() else { return };
+            state.scheduled.set(false);
+            let Some(mut motion) = state.motion.take() else {
+                return;
+            };
+            let offset = handle.offset();
+            if offset.y != motion.last {
+                return;
+            }
+            let progress = motion.started.elapsed().as_secs_f32() / motion.duration.as_secs_f32();
+            let target = motion.target.clamp(-handle.max_offset().y, px(0.));
+            motion.last = if progress >= 1. {
+                target
+            } else {
+                motion.start + (target - motion.start) * motion.curve.ease(progress)
+            };
+            handle.set_offset(point(offset.x, motion.last));
+            cx.notify(owner);
+            if motion.last != target {
+                state.motion.set(Some(motion));
+                state.scheduled.set(true);
+                Self::tick(wheel, handle, owner, window);
+            }
+        });
+    }
+}
+
+impl PageScroll {
+    #[cfg(test)]
+    pub fn is_animating(&self) -> bool {
+        self.wheel.motion.get().is_some()
+    }
+
+    pub fn for_list(list: &gpui_kit::UniformListScrollHandle) -> Self {
+        Self {
+            handle: list.0.borrow().base_handle.clone(),
+            ..Self::default()
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.wheel.motion.set(None);
+    }
+
+    // GPUI applies its delta before the page's bubble listener. Snapshot
+    // before dispatch so child controls that consume a wheel event keep it.
+    pub fn animate(&self, container: Stateful<Div>, tokens: &Tokens) -> Stateful<Div> {
+        let duration = tokens.motion.durations.small;
+        if tokens.preferences().reduced_motion || duration.is_zero() {
+            self.cancel();
+            return container;
+        }
+        let curve = tokens.motion.ease_out;
+        let snapshot = Rc::new(Cell::new(None));
+        let capture = snapshot.clone();
+        let before = self.handle.clone();
+        let handle = self.handle.clone();
+        let wheel = self.wheel.clone();
+        container
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |_, (), window, _| {
+                        let owner = window.current_view();
+                        let before = before.clone();
+                        let capture = capture.clone();
+                        window.on_mouse_event(move |_: &gpui_kit::ScrollEvent, phase, _, _| {
+                            if phase == DispatchPhase::Capture {
+                                capture.set(Some((before.offset().y, owner)));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_0(),
+            )
+            .on_scroll(move |event, window, _| {
+                let Some((start, owner)) = snapshot.take() else {
+                    return;
+                };
+                let offset = handle.offset();
+                let delta = offset.y - start;
+                if event.delta.precise() || event.source == gpui_kit::ScrollSource::Touch {
+                    wheel.motion.set(None);
+                    return;
+                }
+                if delta == px(0.) {
+                    return;
+                }
+                let previous = wheel.motion.get();
+                let pending = previous
+                    .filter(|old| old.last == start)
+                    .map(|old| old.target);
+                let target = WheelMotion::destination(start, pending, delta, handle.max_offset().y);
+                handle.set_offset(point(offset.x, start));
+                if target == start {
+                    wheel.motion.set(None);
+                    return;
+                }
+                wheel.motion.set(Some(WheelMotion {
+                    start,
+                    last: start,
+                    target,
+                    started: Instant::now(),
+                    duration,
+                    curve,
+                }));
+                if !wheel.scheduled.replace(true) {
+                    WheelMotion::tick(Rc::downgrade(&wheel), handle.clone(), owner, window);
+                }
+            })
+    }
+}
+
+/// Reveal keyboard focus immediately and ease discrete wheel events.
+pub fn reveal_focus(
+    container: Stateful<Div>,
+    scroll: &PageScroll,
+    tokens: &Tokens,
+) -> Stateful<Div> {
+    let handle = scroll.handle.clone();
+    scroll
+        .animate(container.track_scroll(scroll), tokens)
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |_, (), window, cx| {
+                    cx.default_global::<Reveal>().container =
+                        Some((window.window_handle(), handle.clone()));
+                },
+            )
+            .absolute()
+            .size_0(),
         )
-        .absolute()
-        .size_0(),
-    )
 }
 
 /// Pure resolution of a toggle's track and knob.
@@ -3004,6 +3171,20 @@ mod tests {
         assert_eq!(quad.radius, px(14.));
         assert_eq!(quad.bounds, control.dilate(px(5.)));
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_wheel_motion_accumulates_reverses_and_clamps() -> Result<()> {
+        // -- Setup & Fixtures
+        let destination =
+            |delta| WheelMotion::destination(px(-20.), Some(px(-60.)), px(delta), px(100.));
+
+        // -- Exec & Check
+        assert_eq!(destination(-15.), px(-75.));
+        assert_eq!(destination(-90.), px(-100.));
+        assert_eq!(destination(10.), px(-10.));
+        assert_eq!(destination(50.), px(0.));
         Ok(())
     }
 

@@ -16,7 +16,7 @@ pub(super) struct CapturePage {
     cursor: bool,
     save: bool,
     delay: bool,
-    scroll: gpui_kit::ScrollHandle,
+    scroll: controls::PageScroll,
 }
 
 impl Default for CapturePage {
@@ -26,7 +26,7 @@ impl Default for CapturePage {
             cursor: false,
             save: true,
             delay: false,
-            scroll: gpui_kit::ScrollHandle::new(),
+            scroll: controls::PageScroll::default(),
         }
     }
 }
@@ -240,7 +240,7 @@ impl SystemMenu {
             .flex_col()
             .gap_2();
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
-        let mut list = controls::reveal_focus(list, &page.scroll);
+        let mut list = controls::reveal_focus(list, &page.scroll, tokens);
         match &shell.screenshot_job {
             Some(CaptureJob::Recording {
                 started, stopping, ..
@@ -277,42 +277,6 @@ impl SystemMenu {
         let Some(tools) = &page.tools else {
             return list.child("Checking capture tools…");
         };
-        for (id, label, current) in [
-            (
-                "capture-cursor",
-                "Include cursor in screen and region captures",
-                page.cursor,
-            ),
-            (
-                "capture-save",
-                "Save screenshot as well as copy it",
-                page.save,
-            ),
-            (
-                "capture-delay",
-                "Wait three seconds before capture",
-                page.delay,
-            ),
-        ] {
-            list = list.child(controls::projective_press(
-                controls::projective_toggle(id, label, current, tokens).when(
-                    id != "capture-save" || tools.clipboard,
-                    |toggle| {
-                        toggle.on_click(cx.listener(move |menu, _, _, cx| {
-                            if let Some(page) = &mut menu.capture_page {
-                                match id {
-                                    "capture-cursor" => page.cursor = !current,
-                                    "capture-save" => page.save = !current,
-                                    _ => page.delay = !current,
-                                }
-                                cx.notify();
-                            }
-                        }))
-                    },
-                ),
-                tokens,
-            ));
-        }
         list = list.child(div().text_color(secondary).child("Screenshot"));
         if !tools.clipboard {
             list = list.child(
@@ -421,6 +385,43 @@ impl SystemMenu {
                     .text_color(secondary)
                     .child("Recording requires wf-recorder"),
             );
+        }
+        list = list.child(div().text_color(secondary).child("Options"));
+        for (id, label, current) in [
+            (
+                "capture-cursor",
+                "Include cursor in screen and region captures",
+                page.cursor,
+            ),
+            (
+                "capture-save",
+                "Save screenshot as well as copy it",
+                page.save,
+            ),
+            (
+                "capture-delay",
+                "Wait three seconds before capture",
+                page.delay,
+            ),
+        ] {
+            list = list.child(controls::projective_press(
+                controls::projective_toggle(id, label, current, tokens).when(
+                    id != "capture-save" || tools.clipboard,
+                    |toggle| {
+                        toggle.on_click(cx.listener(move |menu, _, _, cx| {
+                            if let Some(page) = &mut menu.capture_page {
+                                match id {
+                                    "capture-cursor" => page.cursor = !current,
+                                    "capture-save" => page.save = !current,
+                                    _ => page.delay = !current,
+                                }
+                                cx.notify();
+                            }
+                        }))
+                    },
+                ),
+                tokens,
+            ));
         }
         list
     }

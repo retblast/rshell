@@ -1,6 +1,6 @@
 # Meniscus — a design language for the suite
 
-Working draft v0.3 · 12 December 2026 · Rust + GPUI implementation direction · ‘Meniscus’ remains a working title · grown out of the rcodE mocks
+Working draft v0.4 · 12 December 2026 · Rust + GPUI implementation direction · ‘Meniscus’ remains a working title · grown out of the rcodE mocks
 
 ## 0. On one page
 
@@ -293,7 +293,7 @@ A desktop shell has surfaces an editor does not: a bar that never closes, a dock
 - **Backdrop changes.** When a surface moves between the measured and the assumed backdrop, its tint follows over the medium duration (260 ms) on ease in-out, and as the 120 ms crossfade under reduced motion. The proof is about where the compositor has settled its windows, which rshell reads every 250 ms and after every compositor event. While the compositor animates a window across a surface, or for up to 250 ms plus the fade after a window moves, the tint can lag. *(new, rshell)*
 - **Corners.** Use the component radii in §3. For an unclassified inset, subtract the padding from the outer radius and apply the 6 px minimum. Respect the user’s minimum and clamp to half the shorter side.
 
-### 7.2 Desktop reference and acceptance criteria (v0.3)
+### 7.2 Desktop reference and acceptance criteria (v0.4)
 
 Use [the desktop preview](desktop-preview.html) for composition and [the modern controls on the right](modern-controls-preview.html) for control behaviour. These are design targets. A matching token alone does not prove that a rendered component matches.
 
@@ -315,6 +315,14 @@ Use [the desktop preview](desktop-preview.html) for composition and [the modern 
 - Keep a stable footer with a lock icon and label, secondary utilities in the centre and Log Out at the end. Preserve all existing actions and keyboard access.
 - Use a Settings list at narrow widths instead of wrapping tabs. Keep one Apply action for wallpaper. Make Fit subordinate to Static and Slideshow. Put capture targets before capture preferences. Show concise device failures and keep raw errors in Diagnostics.
 - Place the launcher near the upper centre and keep its keyboard hint. Use the bar’s translucent selected face and clear icon weight from the preview. Preserve configurable modules.
+
+#### Page hierarchy and scrolling
+
+- Open Settings on a list of pages. Give each page a direct way back to the list. In Displays, show the current output and the available choices before explanatory text. In Wallpaper, show Static and Slideshow as modes of one task. Keep Fit secondary and use one Apply button.
+- In Sound, group output and input separately. Use the shared level slider for output volume and microphone gain. Keep mute, device selection and refresh discrete. A drag updates only its own level. Confirm the final level with the audio service.
+- Separate power profiles, session actions and system actions. Group sensor values by CPU, GPU, memory and network. Emphasise the readings. Separate animation tuning from diagnostic results in Information.
+- Give the calendar month and weekday headings more weight. Keep navigation, today and upcoming events visible. In notification history, put the app above the stronger title, wrap the body and keep actions after the message. Preserve unread state and Do Not Disturb.
+- Ease mouse wheel steps over the small motion duration. Accumulate repeated steps within the page bounds. Reverse from the visible position. Direct touch and precise trackpad input take over immediately. Keyboard focus must stay visible. Disable easing for reduced motion.
 
 ## 8. Accessibility and fallbacks
 

@@ -21,6 +21,7 @@ pub struct LauncherView {
     pub(in crate::ui) query: String,
     pub(in crate::ui) selected_id: Option<String>,
     scroll: gpui_kit::UniformListScrollHandle,
+    wheel: controls::PageScroll,
     supplemental: Vec<LauncherItem>,
     plugins: Vec<Plugin>,
     searches: Vec<Task<()>>,
@@ -198,6 +199,7 @@ impl LauncherView {
             })
         };
 
+        let scroll = gpui_kit::UniformListScrollHandle::new();
         Self {
             shell,
             motion,
@@ -205,7 +207,8 @@ impl LauncherView {
             query: String::new(),
             selected_id: None,
             windows_only,
-            scroll: gpui_kit::UniformListScrollHandle::new(),
+            wheel: controls::PageScroll::for_list(&scroll),
+            scroll,
             rows: RowFocus::default(),
             supplemental: Vec::new(),
             plugins: Plugin::configured(),
@@ -225,6 +228,7 @@ impl LauncherView {
         }
         self.query = query;
         self.selected_id = None;
+        self.wheel.cancel();
         self.scroll.scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
         self.start_searches(cx);
         cx.notify();
@@ -478,6 +482,7 @@ impl LauncherView {
             return;
         };
         self.selected_id = Some(item.id.clone());
+        self.wheel.cancel();
         self.scroll
             .scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
         let query = self.search.read(cx).focus_handle(cx);
@@ -825,14 +830,17 @@ impl gpui_kit::Render for LauncherView {
             })
             .when(total != 0, |panel| {
                 panel.child(
-                    div()
-                        .id("launcher-results")
-                        .role(Role::ListBox)
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_h(px(0.))
-                        .child(list),
+                    self.wheel.animate(
+                        div()
+                            .id("launcher-results")
+                            .role(Role::ListBox)
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h(px(0.))
+                            .child(list),
+                        &tokens,
+                    ),
                 )
             })
             .child(div().text_color(secondary).text_size(px(11.0)).child(

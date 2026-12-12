@@ -19,7 +19,7 @@ pub struct OverviewPanel {
 
     /// Where the list is scrolled to. The list brings the control that
     /// takes the keyboard into view.
-    pub(in crate::ui) scroll: gpui_kit::ScrollHandle,
+    pub(in crate::ui) scroll: controls::PageScroll,
     pub(in crate::ui) frame: Option<std::sync::Arc<gpui_kit::RenderImage>>,
     pub(in crate::ui) motion: emerge::Emerge,
     pub(in crate::ui) preview: Option<WindowId>,
@@ -54,7 +54,7 @@ impl OverviewPanel {
             .pl(room)
             .py(room)
             .pr_2();
-        let mut list = controls::reveal_focus(list, &self.scroll);
+        let mut list = controls::reveal_focus(list, &self.scroll, tokens);
         let next_number = state
             .workspaces()
             .map(|workspace| workspace.number())
