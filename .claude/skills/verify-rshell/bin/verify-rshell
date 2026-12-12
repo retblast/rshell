@@ -14,7 +14,8 @@ usage() {
     cat <<'EOF'
 usage: verify-rshell COMMAND [ARGS]
 
-  launch [--no-build]        Build rshell, start a private D-Bus, an off-screen cage, a
+  launch [--no-build | --binary PATH] [--wallpaper PNG] [--tokens TOML]
+                             Build rshell, start a private D-Bus, an off-screen cage, a
                              nested Hyprland inside it, and rshell. Prints the run ID;
                              export it as RSV_RUN.
   doctor                     Read-only health check of the run named by RSV_RUN.
@@ -245,7 +246,15 @@ hl.config({
 })
 EOF
 
-    write_png "$run_dir/scratch/fixtures/wallpaper.png" "$wallpaper_rgb"
+    if [ -n "$wallpaper" ]; then
+        cp -- "$wallpaper" "$run_dir/scratch/fixtures/wallpaper.png"
+    else
+        write_png "$run_dir/scratch/fixtures/wallpaper.png" "$wallpaper_rgb"
+    fi
+    if [ -n "$tokens" ]; then
+        cp -- "$tokens" "$run_dir/scratch/config/rshell/tokens.toml"
+    fi
+    sha256sum "$run_dir/scratch/fixtures/wallpaper.png" >"$run_dir/evidence/wallpaper.sha256"
     cat >"$run_dir/scratch/config/rshell/wallpaper.json" <<EOF
 {"static_path": "$run_dir/scratch/fixtures/wallpaper.png", "mode": "static", "fit": "fill"}
 EOF
@@ -265,10 +274,13 @@ launch_failed() {
 }
 
 cmd_launch() {
-    local build=1 bin render_node runtime dbus_pid deadline instance
+    local build=1 bin= wallpaper= tokens= render_node runtime dbus_pid deadline instance
     while [ $# -gt 0 ]; do
         case $1 in
             --no-build) build=0 ;;
+            --binary) bin=$(realpath -e -- "${2:?missing binary}"); build=0; shift ;;
+            --wallpaper) wallpaper=$(realpath -e -- "${2:?missing wallpaper}"); shift ;;
+            --tokens) tokens=$(realpath -e -- "${2:?missing tokens}"); shift ;;
             *) die "unknown launch option: $1" ;;
         esac
         shift
@@ -280,7 +292,10 @@ cmd_launch() {
     if [ "$build" -eq 1 ]; then
         (cd "$repo" && cargo build --locked --offline) || die "cargo build failed"
     fi
-    bin=$repo/target/debug/rshell
+    bin=${bin:-$repo/target/debug/rshell}
+    for file in "$wallpaper" "$tokens"; do
+        [ -z "$file" ] || [ -f "$file" ] || die "expected a fixture file: $file"
+    done
     [ -x "$bin" ] || die "no binary at $bin; run without --no-build"
 
     RSV_RUN=$(date +%Y%m%d-%H%M%S)-$$
@@ -293,6 +308,11 @@ cmd_launch() {
     runtime=$(mktemp -d /tmp/rsv.XXXXXX) || die "could not create a runtime dir under /tmp"
     record RSV_RUNTIME "$runtime"
     record RSV_BIN "$bin"
+    # Nix packages launch through a wrapper that execs the sibling ELF.
+    if [ "${bin##*/}" = rshell ] && [ -x "${bin%/*}/.rshell-wrapped" ]; then
+        record RSV_BIN "${bin%/*}/.rshell-wrapped"
+    fi
+    sha256sum "$RSV_BIN" >"$run_dir/evidence/binary.sha256"
     record RSV_REV "$(git -C "$repo" describe --always --dirty)"
     record RSV_RENDER_NODE "$render_node"
     ln -s "$bin" "$run_dir/scratch/bin/rshell"
@@ -359,7 +379,8 @@ cmd_launch() {
     cat <<EOF
 rshell is ready in nested Hyprland $(jq -r .version "$run_dir/logs/hyprland-version.json").
   run:       $RSV_RUN
-  build:     $RSV_REV
+  worktree:  $RSV_REV
+  binary:    $RSV_BIN
   evidence:  $run_dir/evidence
   logs:      $run_dir/logs
 Next:
@@ -397,6 +418,9 @@ cmd_doctor() {
 
     if [ "$(readlink "/proc/$RSV_RSHELL_PID/exe" 2>/dev/null)" = "$(readlink -f "$RSV_BIN")" ]; then
         pass "rshell runs $RSV_BIN"
+        if [ -f "$run_dir/evidence/binary.sha256" ]; then
+            sha256sum -c --status "$run_dir/evidence/binary.sha256" || fail "executable changed since launch"
+        fi
     else
         fail "rshell is not running the current $RSV_BIN (rebuilt after launch?); clean up and launch again"
     fi

@@ -30,6 +30,10 @@ Nothing appears on the host desktop, and the run never connects to the host comp
 - Runs are independent. Two agents can launch runs side by side, because sockets, buses, and config are per run. Never drive or clean up a run you did not launch.
 - A process belongs to the run when its environment carries `RSHELL_VERIFY_RUN=<run>`. Hyprland's binary has `cap_sys_nice`, which makes its environment unreadable, so it belongs when its parent does. Cleanup kills only those processes. Never kill by process name.
 
+## Full visual and behaviour audit
+
+For a design review, follow [the audit protocol](AUDIT.md). Use `bin/desktop-reference` for the browser baseline and `bin/visual-audit` for matched captures and a complete checklist. A working launcher or a clean doctor report alone does not establish visual parity.
+
 ## Launch
 
 Requirements:
@@ -49,10 +53,10 @@ export RSV_RUN=<the run ID it printed>
 
 `launch` does this, in order:
 
-1. Runs `cargo build --locked --offline` and uses `target/debug/rshell`. Pass `--no-build` to reuse the current binary.
+1. Runs `cargo build --locked --offline` and uses `target/debug/rshell`. Pass `--no-build` to reuse the current binary. Pass `--binary PATH` to run a specific trusted package without building. Doctor checks the executable behind a Nix wrapper. The worktree revision describes the harness checkout, not the package.
 2. Creates the run directory and a fresh baseline:
    - A Hyprland Lua config: no animations, no Xwayland, no logo, and no startup or update notices.
-   - An rshell `wallpaper.json` whose static wallpaper is a solid `#1f6f8b` fixture PNG.
+   - An rshell `wallpaper.json` whose static wallpaper is a solid `#1f6f8b` fixture PNG. Override with `--wallpaper PNG`. Optional `--tokens TOML` copies a test manifest into this run only.
    - No `shell.json`, so every shell setting has its default.
 3. Starts a private `dbus-daemon` on `$XDG_RUNTIME_DIR/bus`.
 4. Starts `cage`, which runs Hyprland behind the bind clamp. It waits up to 30 s for `hyprctl instances` to list the instance, checks that the instance belongs to this run, and records its signature and Wayland socket.

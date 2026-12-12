@@ -1,0 +1,196 @@
+#!/usr/bin/env -S python3 -I
+"""Capture the Meniscus desktop reference in a private headless Firefox profile.
+
+Usage: desktop-reference OUTPUT [--width 1280 --height 720]
+Use an empty output directory. Pass its wall.png to verify-rshell launch
+--wallpaper. The PNGs and manifest describe the HTML reference only.
+"""
+
+import argparse
+import base64
+from contextlib import contextmanager
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+PREVIEW = Path(__file__).resolve().parents[4] / "docs/design/meniscus/desktop-preview.html"
+
+
+class Browser:
+    """Use Firefox's built-in Marionette transport without an external driver."""
+
+    def __init__(self, connection, stream):
+        self.connection = connection
+        self.stream = stream
+        self.serial = 0
+        if self.receive().get("applicationType") != "gecko":
+            raise RuntimeError("Firefox did not send a Marionette greeting")
+        session = self.command("NewSession", capabilities={"alwaysMatch": {}})
+        self.version = session["capabilities"]["browserVersion"]
+
+    def receive(self):
+        size = bytearray()
+        while (digit := self.stream.read(1)) != b":":
+            if not digit.isdigit() or len(size) >= 10:
+                raise RuntimeError("invalid or truncated Marionette message")
+            size.extend(digit)
+        return json.loads(self.stream.read(int(size)))
+
+    def command(self, method, **arguments):
+        self.serial += 1
+        request = json.dumps([0, self.serial, "WebDriver:" + method, arguments]).encode()
+        self.connection.sendall(str(len(request)).encode() + b":" + request)
+        kind, serial, error, result = self.receive()
+        if kind != 1 or serial != self.serial or error:
+            raise RuntimeError(f"Firefox {method} failed: {error}")
+        return result
+
+    def js(self, script, *args):
+        return self.command("ExecuteScript", script=script, args=args)["value"]
+
+
+@contextmanager
+def firefox():
+    with tempfile.TemporaryDirectory(prefix="rshell-reference-") as profile:
+        root = Path(profile)
+        # Let Firefox choose a free port and report it in its private profile.
+        (root / "user.js").write_text(
+            'user_pref("marionette.port", 0);\n'
+            'user_pref("layout.css.devPixelsPerPx", "1.0");\n'
+        )
+        env = {
+            "PATH": os.environ["PATH"],
+            "HOME": profile,
+            "XDG_RUNTIME_DIR": profile,
+            "DBUS_SESSION_BUS_ADDRESS": f"unix:path={profile}/no-session",
+            "DBUS_SYSTEM_BUS_ADDRESS": f"unix:path={profile}/no-system",
+            "MOZ_CRASHREPORTER_DISABLE": "1",
+        }
+        process = subprocess.Popen(
+            ["firefox", "--headless", "--no-remote", "--profile", profile, "--marionette"],
+            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        try:
+            port_file = root / "MarionetteActivePort"
+            deadline = time.monotonic() + 30
+            while not port_file.exists() or not port_file.read_text().strip():
+                if process.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("Firefox did not start Marionette within 30 seconds")
+                time.sleep(0.1)
+            address = ("127.0.0.1", int(port_file.read_text()))
+            with socket.create_connection(address, timeout=30) as conn, conn.makefile("rb") as stream:
+                yield Browser(conn, stream)
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+def capture(browser, output, width, height):
+    source = PREVIEW.read_bytes()
+    # Get the names from the actual preview so a new panel cannot silently
+    # disappear from the review. Only allow labels safe as file names.
+    catalog = re.search(rb"const panels=(\{.*?\});", source)
+    if not catalog:
+        raise RuntimeError("cannot find the desktop preview panel catalogue")
+    names = re.findall(r"(?:^|[,{])\s*['\"]?([\w -]+)['\"]?\s*:", catalog[1].decode())
+    if "System" not in names or len(names) != catalog[1].count(b":"):
+        raise RuntimeError("cannot enumerate all desktop preview panels")
+    browser.command("Navigate", url=PREVIEW.as_uri())
+    # Firefox chrome changes height at narrow widths. Adjust from the
+    # measured viewport until it matches, and never rescale the captures.
+    for _ in range(4):
+        dx, dy = browser.js("return [outerWidth - innerWidth, outerHeight - innerHeight]")
+        browser.command("SetWindowRect", width=width + dx, height=height + dy)
+        time.sleep(0.6)
+        actual = browser.js("return [innerWidth, innerHeight, devicePixelRatio]")
+        if actual == [width, height, 1]:
+            break
+    else:
+        raise RuntimeError(f"expected {width}x{height} at 1x, got {actual}")
+    images = {}
+
+    def save(name, encoded):
+        png = base64.b64decode(encoded, validate=True)
+        if png[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", png[16:24]) != (width, height):
+            raise RuntimeError(f"{name} did not render a {width}x{height} PNG")
+        filename = name + ".png"
+        if filename in images:
+            raise RuntimeError(f"duplicate capture {filename}")
+        (output / filename).write_bytes(png)
+        images[filename] = {"width": width, "height": height, "sha256": sha256(png).hexdigest()}
+
+    def shot(name, selector):
+        # Wait for the preview's page transition, then check that even
+        # short-lived overlays remained on screen for the entire capture.
+        time.sleep(0.4)
+        visible = "return !!document.querySelector(arguments[0])?.getClientRects().length"
+        if not browser.js(visible, selector):
+            raise RuntimeError(f"{name} is missing before capture")
+        png = browser.command("TakeScreenshot", full=False)["value"]
+        if not browser.js(visible, selector):
+            raise RuntimeError(f"{name} disappeared during capture")
+        save(name, png)
+
+    save("wall", browser.js("return document.getElementById('wallpaper').toDataURL().split(',')[1]"))
+    for name in names:
+        browser.js("window.show(arguments[0])", name)
+        shot(name, f'#panel[aria-label="{name}"] .list > :first-child')
+    browser.js("window.hide()")
+    shot("Desktop", "#dock button")
+    browser.js("window.act('Launcher')")
+    shot("Launcher", "#launcher #search")
+    browser.js("window.act('Sample notification')")
+    shot("Toast", "#toast #message")
+    for name, level in [("OSD", "volume"), ("Brightness", "brightness")]:
+        browser.js("""
+            window.show('System');
+            const input = document.querySelector('[data-level=' + arguments[0] + ']');
+            input.dispatchEvent(new Event('input', {bubbles: true}));
+            window.hide();
+        """, level)
+        shot(name, "#osd #percent")
+
+    if PREVIEW.read_bytes() != source:
+        raise RuntimeError("desktop preview changed during capture")
+    manifest = {
+        "source_sha256": sha256(source).hexdigest(),
+        "browser": f"Firefox {browser.version}",
+        "viewport": {"width": width, "height": height},
+        "images": images,
+    }
+    (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"Captured {len(images)} PNGs at {width}x{height} in {output}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--width", type=int, default=1280)
+    parser.add_argument("--height", type=int, default=720)
+    args = parser.parse_args()
+    if args.width <= 0 or args.height <= 0:
+        parser.error("width and height must be positive")
+    args.output.mkdir(parents=True, exist_ok=True)
+    if any(args.output.iterdir()):
+        parser.error("the output directory must be empty")
+    with firefox() as browser:
+        capture(browser, args.output, args.width, args.height)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError) as error:
+        sys.exit(f"desktop-reference: {error}")

@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Pair native captures with a desktop reference and check the review ledger."""
+
+import argparse
+import csv
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+SKILL = Path(__file__).resolve().parents[1]
+FEATURES = SKILL / "features"
+SURFACES = {
+    "bar workspace media status tray": "idle selected overflow",
+    "system settings appearance wallpaper displays shell default-apps": "open scroll keyboard",
+    "accent": "theme presets custom invalid wallpaper fallback restart contrast",
+    "sensors information calendar capture accessibility": "open populated unavailable",
+    "wifi bluetooth sound power": "off populated pending failure unavailable",
+    "clipboard launcher": "empty populated filtered keyboard",
+    "notifications": "empty populated dnd keyboard",
+    "toast": "plain action replacement multiline expiry",
+    "osd": "volume brightness error replacement",
+    "button slider field": "idle hover press drag release focus disabled",
+    "toggle segment": "idle hover press release focus disabled selected",
+    "panel": "open close corner side child-press background-press scroll",
+    "dock tooltip overview workspace-drag greeter": "open interact close",
+    "materials": "light dark complex window-behind blur-off blue warm custom reset",
+    "accessibility-settings": "high-contrast reduced-motion reduced-transparency large-text",
+    "outputs": "small wide fractional multi hotplug",
+    "timing": "60hz high-refresh frame-pacing",
+}
+
+
+def inventory():
+    for path in sorted(FEATURES.glob("*.md")):
+        if path.name == "README.md":
+            continue
+        text = path.read_text()
+        if "## Sub-features" not in text:
+            raise SystemExit(f"Missing sub-feature list in {path}")
+        section = text.split("## Sub-features", 1)[1].split("\n## ", 1)[0]
+        names = re.findall(r"^- `([^`]+)`", section, re.M)
+        if not names:
+            raise SystemExit(f"No cases in {path}")
+        for name in names:
+            yield f"{path.stem}/{name}"
+    for surfaces, states in SURFACES.items():
+        for surface in surfaces.split():
+            for state in states.split():
+                yield f"visual/{surface}/{state}"
+
+
+def ledger(path, create):
+    cases = list(inventory())
+    if len(set(cases)) != len(cases):
+        raise SystemExit("Duplicate IDs in the verification inventory")
+    if create:
+        with path.open("x", newline="") as stream:
+            writer = csv.writer(stream, delimiter="\t")
+            writer.writerow(["case", "status", "evidence", "observation"])
+            writer.writerows((case, "missing", "", "") for case in cases)
+        print(f"{len(cases)} cases in {path}")
+        return
+    remaining = set(cases)
+    incomplete = set()
+    with path.open(newline="") as stream:
+        for row in csv.DictReader(stream, delimiter="\t"):
+            case = row["case"]
+            if case not in remaining:
+                raise SystemExit(f"Duplicate or unknown case: {case}")
+            remaining.remove(case)
+            evidence = path.parent / row["evidence"].strip()
+            if (row["status"] == "pass" and row["observation"].strip()
+                    and evidence.is_file() and evidence.stat().st_size):
+                continue
+            else:
+                print(case, row["status"], file=sys.stderr)
+                incomplete.add(case)
+    for case in sorted(remaining):
+        print(case, "absent", file=sys.stderr)
+    incomplete.update(remaining)
+    print(f"{len(incomplete)} of {len(cases)} cases incomplete")
+    if incomplete:
+        raise SystemExit(1)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def pair(reference, page, shot, output):
+    manifest = json.loads((reference / "manifest.json").read_text())
+    preview = SKILL.parents[2] / "docs/design/meniscus/desktop-preview.html"
+    if manifest["source_sha256"] != digest(preview):
+        raise SystemExit("Stale desktop reference")
+    name = page + ".png"
+    if name not in manifest["images"]:
+        raise SystemExit(f"No reference for {page}")
+    for image in [name, "wall.png"]:
+        if manifest["images"][image]["sha256"] != digest(reference / image):
+            raise SystemExit(f"Reference changed: {image}")
+    evidence = shot.parent
+    if (evidence / "wallpaper.sha256").read_text().split()[0] != digest(reference / "wall.png"):
+        raise SystemExit("Wallpaper mismatch")
+    if not (evidence / "binary.sha256").read_text().strip():
+        raise SystemExit("Missing binary provenance")
+    for kind in ["layers", "clients", "monitors"]:
+        data = json.loads(shot.with_suffix(f".{kind}.json").read_text())
+        if kind == "monitors" and (len(data) != 1 or data[0]["scale"] != 1):
+            raise SystemExit("Use a single 1x output for pixel comparisons")
+    def size(path):
+        return subprocess.check_output(["magick", "identify", "-format", "%wx%h", path], text=True)
+    if size(shot) != size(reference / name):
+        raise SystemExit("Viewport mismatch. Capture at the same size.")
+    if output.exists():
+        raise SystemExit(f"Refusing to overwrite {output}")
+    subprocess.run(["magick", reference / name, shot, "+append", output], check=True)
+    print(f"Reference left, native right: {output}. Review before marking any case passed.")
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+commands = parser.add_subparsers(dest="command", required=True)
+for mode in ["init", "check"]:
+    commands.add_parser(mode).add_argument("ledger", type=Path)
+compare = commands.add_parser("pair")
+compare.add_argument("reference", type=Path)
+compare.add_argument("page")
+compare.add_argument("shot", type=Path)
+compare.add_argument("output", type=Path)
+args = parser.parse_args()
+if args.command == "pair":
+    pair(args.reference, args.page, args.shot, args.output)
+else:
+    ledger(args.ledger, args.command == "init")
