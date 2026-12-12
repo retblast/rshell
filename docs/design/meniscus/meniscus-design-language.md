@@ -99,9 +99,9 @@ Transparency is decoration, never structure. Every material must degrade to some
 |---|---|---|
 | Circle | icon-only main action | h ÷ 2 |
 | Pill (stadium) | main action with a label | h ÷ 2 |
-| Rounded rectangle | every other control, chips | 8 (chips, small), 9 (buttons), 10 (fields) |
-| Control group | segmented controls, button groups | 12 |
-| Container | windows, pages, popovers, dialogs | 14 |
+| Rounded rectangle | every other control, chips | 8 (chips, small), 10 (buttons and raised wells), 11 (fields) |
+| Control group | segmented controls, button groups | 14 |
+| Container | windows, pages, popovers, dialogs | 16 |
 | Notebook tab | tabs | 10 on the top corners, 8 for the curves into the page |
 | Pill track | a state, not an action (toggle) | h ÷ 2 |
 
@@ -228,7 +228,7 @@ The numbers below are exactly what the motion sheet does. Studies 1–6 are *(ne
 - On paper, animate only transform and opacity. Geometry (width, height, radius) animates only on droplets, selections and blobs.
 - **Pointer light.** Every glossy, frosted, blurred or translucent Meniscus surface responds to the pointer. Move the highlight across its rim or sheen. Concentrate the highlight on the hovered control and dim the nearby reflections. When the pointer leaves, ease the highlight back to its resting position. A passive surface uses the shared pointer position for its output without taking input. Under reduced motion, keep the resting light fixed.
 - **Button and panel lighting.** Set the button highlight relative to the rim of its panel. On a thin surface such as the top bar, give the button a stronger share of that light so it reads together with the nearby rim.
-- **Press depth.** Move the existing highlight away from the pressed side during the medium sweep. Use ease out for both halves. The control face recedes with 4 px of depth in the preview. The native shell uses 2D recession and moves the contents with the face. Exposed panel background uses 30% strength. The panel face, shadow, and light move on the 90 ms ease-out curve. A control press does not dip the panel. The top bar's background stays fixed.
+- **Press depth.** Anchor the incoming light when the press starts. Move its reflection away from the pressed side. Reduce travel along the long axis and approach the rim smoothly. Maintain the displacement while held, follow changes in tilt, and return to the cursor on release. Controls recede as one projected surface with 4 px of depth and pointer-directed tilt. Their text, icons, face, and shadow share the same transform and keep their original hit bounds. Exposed panel background uses 30% strength. The panel face, blur outline, shadow, and light move on the 90 ms ease-out curve. A control press does not dip the panel. The top bar's background stays fixed.
 - **Frost lighting.** Keep a broad wash at the top left. The optional Cursor halo adds a faint radial light where the pointer rests. It is off by default and is suppressed under reduced motion, reduced transparency, and high contrast.
 - Budget *(new)*: at most three blobs in a merge at once; run the blur-and-threshold step only while a merge or emerge is moving, at half resolution; if a frame takes longer than about 8 ms, fall back to a plain morph of width, height and radius with no neck.
 
@@ -240,34 +240,35 @@ Replace every study with a 120 ms crossfade between its end states. No squash, s
 
 | Component | Material | Shape | Motion |
 |---|---|---|---|
-| Window | glass | r 14 | none |
+| Window | glass | r 16 | none |
 | Sidebar | utility glass | rows hug when selected | slides in with the page shift; selection flows |
 | Status bar and chips | ambient glass | chips r 8 | chips can slide behind glass and merge into a switcher |
-| Page, editor | paper | r 14 | scroll only |
+| Page, editor | paper | r 16 | scroll only |
 | Tab | paper | notebook tab | active tab fuses to the page; reordering lets tabs flow past each other *(new)* |
 | Primary action | droplet | pill or circle | press, loading, success |
 | Secondary action | glass (or paper) | rounded rectangle r 9 | fill changes only |
 | Ghost icon button | none until hover | r 9 | fill fades in |
-| Segmented control | glass r 12 with a droplet slider | active segment is a mini droplet | the slider stretches like a knob *(new)* |
+| Segmented control | glass r 14 with a 10 px sliding selection | active segment is a mini droplet | the slider stretches like a knob *(new)* |
 | Toggle | pill track with a droplet knob | pill | stretch (study 4) |
 | Checkbox, radio | r 5 square; circle with a droplet dot | — | the dot grows from the centre *(new)* |
 | Slider, progress | pill track, droplet thumb or flowing highlight | pill | the thumb stretches while dragged; the highlight flows *(new)* |
-| Text input | opaque paper with a neutral edge and a shallow inset shadow | r 10 | a single blue edge and a soft halo appear on focus |
+| Text input | opaque paper with a neutral edge and a shallow inset shadow | r 11 | a single blue edge and a soft halo appear on focus |
 | List and tree rows | utility glass | selection hugs; folder hover is full width | selection flows (study 5) |
-| Menu, popover | frost | r 14, nub when anchored to an edge | emerges from its control (study 3) |
+| Menu, popover | frost | r 16, nub when anchored to an edge | emerges from its control (study 3) |
 | Tooltip | dark frost | r 8 | 90 ms fade with a 4 px rise *(new)* |
 | Toast | frost | pill | rises from the bottom edge and leaves the same way *(new)* |
-| Dialog | paper over dimmed glass | r 14; the answer is a droplet | grows from its trigger when it has one *(new)* |
+| Dialog | paper over dimmed glass | r 16; the answer is a droplet | grows from its trigger when it has one *(new)* |
 
 ### 7.1 Shell surfaces *(new, rshell)*
 
 A desktop shell has surfaces an editor does not: a bar that never closes, a dock, an on-screen display, notifications and a greeter. Each rule below applies the attention rule to one of them.
 
-- **Action buttons.** Use a softly tinted face and one moving highlight. Give Lock, Log Out, and Apply Wallpaper the same finish, with the danger tone for Log Out. Use one diffuse shadow under the droplet. At rest it uses σ 3, y 1, black 9%. During a press it uses σ 2.5, y 0.5, black 7%. The pressed side darkens toward the contact point. Under reduced motion the pressed fill crossfades in place. *(new, rshell)*
+- **Action buttons.** Use a softly tinted face and one moving highlight. Give Lock, Log Out, and Apply Wallpaper the same finish, with the danger tone for Log Out. Use a 14 px semibold label, 14 px horizontal padding, and a 30 px minimum height, as shown by the right-hand Meniscus controls preview. Use one diffuse shadow under the droplet. At rest it uses σ 3, y 1, black 9%. During a press it uses σ 2.5, y 0.5, black 7%. The pressed side darkens toward the contact point. Under reduced motion the pressed fill crossfades in place. *(new, rshell)*
 - **Dock.** The persistent dock is utility glass. It is frost only when it is revealed from the screen edge, because then it exists for seconds. *(new, rshell)*
 - **On-screen display.** The OSD is a single-line frost pill under the bar. An error uses the danger tone, danger ink with an icon, never colour alone. The pill is 40 px tall with a radius of half its height, hugs its line up to 480 px, and hangs 8 px under the bar, centred on the bar’s output. It carries the frost rim. A failure’s pill takes frost raised until the danger ink reads on it, because red has no darker ink to take. It slides out from behind the bar’s glass in small time, 160 ms, and leaves the same way. A new message replaces the old one in place, and under reduced motion the pill crossfades for 120 ms. It takes no keyboard focus and no pointer input. *(new, rshell)*
-- **Notifications.** Notifications stay frost cards, rounded rectangles at r 14 rather than pills, because they carry more than one line. *(new, rshell)*
-- **Level controls.** The system menu sliders and the OSD level meter share a track. A contact shadow sits 1 px below the track, with a 2 px blur and 23% opacity. The fill is the accent colour with 15% black at its lower edge and a 45% white sheen that fades from the top to the middle. High contrast uses a flat fill. Slider thumbs keep their compact hover glint. They recede and shade toward the pressed side. Settings uses the same slider for opacity, minimum corner radius, and dock item count. The menu’s level wells use a thin, pale tint over the same compositor blur as the panel. A contact shadow keeps each well above the panel. The OSD and notification rims light up when the pointer is over their surfaces. *(new, rshell)*
+- **Notifications.** Notifications stay frost cards, rounded rectangles at r 16 rather than pills, because they carry more than one line. *(new, rshell)*
+- **Level controls.** The well header opens Sound or Displays. The track and thumb adjust the level. Raised wells use the button radius and retain the minimum inset radius. Active switches share the level fill. The system menu sliders and the OSD level meter share a track. A contact shadow sits 1 px below the track, with a 2 px blur and 23% opacity. The fill is the accent colour with 15% black at its lower edge and a 45% white sheen that fades from the top to the middle. High contrast uses a flat fill. Slider thumbs keep their compact hover glint. They recede and shade toward the pressed side. Settings uses the same slider for opacity, minimum corner radius, and dock item count. The menu’s level wells use a thin, pale tint over the same compositor blur as the panel. A contact shadow keeps each well above the panel. The well keeps a faint bevel at rest and gains a brighter reflection on hover. The OSD and notification rims light up when the pointer is over their surfaces. *(new, rshell)*
+- **Segmented controls.** A cool translucent track holds the choices. A pale highlight slides to the chosen segment. All labels use semibold weight so the track keeps its width. The chosen label uses dark blue ink. High contrast keeps the solid face and its accent edge. *(modern-controls-preview.html, right column)*
 - **Segmented controls.** One highlight slides between selected segments and fits the new segment’s width. Under reduced motion the old and new highlights crossfade in place. *(new, rshell)*
 - **Panels with fields.** A long-lived panel that holds fields, such as Settings, keeps its frost and uses ghost controls on it. A ghost control has no fill until hover, so its text sits on the frost and glass is never stacked on glass. *(new, rshell)*
 - **Menu pages.** A page of the system menu, such as Settings or Clipboard history, emerges inside the menu’s one frost surface instead of opening a surface of its own. It grows from its control as a blob of that control’s focused fill at 35%, which thins out as the page settles, and its content has faded in by 85% of the emerge. Under reduced motion the page crossfades for the whole 120 ms. *(new, rshell)*

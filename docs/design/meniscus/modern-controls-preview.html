@@ -31,6 +31,7 @@ main{max-width:960px;margin:auto;display:grid;grid-template-columns:repeat(auto-
 @media(prefers-reduced-transparency:reduce){.edge-refraction{display:none}}
 .card{border-radius:18px;padding:16px}
 h1,h2,h3,p{margin:0}h1,h2,h3{font-size:16px}p{line-height:1.5}section>:not(.edge-refraction)~*{margin-top:12px}
+.shortcuts{display:flex;flex-wrap:wrap;gap:4px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .edge{position:relative;border-radius:12px;padding:10px 12px;--light-x:15%;--light-y:0%;box-shadow:0 2px 4px #253b4b26}
 .edge::before{background:linear-gradient(145deg,#ffffff52,#ffffff18 45%,#253b4b24)}
@@ -121,18 +122,32 @@ main{max-width:880px;display:block}
 .preview-status:not(:empty){margin-top:8px}
 .modern .frost{--rim-core:#fff;--rim-falloff:#ffffff6b;--button-glint:color-mix(in srgb,var(--rim-falloff) 65%,transparent)}
 /* Meniscus defaults from theme::meniscus (logical pixels). Inner radii use the concentric rule. */
-.modern{--panel-radius:14px;--field-radius:10px;--group-radius:12px;--segment-radius:8px;--well-radius:6px}
+.modern{--panel-radius:16px;--field-radius:11px;--group-radius:14px;--segment-radius:10px;--well-radius:10px}
+.modern .shortcuts{margin-top:8px}
+.modern .radio{display:flex;align-items:center;justify-content:space-between;width:100%;padding:6px 10px}
+.radio-track{width:36px;height:20px;border-radius:20px;background:#0002;padding:2px}
+.radio-track::before{content:"";display:block;width:16px;height:16px;background:#fffe;border-radius:100%;box-shadow:0 1px 3px #0002}
+[aria-checked=true] .radio-track{--level:100%;background:var(--gradient-level-paint)}
+[aria-checked=true] .radio-track::before{margin-left:auto}
+.detail-page{display:grid;gap:12px}
+.detail-page[hidden],.card.detail-open>:not(.detail-page){display:none}
+.modern .edge .row{min-height:28px;width:100%;gap:8px;text-align:left}
+.modern .edge .row output{margin-left:auto}
+.modern .radio[aria-checked=false] .radio-track{background:#0002}
+.modern .radio-track{box-shadow:none}
+.modern .detail-page .row{justify-content:start}
+.modern .edge .row::after{content:"›"}
 .modern :is(.card,.dock){border-radius:var(--panel-radius)}
 .modern .paper-field{border-radius:var(--field-radius)}
 .modern .top-bar{border-radius:0;--button-glint:var(--rim-falloff)}
-.modern .drop{--tone:#bfd9eb;--shine:#ffffff56;color:#173e59;border:0;background:radial-gradient(ellipse at var(--light-x) var(--light-y),var(--shine),transparent 70%),var(--tone);box-shadow:0 1px 5px #20364017;padding:5px 14px}
+.modern .drop{--tone:#bfd9eb;--shine:#ffffff56;color:#173e59;border:0;background:radial-gradient(ellipse at var(--press-light-x) var(--press-light-y),var(--shine),transparent 70%),var(--tone);box-shadow:0 1px 5px #20364017;padding:5px 14px}
 .modern .danger{--tone:#ebccd1;color:#781c2d}
 .modern .drop:hover{filter:none}
 .modern :is(button,input[type=range],.card){
   --press-strength:1;
   --pressure-transform:perspective(180px) translateZ(calc(-4px * var(--press-strength))) rotateX(var(--press-tilt-x,0deg)) rotateY(var(--press-tilt-y,0deg));
   --pressure-shade:radial-gradient(ellipse at var(--press-x,50%) var(--press-y,50%),
-    color-mix(in srgb,#253b4b46 calc(100% * var(--press-strength)),transparent),transparent 80%)
+    color-mix(in srgb,#253b4b12 calc(100% * var(--press-strength)),transparent),transparent 80%)
 }
 .modern button{
   transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
@@ -144,20 +159,25 @@ main{max-width:880px;display:block}
   transition:opacity 90ms
 }
 .modern button::after{background:radial-gradient(ellipse at var(--press-light-x,var(--light-x)) var(--press-light-y,var(--light-y)),var(--button-glint),transparent 60%)}
-@property --sweep-progress {
-  syntax:"<number>";
-  inherits:true;
-  initial-value:0;
+@property --reflection-x {syntax:"<percentage>";inherits:true;initial-value:0%}
+@property --reflection-y {syntax:"<percentage>";inherits:true;initial-value:0%}
+@property --reflection-depth {syntax:"<number>";inherits:true;initial-value:0}
+.modern :is(button,input[type=range],.card){
+  --reflection-depth:0;
+  --reflection-x:0%;
+  --reflection-y:0%;
+  --press-light-x:clamp(0%,calc(var(--thumb-x,var(--light-x)) * (1 - var(--reflection-depth)) + var(--reflection-x)),100%);
+  --press-light-y:clamp(0%,calc(var(--thumb-y,var(--light-y)) * (1 - var(--reflection-depth)) + var(--reflection-y)),100%);
+  --reflection-motion:--reflection-depth 90ms cubic-bezier(.33,1,.68,1),
+    --reflection-x 90ms cubic-bezier(.33,1,.68,1),--reflection-y 90ms cubic-bezier(.33,1,.68,1);
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),background-color 90ms,var(--reflection-motion)
 }
-.modern :is(button,input[type=range],.card)[data-light-sweep]{
-  --press-light-x:calc(var(--sweep-from-x) + (var(--sweep-to-x) - var(--sweep-from-x)) * var(--sweep-progress));
-  --press-light-y:calc(var(--sweep-from-y) + (var(--sweep-to-y) - var(--sweep-from-y)) * var(--sweep-progress))
-}
+.modern .tool:active{background-color:#ffffff4d}
 .modern button:is(:active,[data-pressing]):not(:disabled){
   transform:var(--pressure-transform)
 }
 .modern button:is(:active,[data-pressing]):not(:disabled)::before{opacity:1}
-.modern button:is(:active,[data-pressing]):not(:disabled)::after{opacity:.55}
+.modern button:is(:active,[data-pressing]):not(:disabled)::after{opacity:1}
 .modern .mode{border-radius:var(--group-radius);position:relative;display:inline-grid;grid-template-columns:repeat(2,1fr);border:0;padding:4px;background:#233b4c15}
 .modern .mode::before{
   content:"";position:absolute;inset:4px auto 4px 4px;width:calc((100% - 10px) / 2);
@@ -203,7 +223,7 @@ main{max-width:880px;display:block}
   --thumb-shadow:0 .5px 2px #0002;
   --thumb-face:
     radial-gradient(circle 5px at var(--press-light-x,var(--thumb-x)) var(--press-light-y,var(--thumb-y)),var(--thumb-glint),transparent),
-    linear-gradient(var(--press-angle,90deg),#00000038,transparent 85%),var(--thumb-body)
+    linear-gradient(var(--press-angle,90deg),#00000012,transparent 85%),var(--thumb-body)
 }
 @media(prefers-reduced-motion:reduce){
   .current input[type=range]:active{--thumb-transform:none}
@@ -230,10 +250,10 @@ main{max-width:880px;display:block}
 .modern .frost.card{
   --press-strength:.3;
   transform:perspective(180px) translateZ(0) rotateX(0deg) rotateY(0deg);
-  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1),--halo 600ms ease-out
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1),var(--reflection-motion),--halo 600ms ease-out
 }
 .cursor-halo .modern .frost.card:is(:hover,[data-output-hover]){
-  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1),--halo 90ms ease-out
+  transition:transform 90ms cubic-bezier(.33,1,.68,1),box-shadow 90ms cubic-bezier(.33,1,.68,1),var(--reflection-motion),--halo 90ms ease-out
 }
 .modern .card[data-pressing]{
   --panel-press-fill:var(--pressure-shade);
@@ -273,6 +293,8 @@ main{max-width:880px;display:block}
     <div class="row"><h3 data-drag-handle tabindex="0" aria-description="Drag or use arrow keys to move this panel">System menu</h3><div><button class="tool" aria-label="Settings">⚙</button><button class="tool" aria-label="Close">×</button></div></div>
     <div class="edge" data-pointer-light><div class="row"><label for="volume">Volume</label><output id="volume-value" for="volume">48%</output></div><input class="level-track" id="volume" type="range" value="48" style="--level:48%"></div>
     <div class="edge" data-pointer-light><div class="row"><label for="brightness">Brightness</label><output id="brightness-value" for="brightness">65%</output></div><input class="level-track" id="brightness" type="range" value="65" style="--level:65%"></div>
+    <div class="shortcuts"><button class="tool">Wi-Fi</button><button class="tool">Bluetooth</button><button class="tool">Sound</button><button class="tool">Power</button></div>
+    <div class="shortcuts"><button class="tool">Sensors</button><button class="tool">Screen Capture</button><button class="tool">Accessibility</button></div>
     <div class="row"><button class="drop">Lock</button><button class="drop danger">Log Out</button></div>
     </section>
     <section class="frost card wallpaper" data-pointer-light data-draggable>
@@ -523,34 +545,88 @@ for (const {id} of specimens) {
     byId(id + '-' + name).oninput = event => showLevel(name, event.target.value);
   }
 }
+const homePanel = document.querySelector('.modern .card');
+const detail = document.createElement('section');
+detail.className = 'detail-page';
+detail.hidden = true;
+homePanel.append(detail);
+const radioState = new Map();
+function showDetails(name, opener) {
+  const radio = ['Bluetooth','Wi-Fi'].includes(name);
+  const back = document.createElement('button');
+  back.className = 'tool';
+  back.textContent = '‹ Back';
+  back.onclick = () => {
+    homePanel.classList.remove('detail-open');
+    detail.hidden = true;
+    opener.focus();
+  };
+  const title = document.createElement('h3');
+  title.textContent = name;
+  detail.replaceChildren(back,title);
+  const items = document.createElement('div');
+  if (radio) {
+    const toggle = document.createElement('button');
+    toggle.className = 'tool radio';
+    toggle.setAttribute('role','switch');
+    items.hidden = radioState.get(name) === false;
+    toggle.setAttribute('aria-checked',String(!items.hidden));
+    toggle.innerHTML = name + '<span class="radio-track level-track"></span>';
+    toggle.onclick = () => {
+      items.hidden = !items.hidden;
+      radioState.set(name,!items.hidden);
+      toggle.setAttribute('aria-checked',String(!items.hidden));
+    };
+    detail.append(toggle);
+    items.textContent = name === 'Bluetooth' ? 'Headphones · Connected' : 'Home · Connected';
+  } else {
+    const rows = {
+      Sound: ['Output · Speakers', 'Input · Microphone'],
+      Displays: ['Night Light · Scheduled', 'Bar output · Automatic'],
+      Power: ['Power profile · Balanced', 'Suspend', 'Restart', 'Shut down'],
+      Sensors: ['CPU · 12%', 'Memory · 45%'],
+      'Screen Capture': ['Screenshot · Display, window or region', 'Record video'],
+      Accessibility: ['Reduced motion', 'High contrast', 'Reduced transparency']
+    };
+    for (const label of rows[name]) {
+      const row = document.createElement('p');
+      row.textContent = label;
+      items.append(row);
+    }
+  }
+  detail.append(items);
+  detail.querySelectorAll('button').forEach(trackLight);
+  detail.hidden = false;
+  homePanel.classList.add('detail-open');
+  back.focus();
+}
+for (const button of homePanel.querySelectorAll('.shortcuts button')) {
+  button.onclick = () => showDetails(button.textContent, button);
+}
+for (const well of homePanel.querySelectorAll('.edge')) {
+  const slider = well.querySelector('input');
+  const row = well.querySelector('.row');
+  const header = document.createElement('button');
+  header.className = 'row tool';
+  const title = row.querySelector('label').textContent;
+  slider.setAttribute('aria-label', title);
+  const page = title === 'Volume' ? 'Sound' : 'Displays';
+  header.setAttribute('aria-label', 'Open ' + page + ' settings');
+  header.append(title, row.querySelector('output'));
+  header.onclick = () => showDetails(page, header);
+  row.replaceWith(header);
+}
+detail.addEventListener('keydown', event => {
+  if (event.key === 'Escape') detail.querySelector('button').click();
+});
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const lightSweeps = new WeakMap();
 let press;
 
-function sweepPressLight(surface, clientX, clientY, bounds, strength) {
-  if (reducedMotion.matches) return;
-  lightSweeps.get(surface)?.cancel();
-  const light = getComputedStyle(surface);
-  const axes = [
-    ['x', clamp((clientX - bounds.left) / bounds.width, 0, 1)],
-    ['y', clamp((clientY - bounds.top) / bounds.height, 0, 1)],
-  ];
-  for (const [axis, pressed] of axes) {
-    const from = parseFloat(light.getPropertyValue((surface.type === 'range' ? '--thumb-' : '--light-') + axis));
-    surface.style.setProperty('--sweep-from-' + axis, from + '%');
-    surface.style.setProperty('--sweep-to-' + axis, clamp(from + (0.5 - pressed) * 70 * strength, 8, 92) + '%');
-  }
-  surface.setAttribute('data-light-sweep', '');
-  const sweep = surface.animate(
-    [{'--sweep-progress': 0}, {'--sweep-progress': 1, offset: .58}, {'--sweep-progress': 0}],
-    {duration: 260, easing: 'cubic-bezier(.33,1,.68,1)'},
-  );
-  lightSweeps.set(surface, sweep);
-  sweep.finished.then(() => {
-    if (lightSweeps.get(surface) !== sweep) return;
-    surface.removeAttribute('data-light-sweep');
-    lightSweeps.delete(surface);
-  }, () => {});
+// Keep the incident light fixed while the surface tilts under the pointer.
+function incidentLight(control) {
+  const style = getComputedStyle(control);
+  return ['x', 'y'].map(axis => parseFloat(style.getPropertyValue(
+    (control.type === 'range' ? '--thumb-' : '--light-') + axis)));
 }
 
 function pressedFace({control, bounds, thumbSize}) {
@@ -570,6 +646,17 @@ function updatePress({clientX, clientY}) {
   const {left, top, width, height} = pressedFace(press);
   const x = reducedMotion.matches ? .5 : clamp((clientX - left) / width, 0, 1);
   const y = reducedMotion.matches ? .5 : clamp((clientY - top) / height, 0, 1);
+  if (!reducedMotion.matches) {
+    control.style.setProperty('--reflection-depth', 1);
+    for (const [axis, index, position] of [['x', 0, x], ['y', 1, y]]) {
+      const origin = press.light[index];
+      const span = index === 0 ? width : height;
+      const shift = (.5 - position) * 70 * strength * Math.sqrt(Math.min(width, height) / span);
+      const room = shift < 0 ? origin : 100 - origin;
+      const reflected = origin + (room > 0 ? room * Math.tanh(shift / room) : 0);
+      control.style.setProperty('--reflection-' + axis, reflected + '%');
+    }
+  }
   const angle = 90 + Math.atan2(.5 - y, .5 - x) * 180 / Math.PI;
   control.style.setProperty('--press-angle', angle + 'deg');
   control.style.setProperty('--press-x', x * 100 + '%');
@@ -582,7 +669,7 @@ function releasePress() {
   if (!press) return;
   const {control} = press;
   control.removeAttribute('data-pressing');
-  for (const property of ['--press-angle', '--press-x', '--press-y', '--press-tilt-x', '--press-tilt-y']) {
+  for (const property of ['--reflection-x', '--reflection-y', '--reflection-depth', '--press-angle', '--press-x', '--press-y', '--press-tilt-x', '--press-tilt-y']) {
     control.style.removeProperty(property);
   }
   press = undefined;
@@ -590,17 +677,16 @@ function releasePress() {
 
 const proposedControls = document.querySelector('.modern');
 proposedControls.addEventListener('pointerdown', event => {
-  const target = event.target.closest('button,input,textarea,select,a,[data-drag-handle]');
+  const target = event.target.closest('button,input,textarea,select,a,.edge,[data-drag-handle]');
   const control = target
     ? target.matches(':is(button,input[type=range]):not(:disabled)') && target
     : event.target.closest('.card');
   if (!control || event.button !== 0 || !event.isPrimary || press) return;
   const thumbSize = control.type === 'range' ? parseFloat(getComputedStyle(control).getPropertyValue('--thumb-size')) : 0;
   const strength = Number(getComputedStyle(control).getPropertyValue('--press-strength'));
-  press = {control, bounds: control.getBoundingClientRect(), thumbSize, strength, id: event.pointerId};
+  press = {control, light: incidentLight(control), bounds: control.getBoundingClientRect(), thumbSize, strength, id: event.pointerId};
   updatePress(event);
   control.setAttribute('data-pressing', '');
-  sweepPressLight(control, event.clientX, event.clientY, pressedFace(press), strength);
 });
 proposedControls.addEventListener('input', event => {
   if (press?.control === event.target) updatePress(press.pointer);
@@ -615,7 +701,9 @@ for (const type of ['pointerup', 'pointercancel']) {
 }
 addEventListener('blur', releasePress);
 
-for (const surface of document.querySelectorAll('[data-pointer-light], [data-output-light], [data-osd-track], button, .modern input[type=range]')) {
+document.querySelectorAll('[data-pointer-light], [data-output-light], [data-osd-track], button, .modern input[type=range]').forEach(trackLight);
+
+function trackLight(surface) {
   const rest = surface.matches('button') ? [32, 7] : [15, 0];
   const output = surface.closest('[data-output-light]');
   const pointerTarget = output ? document.documentElement : surface;
@@ -681,7 +769,7 @@ for (const surface of document.querySelectorAll('[data-pointer-light], [data-out
         if (surface === output) output.setAttribute('data-output-hover', '');
       }
     }
-    const bounds = surface.getBoundingClientRect();
+    const bounds = press?.control === surface ? press.bounds : surface.getBoundingClientRect();
     if (!bounds.width || !bounds.height) return;
     const x = clamp(clientX - bounds.left, 0, bounds.width);
     const y = clamp(clientY - bounds.top, 0, bounds.height);

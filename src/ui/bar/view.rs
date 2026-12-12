@@ -280,13 +280,12 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         // distance off it.
         .border_1()
         .border_color(border.unwrap_or(bg));
-    let element = controls::control_face(
+    let element = controls::control_face_projective(
         element,
         tokens.radii.chip,
         tokens,
         [bg, hover_bg, pressed_bg],
     )
-    .cursor_pointer()
     .on_click(on_click)
     .on_key_down(on_key)
     .when_some(chip.gaming, |chip, number| {
@@ -302,7 +301,10 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
     });
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
-    controls::focus_ring(element, tokens.radii.chip, tokens)
+    controls::projective_press(
+        controls::focus_ring(element, tokens.radii.chip, tokens),
+        tokens,
+    )
 }
 
 /// Render the focused window title.
@@ -359,12 +361,15 @@ fn render_launcher_button(
 ) -> impl IntoElement {
     emerge::bar_trigger(
         "launcher-button-fade",
-        materials::control("launcher-button", tokens, ControlState::Resting)
+        materials::projective_control("launcher-button", tokens, ControlState::Resting)
             .aria_label("Apps")
             .when(!shell.launcher_visible(), |button| {
                 crate::ui::tooltip::attach(button, "apps", "Apps".into(), cx)
             })
-            .child(icon(IconName::Grid2x2, materials::bar_inks(tokens).0)),
+            .child(controls::press_content(
+                icon(IconName::Grid2x2, materials::bar_inks(tokens).0),
+                tokens,
+            )),
         shell.launcher_visible(),
         tokens,
         cx,
@@ -494,6 +499,12 @@ fn render_status(
             shell.media_play_pause(player_name.clone());
             cx.notify();
         });
+        // The play and pause control is a button like the rest of the bar,
+        // so it carries the same face and the same press depth.
+        let kind = MaterialType::Utility;
+        let (bg, _, _) = materials::resolve_style(ControlState::Resting, kind, tokens);
+        let (hover_bg, _, _) = materials::resolve_style(ControlState::Hovered, kind, tokens);
+        let (pressed_bg, _, _) = materials::resolve_style(ControlState::Pressed, kind, tokens);
         cluster = cluster.child(
             div()
                 .id("media-control")
@@ -502,21 +513,29 @@ fn render_status(
                 .gap_1()
                 .text_color(secondary)
                 .text_size(px(BODY_SIZE))
-                .child(
-                    div()
-                        .id("media-playpause")
-                        .cursor_pointer()
-                        .on_click(on_click)
-                        .aria_label(action_label)
-                        .child(icon(
+                .child(controls::projective_press(
+                    controls::control_face_projective(
+                        div()
+                            .id("media-playpause")
+                            .on_click(on_click)
+                            .aria_label(action_label),
+                        tokens.radii.chip,
+                        tokens,
+                        [bg, hover_bg, pressed_bg],
+                    )
+                    .child(controls::press_content(
+                        icon(
                             if playing {
                                 IconName::Pause
                             } else {
                                 IconName::Play
                             },
                             ink,
-                        )),
-                )
+                        ),
+                        tokens,
+                    )),
+                    tokens,
+                ))
                 .child(render_media_label(label, tokens, window, cx)),
         );
     }

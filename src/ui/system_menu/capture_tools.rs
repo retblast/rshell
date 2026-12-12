@@ -294,20 +294,23 @@ impl SystemMenu {
                 page.delay,
             ),
         ] {
-            list = list.child(controls::toggle(id, label, current, tokens).when(
-                id != "capture-save" || tools.clipboard,
-                |toggle| {
-                    toggle.on_click(cx.listener(move |menu, _, _, cx| {
-                        if let Some(page) = &mut menu.capture_page {
-                            match id {
-                                "capture-cursor" => page.cursor = !current,
-                                "capture-save" => page.save = !current,
-                                _ => page.delay = !current,
+            list = list.child(controls::projective_press(
+                controls::projective_toggle(id, label, current, tokens).when(
+                    id != "capture-save" || tools.clipboard,
+                    |toggle| {
+                        toggle.on_click(cx.listener(move |menu, _, _, cx| {
+                            if let Some(page) = &mut menu.capture_page {
+                                match id {
+                                    "capture-cursor" => page.cursor = !current,
+                                    "capture-save" => page.save = !current,
+                                    _ => page.delay = !current,
+                                }
+                                cx.notify();
                             }
-                            cx.notify();
-                        }
-                    }))
-                },
+                        }))
+                    },
+                ),
+                tokens,
             ));
         }
         list = list.child(div().text_color(secondary).child("Screenshot"));
@@ -397,8 +400,8 @@ impl SystemMenu {
                 );
                 let shell = self.shell.clone();
                 let delay = page.delay();
-                list = list.child(
-                    controls::ghost(label.clone(), tokens, ControlState::Resting)
+                list = list.child(controls::projective_press(
+                    controls::projective_ghost(label.clone(), tokens, ControlState::Resting)
                         .child(controls::press_content(label, tokens))
                         .on_click(move |_, _, cx| {
                             let shell = shell.clone();
@@ -409,7 +412,8 @@ impl SystemMenu {
                                 })
                             });
                         }),
-                );
+                    tokens,
+                ));
             }
         } else {
             list = list.child(
@@ -427,26 +431,31 @@ impl SystemMenu {
         target: impl Fn() -> Target + 'static,
         tokens: &Tokens,
         cx: &Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        controls::ghost(label.clone(), tokens, ControlState::Resting)
-            .child(controls::press_content(
-                div().min_w(px(0.)).truncate().child(label),
-                tokens,
-            ))
-            .on_click(cx.listener(move |menu, _, _, cx| {
-                if let Some(page) = &menu.capture_page {
-                    let shell = menu.shell.clone();
-                    let target = target();
-                    let options = CapturePage {
-                        save: page.save,
-                        cursor: page.cursor,
-                        delay: page.delay,
-                        ..Default::default()
-                    };
-                    cx.defer(move |cx| {
-                        shell.update(cx, |shell, cx| shell.start_screenshot(target, &options, cx))
-                    });
-                }
-            }))
+    ) -> impl gpui_kit::IntoElement {
+        controls::projective_press(
+            controls::projective_ghost(label.clone(), tokens, ControlState::Resting)
+                .child(controls::press_content(
+                    div().min_w(px(0.)).truncate().child(label),
+                    tokens,
+                ))
+                .on_click(cx.listener(move |menu, _, _, cx| {
+                    if let Some(page) = &menu.capture_page {
+                        let shell = menu.shell.clone();
+                        let target = target();
+                        let options = CapturePage {
+                            save: page.save,
+                            cursor: page.cursor,
+                            delay: page.delay,
+                            ..Default::default()
+                        };
+                        cx.defer(move |cx| {
+                            shell.update(cx, |shell, cx| {
+                                shell.start_screenshot(target, &options, cx)
+                            })
+                        });
+                    }
+                })),
+            tokens,
+        )
     }
 }

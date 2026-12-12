@@ -94,6 +94,7 @@ $V shot settings-open --settle rshell-system-menu
 $V pointer click 1094 115                     # left-click the Shell tab of Settings
 $V pointer scroll 1076 300 20                 # turn the wheel 20 clicks down over the page
 $V pointer click 640 225 right                # right-click the launcher's first row
+$V pointer hold 970 365 700                    # hold for a pressed-state screenshot
 $V pointer move 640 600                       # park the cursor on the wallpaper
 $V type "te"                                  # types into the surface with keyboard focus
 $V key Down                                   # one key: Escape, Return, Tab, BackSpace, Left, ...
@@ -105,7 +106,7 @@ $V run -- hyprctl output create headless RSV-2
 
 Pointer:
 
-- `pointer move X Y`, `pointer click X Y [left|right|middle]`, and `pointer scroll X Y STEPS` take layout pixels. These are the numbers that `hyprctl -j layers` reports and that a full `shot` shows, so read a target's position off a screenshot.
+- `pointer move X Y`, `pointer click X Y [left|right|middle]`, `pointer hold X Y MILLISECONDS [left|right|middle]`, and `pointer scroll X Y STEPS` take layout pixels. These are the numbers that `hyprctl -j layers` reports and that a full `shot` shows, so read a target's position off a screenshot. `pointer hold` keeps the press active for a measured screenshot, then releases it.
 - Each command prints what it did and `cursor at X,Y`, the position the compositor reports afterwards. It fails when the cursor is not where you asked.
 - `scroll` turns the wheel `STEPS` clicks. Positive scrolls down. A page stops at its end, so a large count is a reliable way to reach the bottom.
 - The cursor is drawn in screenshots, and hover styles follow it. Park it with `pointer move` before a `shot` when it would cover what you are proving.
@@ -188,6 +189,7 @@ Every helper is executable. `bin/verify-rshell` prints its usage when run with n
 .claude/skills/verify-rshell/bin/verify-rshell run [--] CMD [ARGS...]
 .claude/skills/verify-rshell/bin/verify-rshell pointer move X Y
 .claude/skills/verify-rshell/bin/verify-rshell pointer click X Y [left|right|middle]
+.claude/skills/verify-rshell/bin/verify-rshell pointer hold X Y MILLISECONDS [left|right|middle]
 .claude/skills/verify-rshell/bin/verify-rshell pointer scroll X Y STEPS
 .claude/skills/verify-rshell/bin/verify-rshell key [MOD+...]NAME
 .claude/skills/verify-rshell/bin/verify-rshell type TEXT

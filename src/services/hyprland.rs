@@ -1278,6 +1278,40 @@ pub fn dispatch_workspace(
     }
 }
 
+/// Ask the compositor to focus an output.
+///
+/// The compositor focuses the output's numbered workspace, or the special
+/// workspace open on it.
+pub fn dispatch_focus_monitor(
+    paths: &SocketPaths,
+    monitor: &str,
+    syntax: DispatchSyntax,
+) -> Result<(), IpcError> {
+    let command = focus_monitor_dispatch_request(monitor, syntax);
+    let reply = request(paths, &command)?;
+    let reply = reply.trim();
+    if reply == "ok" {
+        Ok(())
+    } else {
+        Err(IpcError::Protocol(reply.to_owned()))
+    }
+}
+
+/// Ask the compositor to focus an output, trying the other syntax.
+pub fn dispatch_focus_monitor_compatible(
+    paths: &SocketPaths,
+    monitor: &str,
+    syntax: DispatchSyntax,
+) -> Result<(), IpcError> {
+    match dispatch_focus_monitor(paths, monitor, syntax) {
+        Ok(()) => Ok(()),
+        Err(primary) => match dispatch_focus_monitor(paths, monitor, syntax.other()) {
+            Ok(()) => Ok(()),
+            Err(_) => Err(primary),
+        },
+    }
+}
+
 /// Ask the compositor to switch the keyboard layout.
 pub fn switch_keyboard_layout(paths: &SocketPaths) -> Result<KeyboardLayout, IpcError> {
     let no_keyboard = || IpcError::Protocol("Hyprland has no active keyboard".to_owned());
@@ -1301,6 +1335,33 @@ fn workspace_dispatch_request(id: u64, syntax: DispatchSyntax) -> String {
         DispatchSyntax::Legacy => format!("dispatch workspace {id}"),
         DispatchSyntax::Lua => format!("dispatch hl.dsp.focus({{ workspace = {id} }})"),
     }
+}
+
+/// The request text that asks the compositor to focus an output.
+fn focus_monitor_dispatch_request(monitor: &str, syntax: DispatchSyntax) -> String {
+    match syntax {
+        DispatchSyntax::Legacy => format!("dispatch focusmonitor {monitor}"),
+        DispatchSyntax::Lua => {
+            format!(
+                "dispatch hl.dsp.focus({{ monitor = {} }})",
+                lua_string(monitor)
+            )
+        }
+    }
+}
+
+/// The value as a Lua string literal.
+fn lua_string(value: &str) -> String {
+    let mut literal = String::with_capacity(value.len() + 2);
+    literal.push('"');
+    for character in value.chars() {
+        if character == '"' || character == '\\' {
+            literal.push('\\');
+        }
+        literal.push(character);
+    }
+    literal.push('"');
+    literal
 }
 
 /// Ask the compositor to focus a normal workspace, trying the other syntax.
@@ -2287,6 +2348,26 @@ mod tests {
         assert_eq!(
             workspace_dispatch_request(3, DispatchSyntax::Lua),
             "dispatch hl.dsp.focus({ workspace = 3 })"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_hyprland_focus_monitor_dispatch_request_matches_compositor_syntax()
+    -> Result<()> {
+        // -- Exec & Check
+        assert_eq!(
+            focus_monitor_dispatch_request("HDMI-A-1", DispatchSyntax::Legacy),
+            "dispatch focusmonitor HDMI-A-1"
+        );
+        assert_eq!(
+            focus_monitor_dispatch_request("HDMI-A-1", DispatchSyntax::Lua),
+            "dispatch hl.dsp.focus({ monitor = \"HDMI-A-1\" })"
+        );
+        assert_eq!(
+            focus_monitor_dispatch_request("a\"b", DispatchSyntax::Lua),
+            "dispatch hl.dsp.focus({ monitor = \"a\\\"b\" })"
         );
 
         Ok(())

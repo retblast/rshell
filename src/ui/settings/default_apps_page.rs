@@ -287,8 +287,8 @@ impl Render for DefaultAppsPage {
             } else {
                 ControlState::Disabled
             };
-            page = page.child(
-                controls::ghost(format!("default-app-{index}"), &tokens, state)
+            page = page.child(controls::maybe_projective_press(
+                controls::projective_ghost(format!("default-app-{index}"), &tokens, state)
                     .w_full()
                     .justify_between()
                     .gap_2()
@@ -303,7 +303,9 @@ impl Render for DefaultAppsPage {
                             cx.listener(move |page, _, _, cx| page.toggle_choices(category, cx)),
                         )
                     }),
-            );
+                &tokens,
+                row.enabled,
+            ));
             if self.open == Some(category) {
                 for choice in row.choices {
                     page = page.child(self.choice(choice, category, row.enabled, &tokens, cx));
@@ -333,27 +335,31 @@ impl DefaultAppsPage {
             (false, true) => ControlState::Resting,
             (false, false) => ControlState::Disabled,
         };
-        controls::ghost(format!("default-app-choice-{id}"), tokens, state)
-            .ml_3()
-            .aria_selected(selected)
-            .justify_between()
-            .gap_2()
-            .aria_label(if selected {
-                format!("{label}: {name}, the default")
-            } else {
-                format!("{label}: {name}")
-            })
-            .child(controls::press_content(
-                div().min_w(px(0.)).truncate().child(name),
-                tokens,
-            ))
-            .when(selected, |control| {
-                control.child(controls::press_content("Default", tokens))
-            })
-            .when(!selected && enabled, |control| {
-                control.on_click(
-                    cx.listener(move |page, _, _, cx| page.choose(category, id.clone(), cx)),
-                )
-            })
+        controls::maybe_projective_press(
+            controls::projective_ghost(format!("default-app-choice-{id}"), tokens, state)
+                .ml_3()
+                .aria_selected(selected)
+                .justify_between()
+                .gap_2()
+                .aria_label(if selected {
+                    format!("{label}: {name}, the default")
+                } else {
+                    format!("{label}: {name}")
+                })
+                .child(controls::press_content(
+                    div().min_w(px(0.)).truncate().child(name),
+                    tokens,
+                ))
+                .when(selected, |control| {
+                    control.child(controls::press_content("Default", tokens))
+                })
+                .when(!selected && enabled, |control| {
+                    control.on_click(
+                        cx.listener(move |page, _, _, cx| page.choose(category, id.clone(), cx)),
+                    )
+                }),
+            tokens,
+            enabled && !selected,
+        )
     }
 }

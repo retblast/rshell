@@ -530,16 +530,16 @@ pub struct Radii {
     /// Chips and small controls, 8.
     pub chip: f32,
 
-    /// Buttons, 9.
+    /// Buttons, 10.
     pub button: f32,
 
-    /// Fields, 10.
+    /// Fields, 11.
     pub field: f32,
 
-    /// Control groups, 12.
+    /// Control groups, 14.
     pub group: f32,
 
-    /// Windows, pages, popovers, and dialogs, 14.
+    /// Windows, pages, popovers, and dialogs, 16.
     pub container: f32,
 
     /// The least radius a concentric inner corner may take, 6. *(new, rshell)*
@@ -592,6 +592,9 @@ pub struct Controls {
 pub struct ControlLighting {
     pub press_shade: Opacity,
     pub press_offset: f32,
+    /// The distance a control's contents dip into its contact shadow while
+    /// the control is pressed, in px. §4.2, §6.4
+    pub press_sink: f32,
     pub panel_press_shade: Opacity,
     pub panel_press_offset: f32,
     pub panel_wash: Opacity,
@@ -673,14 +676,17 @@ pub struct Toggle {
     pub off: Color,
 }
 
-/// A segmented control: a group at the group radius whose active segment is
-/// a mini droplet. §3, §7
+/// A segmented control with one sliding highlight. §3, §7.1
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Segmented {
-    /// The padding between the group's edge and its segments, 2.
-    /// *(new, rshell)*
+    /// The padding between the group's edge and its segments.
     pub padding: f32,
+
+    /// Group tint and selected face from the right-hand Meniscus comparison.
+    pub track: Color,
+    pub chosen: Color,
+    pub ink: Color,
 }
 
 /// A slider: a pill track and a droplet thumb. §3, §7. The document gives
@@ -994,10 +1000,10 @@ impl Default for Radii {
     fn default() -> Self {
         Self {
             chip: 8.,
-            button: 9.,
-            field: 10.,
-            group: 12.,
-            container: 14.,
+            button: 10.,
+            field: 11.,
+            group: 14.,
+            container: 16.,
             minimum: 6.,
         }
     }
@@ -1015,7 +1021,7 @@ impl Default for Spacing {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            target: 28.,
+            target: 30.,
             selection: Selection {
                 tint: Color::white(),
                 opacity: Opacity::from_percent(82),
@@ -1036,12 +1042,18 @@ impl Default for Controls {
                 inset: 2.,
                 off: black(10),
             },
-            segmented: Segmented { padding: 4. },
+            segmented: Segmented {
+                padding: 4.,
+                track: Color::new(0x23, 0x3B, 0x4C, 0x15),
+                chosen: Color::new(0xF0, 0xF6, 0xF8, 0xD9),
+                ink: Color::from_rgb(0x17, 0x3E, 0x59),
+            },
             slider: Slider::default(),
             lighting: ControlLighting {
-                press_shade: Opacity::from_percent(22),
+                press_shade: Opacity::from_percent(7),
                 press_offset: 4.,
-                panel_press_shade: Opacity::from_percent(7),
+                press_sink: 1.5,
+                panel_press_shade: Opacity::from_percent(2),
                 panel_press_offset: 1.2,
                 panel_wash: Opacity::from_percent(12),
                 cursor_halo: Opacity::from_percent(10),

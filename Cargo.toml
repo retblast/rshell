@@ -1,6 +1,6 @@
 [package]
 name = "rshell"
-version = "0.21.0"
+version = "0.22.0"
 edition = "2024"
 rust-version = "1.92"
 description = "A personal GPUI desktop shell for Hyprland"
@@ -54,4 +54,8 @@ wrong_self_convention = "deny"
 
 [dev-dependencies]
 gpui-test-support = { package = "gpui-pre", version = "=0.3.11", features = ["test-support"] }
-gpui-wgpu = { package = "gpui-pre-wgpu", version = "=0.3.11" }
+gpui-wgpu = { package = "gpui-pre-wgpu", version = "=0.3.11", features = ["test-support"] }
+
+[patch.crates-io]
+gpui-pre = { path = "vendor/gpui-pre" }
+gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }

@@ -12,6 +12,7 @@
 mod background;
 mod bar;
 mod clipboard;
+mod controls;
 mod diagnostics;
 mod dock;
 mod emerge;

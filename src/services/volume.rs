@@ -252,7 +252,7 @@ mod tests {
         ];
 
         // -- Exec
-        let result = run_bounded("sh", &args, std::time::Duration::from_millis(300));
+        let result = run_bounded("sh", &args, std::time::Duration::from_secs(1));
 
         // -- Check
         assert!(result.is_err(), "slow child should time out");

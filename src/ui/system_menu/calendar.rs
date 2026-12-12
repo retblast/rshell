@@ -260,11 +260,14 @@ impl SystemMenu {
             [(-1, "Previous month"), (0, "Today"), (1, "Next month")]
                 .into_iter()
                 .map(|(months, label)| {
-                    controls::ghost(label, tokens, ControlState::Resting)
-                        .on_click(
-                            cx.listener(move |view, _, _, cx| view.move_calendar_month(months, cx)),
-                        )
-                        .child(controls::press_content(label, tokens))
+                    controls::projective_press(
+                        controls::projective_ghost(label, tokens, ControlState::Resting)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.move_calendar_month(months, cx)
+                            }))
+                            .child(controls::press_content(label, tokens)),
+                        tokens,
+                    )
                 }),
         );
         let body = div()

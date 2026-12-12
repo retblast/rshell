@@ -24,6 +24,7 @@ enum SettingsPage {
     Wallpaper,
     Appearance,
     Shell,
+    Displays,
     DefaultApps,
 }
 
@@ -182,6 +183,12 @@ impl SettingsPanel {
         cx.notify();
     }
 
+    pub(in crate::ui) fn open_displays(&mut self, cx: &mut Context<Self>) {
+        self.page = SettingsPage::Displays;
+        self.status = None;
+        cx.notify();
+    }
+
     /// Open the appearance controls used for accessibility.
     pub(in crate::ui) fn open_appearance(&mut self, cx: &mut Context<Self>) {
         self.page = SettingsPage::Appearance;
@@ -264,14 +271,15 @@ impl SettingsPanel {
         let target = state
             .and_then(State::toggle_target)
             .filter(|_| self.night_light_pending.is_none() && self.night_light_actions.is_some());
+        let available = target.is_some();
         let note = self.night_light_note();
         let (_, _, secondary) = materials::frost_palette(tokens);
         let on = state == Some(State::Active);
         // The track shows on and off. Any other status stays in words.
         let status = (!matches!(value, "On" | "Off")).then_some(value);
         let faded = f32::from(tokens.meniscus().droplet.disabled.percent()) / 100.;
-        div().flex().flex_col().gap_1().child(
-            controls::ghost("settings-night-light", tokens, if target.is_none() {
+        div().flex().flex_col().gap_1().child(controls::maybe_projective_press(
+            controls::projective_ghost("settings-night-light", tokens, if target.is_none() {
                 ControlState::Disabled
             } else {
                 ControlState::Resting
@@ -281,12 +289,18 @@ impl SettingsPanel {
             .role(Role::Switch)
             .aria_toggled(controls::toggled(on))
             .aria_label(format!("Night Light, {value}"))
-            .child(div().flex_1().min_w(px(0.)).truncate().child("Night Light"))
-            .children(status.map(|status| div().text_color(secondary).child(status)))
-            .child(
+            .child(controls::press_content(
+                div().flex_1().min_w(px(0.)).truncate().child("Night Light"),
+                tokens,
+            ))
+            .children(status.map(|status| {
+                controls::press_content(div().text_color(secondary).child(status), tokens)
+            }))
+            .child(controls::press_content(
                 controls::switch(on, tokens)
                     .when(target.is_none(), |track| track.opacity(faded)),
-            )
+                tokens,
+            ))
             .when_some(target, |button, enabled| {
                 button.on_click(cx.listener(move |panel, _, _, cx| {
                     if panel.night_light_pending.is_some() {
@@ -311,8 +325,10 @@ impl SettingsPanel {
                         cx.notify();
                     }
                 }))
-            })
-        )
+            }),
+            tokens,
+            available,
+        ))
         .child(div().text_size(px(12.)).text_color(secondary)
             .child("Enable scheduled color adjustment for this session. Daytime can use a neutral temperature."))
         .children(note.map(|note| {
@@ -391,12 +407,14 @@ impl Render for SettingsPanel {
             panel.status = None;
             cx.notify();
         });
+        let displays = cx.listener(|panel, _, _, cx| panel.open_displays(cx));
         let on_page_default_apps = cx.listener(|panel, _, _, cx| panel.open_default_apps(cx));
 
         let body: gpui_kit::AnyElement = match self.page {
             SettingsPage::Wallpaper => self.wallpaper_page(&tokens, window, cx).into_any_element(),
             SettingsPage::Appearance => self.appearance_page(&tokens, cx).into_any_element(),
-            SettingsPage::Shell => self.shell_page(&tokens, window, cx).into_any_element(),
+            SettingsPage::Shell => self.shell_page(&tokens, cx).into_any_element(),
+            SettingsPage::Displays => self.displays_page(&tokens, window, cx).into_any_element(),
             SettingsPage::DefaultApps => self.default_apps.clone().into_any_element(),
         };
 
@@ -426,6 +444,13 @@ impl Render for SettingsPanel {
                         "Appearance",
                         self.page == SettingsPage::Appearance,
                         on_page_appearance,
+                        &tokens,
+                    ))
+                    .child(page_tab(
+                        "page-displays",
+                        "Displays",
+                        self.page == SettingsPage::Displays,
+                        displays,
                         &tokens,
                     ))
                     .child(page_tab(
@@ -1032,8 +1057,8 @@ impl SettingsPanel {
                             .text_color(secondary)
                             .child(value),
                     )
-                    .child(
-                        controls::ghost(
+                    .child(controls::projective_press(
+                        controls::projective_ghost(
                             auto_id,
                             tokens,
                             if knob == Knob::Auto {
@@ -1044,12 +1069,13 @@ impl SettingsPanel {
                         )
                         .aria_selected(knob == Knob::Auto)
                         .aria_label(format!("{label} follows the theme"))
-                        .child("Auto")
+                        .child(controls::press_content("Auto", tokens))
                         .on_click(cx.listener(move |panel, _, _, cx| {
                             *tuning.knob_mut(&mut panel.appearance) = Knob::Auto;
                             cx.notify();
                         })),
-                    ),
+                        tokens,
+                    )),
             )
             .child(controls::ranged_slider(
                 slider_id,
@@ -1067,8 +1093,8 @@ impl SettingsPanel {
             )
     }
 
-    /// The Shell page. It owns the bar layout choices.
-    fn shell_page(
+    /// Display preferences and the scheduled color adjustment.
+    fn displays_page(
         &mut self,
         tokens: &crate::theme::Tokens,
         window: &Window,
@@ -1078,6 +1104,91 @@ impl SettingsPanel {
         let on_apply = cx.listener(|panel, _, _, cx| {
             let output = panel.bar_output_state.read(cx).value().trim().to_owned();
             panel.shell_settings.bar_output = (!output.is_empty()).then_some(output);
+            panel.apply_pending_config(cx);
+        });
+
+        let (output_names, current_bar_output) = {
+            let shell = self.shell.read(cx);
+            (shell.output_names(), shell.current_bar_output())
+        };
+        let on_auto_output = cx.listener(|panel, _, _, cx| {
+            panel.pending_bar_output = Some(String::new());
+            panel.shell_settings.bar_output = None;
+            cx.notify();
+        });
+        let mut output_buttons = div()
+            .id("bar-output")
+            .role(Role::RadioGroup)
+            .aria_label("Bar output")
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .child(output_choice(
+                "bar-output-auto".to_owned(),
+                "Automatic".to_owned(),
+                self.shell_settings.bar_output.is_none(),
+                on_auto_output,
+                tokens,
+            ));
+        for output in output_names {
+            let selected = self.shell_settings.bar_output.as_deref() == Some(output.as_str());
+            let output_for_click = output.clone();
+            let on_output = cx.listener(move |panel, _, _, cx| {
+                panel.pending_bar_output = Some(output_for_click.clone());
+                panel.shell_settings.bar_output = Some(output_for_click.clone());
+                cx.notify();
+            });
+            output_buttons = output_buttons.child(output_choice(
+                format!("bar-output-{output}"),
+                output,
+                selected,
+                on_output,
+                tokens,
+            ));
+        }
+
+        div().flex().flex_col().gap_3()
+            .child(self.night_light_row(tokens, cx))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_color(ink)
+                            .text_size(px(12.0))
+                            .child("Bar output (empty means automatic):"),
+                    )
+                    .child(text_field(&self.bar_output_state, tokens, window, cx))
+                    .child(output_buttons)
+                    .child(
+                        div()
+                            .text_color(secondary)
+                            .text_size(px(11.0))
+                            .child(match current_bar_output {
+                                Some(output) => format!("Current bar output: {output}."),
+                                None => "Current bar output: pending.".to_owned(),
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_color(secondary)
+                            .text_size(px(11.0))
+                            .child("Automatic keeps the bar on its current display until it disconnects. A preferred display takes priority when available."),
+                    ),
+            )
+            .child(controls::droplet_button("apply-displays", "Apply Displays", controls::Tone::Accent, tokens).self_start().on_click(on_apply))
+    }
+
+    /// The Shell page. It owns the bar layout choices.
+    fn shell_page(
+        &mut self,
+        tokens: &crate::theme::Tokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let (_, ink, secondary) = materials::frost_palette(tokens);
+        let on_apply = cx.listener(|panel, _, _, cx| {
             panel.apply_pending_config(cx);
         });
 
@@ -1114,37 +1225,6 @@ impl SettingsPanel {
             cx.notify();
         });
         let _ = (clock_24, date_display);
-
-        let (output_names, current_bar_output) = {
-            let shell = self.shell.read(cx);
-            (shell.output_names(), shell.current_bar_output())
-        };
-        let on_auto_output = cx.listener(|panel, _, _, cx| {
-            panel.pending_bar_output = Some(String::new());
-            panel.shell_settings.bar_output = None;
-            cx.notify();
-        });
-        let mut output_buttons = controls::segmented("bar-output", tokens).with_choice(
-            "bar-output-auto",
-            "Automatic",
-            self.shell_settings.bar_output.is_none(),
-            on_auto_output,
-        );
-        for output in output_names {
-            let selected = self.shell_settings.bar_output.as_deref() == Some(output.as_str());
-            let output_for_click = output.clone();
-            let on_output = cx.listener(move |panel, _, _, cx| {
-                panel.pending_bar_output = Some(output_for_click.clone());
-                panel.shell_settings.bar_output = Some(output_for_click.clone());
-                cx.notify();
-            });
-            output_buttons = output_buttons.with_choice(
-                format!("bar-output-{output}"),
-                output,
-                selected,
-                on_output,
-            );
-        }
 
         let show_keyboard_layout = self.shell_settings.show_keyboard_layout;
         let show_volume = self.shell_settings.show_volume;
@@ -1194,20 +1274,21 @@ impl SettingsPanel {
                             .text_color(ink)
                             .child(name.clone()),
                     )
-                    .child(
-                        controls::ghost(
+                    .child(controls::projective_press(
+                        controls::projective_ghost(
                             format!("remove-dock-pin-{id}"),
                             tokens,
                             ControlState::Resting,
                         )
                         .aria_label(format!("Remove {name} from dock"))
-                        .child("Remove")
+                        .child(controls::press_content("Remove", tokens))
                         .on_click(cx.listener(move |panel, _, _, cx| {
                             panel
                                 .shell
                                 .update(cx, |shell, cx| shell.set_dock_pin(&id, false, cx));
                         })),
-                    ),
+                        tokens,
+                    )),
             );
         }
 
@@ -1307,35 +1388,6 @@ impl SettingsPanel {
                     .finish(),
             )
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(
-                        div()
-                            .text_color(ink)
-                            .text_size(px(12.0))
-                            .child("Bar output (empty means automatic):"),
-                    )
-                    .child(text_field(&self.bar_output_state, tokens, window, cx))
-                    .child(output_buttons.finish())
-                    .child(
-                        div()
-                            .text_color(secondary)
-                            .text_size(px(11.0))
-                            .child(match current_bar_output {
-                                Some(output) => format!("Current bar output: {output}."),
-                                None => "Current bar output: pending.".to_owned(),
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_color(secondary)
-                            .text_size(px(11.0))
-                            .child("Automatic keeps the bar on its current display until it disconnects. A preferred display takes priority when available."),
-                    ),
-            )
-            .child(
                 controls::level_well("dock-item-limit-well", tokens)
                     .flex()
                     .flex_col()
@@ -1403,7 +1455,10 @@ impl SettingsPanel {
                 on_toggle_dock,
                 tokens,
             ))
-            .when(!self.shell.read(cx).shell_config.shell.dock_pins.is_empty(), |page| page.child(dock_pins))
+            .when(
+                !self.shell.read(cx).shell_config.shell.dock_pins.is_empty(),
+                |page| page.child(dock_pins),
+            )
             .child(toggle_row(
                 "Show Apps button",
                 self.shell_settings.show_launcher,
@@ -1443,10 +1498,15 @@ impl SettingsPanel {
                 }),
                 tokens,
             ))
-            .child(self.night_light_row(tokens, cx))
             .child(
-                controls::droplet_button("apply-shell", "Apply Shell", controls::Tone::Accent, tokens).self_start()
-                    .on_click(on_apply),
+                controls::droplet_button(
+                    "apply-shell",
+                    "Apply Shell",
+                    controls::Tone::Accent,
+                    tokens,
+                )
+                .self_start()
+                .on_click(on_apply),
             )
     }
 }
@@ -1540,7 +1600,38 @@ fn toggle_row(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
-    controls::toggle(format!("toggle-{label}"), label.to_owned(), value, tokens).on_click(on_click)
+    controls::projective_press(
+        controls::projective_toggle(format!("toggle-{label}"), label.to_owned(), value, tokens)
+            .on_click(on_click),
+        tokens,
+    )
+}
+
+fn output_choice(
+    id: String,
+    label: String,
+    selected: bool,
+    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    tokens: &Tokens,
+) -> impl IntoElement {
+    let state = if selected {
+        ControlState::Selected
+    } else {
+        ControlState::Resting
+    };
+    controls::projective_press(
+        controls::projective_ghost(id, tokens, state)
+            .role(Role::RadioButton)
+            .aria_label(label.clone())
+            .aria_toggled(controls::toggled(selected))
+            .max_w_full()
+            .on_click(on_click)
+            .child(controls::press_content(
+                div().min_w(px(0.)).truncate().child(label),
+                tokens,
+            )),
+        tokens,
+    )
 }
 
 /// One Settings page's tab. The page shown draws the selection hug.
@@ -1551,17 +1642,20 @@ fn page_tab(
     on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
-    controls::ghost(
-        id.to_owned(),
+    controls::projective_press(
+        controls::projective_ghost(
+            id.to_owned(),
+            tokens,
+            if selected {
+                ControlState::Selected
+            } else {
+                ControlState::Resting
+            },
+        )
+        .role(Role::Tab)
+        .aria_selected(selected)
+        .on_click(on_click)
+        .child(controls::press_content(label.to_owned(), tokens)),
         tokens,
-        if selected {
-            ControlState::Selected
-        } else {
-            ControlState::Resting
-        },
     )
-    .role(Role::Tab)
-    .aria_selected(selected)
-    .on_click(on_click)
-    .child(controls::press_content(label.to_owned(), tokens))
 }

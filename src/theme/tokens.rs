@@ -73,7 +73,6 @@ pub struct MaterialToken {
     pub radius: f32,
     pub background: Color,
     pub border: Option<Color>,
-    pub border_width: f32,
     pub text: Color,
 }
 
@@ -464,7 +463,6 @@ impl Tokens {
                 radius: radii.group,
                 background: ambient_fill,
                 border: Some(glass.rim.dark),
-                border_width: 1.,
                 text: text.glass,
             },
             utility: MaterialToken {
@@ -472,7 +470,6 @@ impl Tokens {
                 radius: radii.field,
                 background: utility_fill,
                 border: Some(glass.hairline),
-                border_width: 1.,
                 text: utility_text,
             },
             paper: MaterialToken {
@@ -480,7 +477,6 @@ impl Tokens {
                 radius: radii.container,
                 background: colors.paper,
                 border: Some(paper.edge),
-                border_width: 1.,
                 text: colors.ink,
             },
             droplet: MaterialToken {
@@ -488,7 +484,6 @@ impl Tokens {
                 radius: 9999.,
                 background: droplet_body,
                 border: Some(accent_ink.with_opacity(droplet.refraction.opacity)),
-                border_width: 1.,
                 text: accent_ink,
             },
             frost: MaterialToken {
@@ -496,7 +491,6 @@ impl Tokens {
                 radius: radii.container,
                 background: frost_fill,
                 border: Some(frost.rim.dark),
-                border_width: 1.,
                 text: colors.ink,
             },
             dark_frost: MaterialToken {
@@ -504,7 +498,6 @@ impl Tokens {
                 radius: radii.chip,
                 background: dark_frost_fill,
                 border: Some(dark_frost.rim.dark),
-                border_width: 1.,
                 text: colors.ink_inverse,
             },
             focus: FocusToken {

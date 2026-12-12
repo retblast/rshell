@@ -1123,7 +1123,7 @@ fn test_ui_settings_toggle_settings_night_light_failure_shows_a_sentence_and_log
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
         let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
-        click_control(&mut menu, "page-shell")?;
+        click_control(&mut menu, "page-displays")?;
         assert!(menu.debug_bounds("settings-night-light-note").is_none());
         // What the worker reports when the service manager is not installed.
         let raw = crate::Failure::from(crate::Error::from(std::io::Error::from_raw_os_error(2)));

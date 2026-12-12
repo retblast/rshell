@@ -33,6 +33,9 @@ pub struct Motion {
     /// The press-release spring, ω 13 rad/s and damping 5.5 per second. *(new)* §6.2
     pub press_spring: Spring,
 
+    /// Retained for token files that configured the former timed sweep.
+    pub press_light_peak: Opacity,
+
     /// Frost popovers emerging from their control. *(new, rshell)*
     pub popover: PopoverMotion,
 
@@ -198,6 +201,7 @@ impl Default for Motion {
                 omega: 13.,
                 damping: 5.5,
             },
+            press_light_peak: Opacity::from_percent(58),
             popover: PopoverMotion {
                 open: Duration::from_millis(370),
                 close: Duration::from_millis(360),

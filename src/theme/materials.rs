@@ -135,19 +135,6 @@ pub fn resolve_style(
     (to_rgba(background), border.map(to_rgba), to_rgba(text))
 }
 
-/// Border width for a material under the current preferences.
-pub fn border_width(kind: MaterialType, tokens: &Tokens) -> f32 {
-    if tokens.preferences().high_contrast {
-        if kind == MaterialType::Droplet {
-            2.0
-        } else {
-            1.0
-        }
-    } else {
-        tokens.material(kind).border_width
-    }
-}
-
 /// Corner radius for a material.
 pub fn radius(kind: MaterialType, tokens: &Tokens) -> f32 {
     match tokens.material(kind).shape {
@@ -156,50 +143,25 @@ pub fn radius(kind: MaterialType, tokens: &Tokens) -> f32 {
     }
 }
 
-/// Build a material container element with the resolved style applied.
-pub fn material_element(
-    content: impl IntoElement,
-    state: ControlState,
-    kind: MaterialType,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    let (bg, border, text) = resolve_style(state, kind, tokens);
-    let width = border_width(kind, tokens);
-
-    let mut element = div()
-        .bg(bg)
-        .text_color(text)
-        .p_4()
-        .rounded(px(radius(kind, tokens)))
-        .child(content);
-
-    if let Some(border) = border {
-        element = element.border_1().border_color(border);
-        if width > 1.0 {
-            // GPUI exposes per-side widths; a 2 px edge is the droplet's
-            // high-contrast treatment.
-            element = element.border_2().border_color(border);
-        }
-    }
-
-    element
+/// Opaque paper for sustained reading or typing. Meniscus §2.2.
+pub fn paper_card(tokens: &Tokens) -> Div {
+    let paper = tokens.meniscus().paper;
+    let (fill, edge, ink) = resolve_style(ControlState::Resting, MaterialType::Paper, tokens);
+    div()
+        .bg(fill)
+        .border_1()
+        .border_color(edge.unwrap_or_else(|| to_rgba(paper.edge)))
+        .rounded(px(radius(MaterialType::Paper, tokens)))
+        .shadow(vec![
+            controls::shadow_layer(paper.shadow.key),
+            controls::shadow_layer(paper.shadow.contact),
+        ])
+        .text_color(ink)
 }
 
-/// Denser utility glass for lists and navigation.
-pub fn utility_element(
-    content: impl IntoElement,
-    state: ControlState,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    material_element(content, state, MaterialType::Utility, tokens)
-}
-
-/// Compact Utility control with a visible edge and interaction states.
-///
-/// It is a button to assistive technology. A caller that makes it a switch,
-/// a tab, or a list item sets that role, and a caller whose control shows
-/// no text adds an `aria_label`.
-pub fn control(
+/// Build a Utility control whose complete subtree is pressed by the shared
+/// projective surface wrapper.
+pub(crate) fn projective_control(
     id: impl Into<gpui_kit::ElementId>,
     tokens: &Tokens,
     state: ControlState,
@@ -209,7 +171,6 @@ pub fn control(
     let (hovered, _, _) = resolve_style(ControlState::Hovered, kind, tokens);
     let (pressed, _, _) = resolve_style(ControlState::Pressed, kind, tokens);
     let selected = state == ControlState::Selected;
-    // The hug takes the chip radius and a bold label (section 6.3, study 5).
     let radius = if selected {
         tokens.radii.chip
     } else {
@@ -237,7 +198,6 @@ pub fn control(
         .text_size(px(12.))
         .border_1()
         .border_color(edge.unwrap_or(background))
-        .cursor_pointer()
         .focusable()
         .tab_index(0)
         .when(selected, |control| {
@@ -252,7 +212,7 @@ pub fn control(
         } else {
             [background, hovered, pressed]
         };
-        controls::control_face(control, radius, tokens, faces)
+        controls::control_face_projective(control, radius, tokens, faces)
     });
     controls::focus_ring(control, radius, tokens)
 }
@@ -361,9 +321,16 @@ pub(super) fn light_angle([x, y]: [f32; 2]) -> f32 {
 #[derive(Clone, Default)]
 pub(crate) struct SurfaceLight {
     rim_reach: Option<f32>,
+    incident: Rc<Cell<Option<IncidentLight>>>,
     motion: Rc<Cell<Option<LightMove>>>,
     visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
     halo_visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
+}
+
+#[derive(Clone, Copy)]
+struct IncidentLight {
+    start: Instant,
+    aim: [f32; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -387,6 +354,17 @@ impl LightMove {
 }
 
 impl SurfaceLight {
+    /// Anchor the incoming light once per press, even while the pointer moves.
+    pub(super) fn incident(&self, start: Instant, aim: [f32; 2]) -> [f32; 2] {
+        if let Some(previous) = self.incident.get()
+            && previous.start == start
+        {
+            return previous.aim;
+        }
+        self.incident.set(Some(IncidentLight { start, aim }));
+        aim
+    }
+
     pub(crate) fn with_rim_reach(mut self, reach: f32) -> Self {
         self.rim_reach = Some(reach);
         self
@@ -613,11 +591,15 @@ pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
     lit_edge(
         row,
         tokens,
-        false,
-        move |bounds, position, _, window, cx| {
+        true,
+        move |bounds, direction, opacity, window, cx| {
+            let position = direction.position(window);
+            if opacity <= 0. {
+                return;
+            }
             let outline = rounded_outline(bounds, radius);
             let light = Rgba {
-                a: light.a * gain * controls::rim_light_scale(window, cx),
+                a: light.a * gain * opacity * controls::rim_light_scale(window, cx),
                 ..light
             };
             RimLight {
@@ -638,7 +620,7 @@ pub(super) fn lit_edge(
     element: Stateful<Div>,
     tokens: &Tokens,
     hover_only: bool,
-    paint: impl Fn(Bounds<Pixels>, [f32; 2], f32, &mut Window, &mut gpui_kit::App) + 'static,
+    paint: impl Fn(Bounds<Pixels>, &SurfaceLight, f32, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> Stateful<Div> {
     let preferences = tokens.preferences();
     if preferences.high_contrast {
@@ -668,11 +650,12 @@ pub(super) fn lit_edge(
             })
         },
         move |bounds, direction, window, cx| {
-            let position = direction.position(window);
-            let opacity = direction.opacity(window);
-            if opacity > 0. && (!hover_only || direction.visibility.get().is_some()) {
-                paint(bounds, position, opacity, window, cx);
-            }
+            let opacity = if hover_only && direction.visibility.get().is_none() {
+                0.
+            } else {
+                direction.opacity(window)
+            };
+            paint(bounds, &direction, opacity, window, cx);
         },
     )
     .absolute()
@@ -1097,7 +1080,7 @@ impl FrostDepth {
         } else {
             tokens.controls.lighting.panel_press_offset
         };
-        let light_motion = (tokens.motion.durations.medium, tokens.motion.ease_out);
+
         let lighting = tokens.controls.lighting;
         let light_travel = f32::from(lighting.press_light_travel.percent()) / 100.
             * (sink / lighting.press_offset.max(sink).max(1.));
@@ -1107,42 +1090,10 @@ impl FrostDepth {
                 let visual = press
                     .as_ref()
                     .map_or_else(controls::PressVisual::default, |press| press.get());
-                let outer = Bounds::new(
-                    bounds.origin + point(px(card.left), px(card.top)),
-                    gpui_kit::size(px(card.width), px(card.height)),
-                );
-                let face = visual.recessed(outer, sink);
-                let pressed_outline;
-                let mut drawn = card;
-                let outline = if face == outer {
-                    outline.as_slice()
-                } else {
-                    let ratio = f32::from(face.size.width) / card.width;
-                    let offset = face.origin - bounds.origin;
-                    drawn.left = f32::from(offset.x);
-                    drawn.top = f32::from(offset.y);
-                    drawn.width = f32::from(face.size.width);
-                    drawn.height = f32::from(face.size.height);
-                    drawn.radius *= ratio;
-                    if let Some(pointer) = &mut drawn.pointer {
-                        pointer.at *= ratio;
-                        pointer.width *= ratio;
-                        pointer.height *= ratio;
-                    }
-                    pressed_outline = drawn.outline();
-                    pressed_outline.as_slice()
-                };
+                let outline = outline.as_slice();
                 if let Some(shadow) = shadow {
-                    let mut shadow_bounds = bounds;
-                    shadow_bounds.origin.y -= px(sink * visual.amount);
-                    let _ = window.paint_image(
-                        shadow_bounds,
-                        bounds,
-                        Corners::default(),
-                        shadow,
-                        0,
-                        false,
-                    );
+                    let _ =
+                        window.paint_image(bounds, bounds, Corners::default(), shadow, 0, false);
                 }
                 if let Some(image) = refraction {
                     paint_refraction(window, bounds, image);
@@ -1165,12 +1116,20 @@ impl FrostDepth {
                     }
                     let position = direction.position(window);
                     let position = if light_travel > 0. {
-                        visual.light(window, outer, position, light_motion, light_travel)
+                        visual.light(
+                            &direction,
+                            Bounds::new(
+                                bounds.origin + point(px(card.left), px(card.top)),
+                                gpui_kit::size(px(card.width), px(card.height)),
+                            ),
+                            position,
+                            light_travel,
+                        )
                     } else {
                         position
                     };
                     if let Some(halo) = halo {
-                        halo.paint(drawn, bounds.origin, &direction, position, window);
+                        halo.paint(card, bounds.origin, &direction, position, window);
                     }
                     let opacity = direction.opacity(window);
                     if opacity == 0. {
@@ -1183,8 +1142,8 @@ impl FrostDepth {
                     let mut rim = RimLight {
                         origin: bounds.origin,
                         center: [
-                            drawn.left + drawn.width * position[0],
-                            drawn.top + drawn.height * position[1],
+                            card.left + card.width * position[0],
+                            card.top + card.height * position[1],
                         ],
                         reach: lighting.rim_light_reach,
                         color: light,
@@ -1526,7 +1485,6 @@ mod tests {
 
         // -- Check
         assert_eq!(border, Some(to_rgba(tokens.fallbacks.edge)));
-        assert_eq!(border_width(MaterialType::Droplet, &tokens), 2.0);
 
         Ok(())
     }
