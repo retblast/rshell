@@ -321,9 +321,16 @@ pub(super) fn light_angle([x, y]: [f32; 2]) -> f32 {
 #[derive(Clone, Default)]
 pub(crate) struct SurfaceLight {
     rim_reach: Option<f32>,
+    incident: Rc<Cell<Option<IncidentLight>>>,
     motion: Rc<Cell<Option<LightMove>>>,
     visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
     halo_visibility: Rc<Cell<Option<(controls::HoverFade, Duration)>>>,
+}
+
+#[derive(Clone, Copy)]
+struct IncidentLight {
+    start: Instant,
+    aim: [f32; 2],
 }
 
 #[derive(Clone, Copy)]
@@ -347,6 +354,17 @@ impl LightMove {
 }
 
 impl SurfaceLight {
+    /// Anchor the incoming light once per press, even while the pointer moves.
+    pub(super) fn incident(&self, start: Instant, aim: [f32; 2]) -> [f32; 2] {
+        if let Some(previous) = self.incident.get()
+            && previous.start == start
+        {
+            return previous.aim;
+        }
+        self.incident.set(Some(IncidentLight { start, aim }));
+        aim
+    }
+
     pub(crate) fn with_rim_reach(mut self, reach: f32) -> Self {
         self.rim_reach = Some(reach);
         self
@@ -574,7 +592,8 @@ pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
         row,
         tokens,
         true,
-        move |bounds, position, opacity, window, cx| {
+        move |bounds, direction, opacity, window, cx| {
+            let position = direction.position(window);
             if opacity <= 0. {
                 return;
             }
@@ -601,7 +620,7 @@ pub(super) fn lit_edge(
     element: Stateful<Div>,
     tokens: &Tokens,
     hover_only: bool,
-    paint: impl Fn(Bounds<Pixels>, [f32; 2], f32, &mut Window, &mut gpui_kit::App) + 'static,
+    paint: impl Fn(Bounds<Pixels>, &SurfaceLight, f32, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> Stateful<Div> {
     let preferences = tokens.preferences();
     if preferences.high_contrast {
@@ -631,13 +650,12 @@ pub(super) fn lit_edge(
             })
         },
         move |bounds, direction, window, cx| {
-            let position = direction.position(window);
             let opacity = if hover_only && direction.visibility.get().is_none() {
                 0.
             } else {
                 direction.opacity(window)
             };
-            paint(bounds, position, opacity, window, cx);
+            paint(bounds, &direction, opacity, window, cx);
         },
     )
     .absolute()
@@ -1062,7 +1080,7 @@ impl FrostDepth {
         } else {
             tokens.controls.lighting.panel_press_offset
         };
-        let light_motion = tokens.motion;
+
         let lighting = tokens.controls.lighting;
         let light_travel = f32::from(lighting.press_light_travel.percent()) / 100.
             * (sink / lighting.press_offset.max(sink).max(1.));
@@ -1098,7 +1116,15 @@ impl FrostDepth {
                     }
                     let position = direction.position(window);
                     let position = if light_travel > 0. {
-                        visual.light(window, position, &light_motion, light_travel)
+                        visual.light(
+                            &direction,
+                            Bounds::new(
+                                bounds.origin + point(px(card.left), px(card.top)),
+                                gpui_kit::size(px(card.width), px(card.height)),
+                            ),
+                            position,
+                            light_travel,
+                        )
                     } else {
                         position
                     };

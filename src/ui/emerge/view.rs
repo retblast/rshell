@@ -89,7 +89,7 @@ fn blur_output(
 
 /// Use the laid-out control bounds for mouse and keyboard activation.
 pub(in crate::ui) fn trigger<V: 'static>(
-    id: &'static str,
+    id: &str,
     control: Stateful<Div>,
     tokens: &Tokens,
     cx: &Context<V>,
@@ -240,6 +240,45 @@ impl OverlayAnchor {
     }
 }
 
+struct PanelBlur {
+    worker: PopupBlur,
+    current: RefCell<BlurMask>,
+}
+
+impl PanelBlur {
+    fn update(&self, mask: BlurMask) {
+        if *self.current.borrow() != mask {
+            self.current.replace(mask.clone());
+            self.worker.set_mask(mask);
+        }
+    }
+}
+
+// Mirror projective.wgsl in logical pixels, including the nub and rounded corners.
+fn projected_mask(
+    mask: &BlurMask,
+    center: Point<Pixels>,
+    transform: gpui_kit::ProjectiveTransform,
+) -> BlurMask {
+    let BlurMask::Outline(points) = mask else {
+        return BlurMask::Empty;
+    };
+    let (sx, cx) = transform.rotate_x.0.sin_cos();
+    let (sy, cy) = transform.rotate_y.0.sin_cos();
+    let projected = points
+        .iter()
+        .map(|vertex| {
+            let p = *vertex - center;
+            let x = f32::from(p.x);
+            let y = f32::from(p.y);
+            let z = sx * y - cx * sy * x - f32::from(transform.recession);
+            let w = 1. - z / f32::from(transform.perspective);
+            center + point(px(cy * x / w), px((cx * y + sx * sy * x) / w))
+        })
+        .collect();
+    BlurMask::Outline(projected)
+}
+
 pub(in crate::ui) trait EmergeView: Render {
     fn motion(&mut self) -> &mut Emerge;
 }
@@ -299,7 +338,7 @@ pub(in crate::ui) struct Emerge {
     /// The display and the output the blur surface goes on, and where the
     /// panel's surface sits on that output.
     blur_origin: Option<(DisplaySocket, uuid::Uuid, Point<Pixels>)>,
-    blur: Option<(BlurPlacement, PopupBlur, BlurMask)>,
+    blur: Option<(BlurPlacement, Rc<PanelBlur>)>,
     depth: FrostDepth,
     refraction: RefractionPaint,
     output_light: bool,
@@ -793,6 +832,7 @@ impl Emerge {
                     outline.collect()
                 }
             });
+        let mut press_blur = None;
         if self.size_limit.is_some() {
             // The compositor blurs only behind the frost: the blob while the
             // panel emerges, then the card and its nub.
@@ -807,7 +847,17 @@ impl Emerge {
                 ),
                 None => BlurMask::Empty,
             };
-            self.sync_blur(surface, tokens, mask);
+            self.sync_blur(surface, tokens);
+            if let Some((_, blur)) = &self.blur {
+                if blob.is_none()
+                    && !tokens.preferences().reduced_motion
+                    && !tokens.preferences().high_contrast
+                {
+                    press_blur = Some((Rc::downgrade(blur), mask));
+                } else {
+                    blur.update(mask);
+                }
+            }
         } else if self.armed {
             // A panel the shell could not place fills its surface, so GPUI's
             // full-surface blur fits it.
@@ -868,7 +918,17 @@ impl Emerge {
         .size_full()
         .relative();
         let body = if let Some(press) = press {
-            crate::theme::controls::project_panel(body, press, card, tokens).into_any_element()
+            crate::theme::controls::project_panel(body, press, card, tokens, move |transform| {
+                if let Some((blur, mask)) = &press_blur
+                    && let Some(blur) = blur.upgrade()
+                {
+                    blur.update(transform.map_or_else(
+                        || mask.clone(),
+                        |pose| projected_mask(mask, card.center(), pose),
+                    ));
+                }
+            })
+            .into_any_element()
         } else {
             body.into_any_element()
         };
@@ -935,7 +995,7 @@ impl Emerge {
         }
     }
 
-    fn sync_blur(&mut self, size: Size<Pixels>, tokens: &Tokens, mask: BlurMask) {
+    fn sync_blur(&mut self, size: Size<Pixels>, tokens: &Tokens) {
         let Some((display, output, origin)) = self.blur_origin.as_ref().filter(|_| {
             matches!(
                 materials::glass_window_background(tokens),
@@ -958,18 +1018,19 @@ impl Emerge {
         if self
             .blur
             .as_ref()
-            .is_none_or(|(current, _, _)| *current != placement)
+            .is_none_or(|(current, _)| *current != placement)
         {
             self.blur = PopupBlur::start(display.clone(), placement)
                 .ok()
-                .map(|blur| (placement, blur, BlurMask::Empty));
-        }
-        let Some((_, blur, current)) = &mut self.blur else {
-            return;
-        };
-        if *current != mask {
-            current.clone_from(&mask);
-            blur.set_mask(mask);
+                .map(|worker| {
+                    (
+                        placement,
+                        Rc::new(PanelBlur {
+                            worker,
+                            current: RefCell::new(BlurMask::Empty),
+                        }),
+                    )
+                });
         }
     }
 
@@ -1535,6 +1596,39 @@ mod tests {
         assert_eq!(seed_top(0., seed, true, 0.22), 14.);
         assert_eq!(seed_top(32., seed, false, 0.) + seed / 2., 32.);
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_ui_emerge_projected_mask_recedes_on_the_pressed_side() -> Result<()> {
+        // -- Setup & Fixtures
+        let center = point(px(120.), px(80.));
+        let mask = BlurMask::Outline(vec![
+            point(px(20.), px(80.)),
+            center,
+            point(px(220.), px(80.)),
+        ]);
+        let pose = gpui_kit::ProjectiveTransform {
+            perspective: px(180.),
+            recession: px(1.2),
+            rotate_x: gpui_kit::Radians(0.),
+            rotate_y: gpui_kit::Radians(2_f32.to_radians()),
+        };
+
+        // -- Exec
+        let projected = projected_mask(&mask, center, pose);
+
+        // -- Check
+        let BlurMask::Outline(points) = projected else {
+            return Err("Should keep the outline".into());
+        };
+        assert_eq!(points[1], center);
+        assert!(points[0].x < px(20.));
+        assert!(points[2].x < px(220.));
+        assert!(matches!(
+            projected_mask(&BlurMask::Empty, center, pose),
+            BlurMask::Empty
+        ));
         Ok(())
     }
 

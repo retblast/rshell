@@ -530,16 +530,16 @@ pub struct Radii {
     /// Chips and small controls, 8.
     pub chip: f32,
 
-    /// Buttons, 9.
+    /// Buttons, 10.
     pub button: f32,
 
-    /// Fields, 10.
+    /// Fields, 11.
     pub field: f32,
 
-    /// Control groups, 12.
+    /// Control groups, 14.
     pub group: f32,
 
-    /// Windows, pages, popovers, and dialogs, 14.
+    /// Windows, pages, popovers, and dialogs, 16.
     pub container: f32,
 
     /// The least radius a concentric inner corner may take, 6. *(new, rshell)*
@@ -1000,10 +1000,10 @@ impl Default for Radii {
     fn default() -> Self {
         Self {
             chip: 8.,
-            button: 9.,
-            field: 10.,
-            group: 12.,
-            container: 14.,
+            button: 10.,
+            field: 11.,
+            group: 14.,
+            container: 16.,
             minimum: 6.,
         }
     }
@@ -1050,10 +1050,10 @@ impl Default for Controls {
             },
             slider: Slider::default(),
             lighting: ControlLighting {
-                press_shade: Opacity::from_percent(22),
+                press_shade: Opacity::from_percent(7),
                 press_offset: 4.,
                 press_sink: 1.5,
-                panel_press_shade: Opacity::from_percent(7),
+                panel_press_shade: Opacity::from_percent(2),
                 panel_press_offset: 1.2,
                 panel_wash: Opacity::from_percent(12),
                 cursor_halo: Opacity::from_percent(10),

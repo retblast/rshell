@@ -33,8 +33,7 @@ pub struct Motion {
     /// The press-release spring, ω 13 rad/s and damping 5.5 per second. *(new)* §6.2
     pub press_spring: Spring,
 
-    /// Where the reflection reverses during a press, 58% into the medium
-    /// sweep. Meniscus comparison, §6.2.
+    /// Retained for token files that configured the former timed sweep.
     pub press_light_peak: Opacity,
 
     /// Frost popovers emerging from their control. *(new, rshell)*

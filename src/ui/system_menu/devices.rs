@@ -1,4 +1,4 @@
-//! Sound and Wi-Fi controls on the Connections & power page.
+//! Sound and Wi-Fi controls on their system menu pages.
 
 use gpui_kit::{Context, div, prelude::*, px};
 

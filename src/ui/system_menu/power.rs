@@ -1,4 +1,4 @@
-//! Logind actions on the Connections & power page.
+//! Logind actions on the Power page.
 
 use gpui_kit::{Context, div, prelude::*};
 

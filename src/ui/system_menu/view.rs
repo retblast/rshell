@@ -3,11 +3,16 @@
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
+use crate::services::bluetooth_agent::Prompt;
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     App, Bounds, Context, Entity, FocusHandle, IntoElement, MouseButton, Pixels, Point, Render,
     Role, ScrollDelta, ScrollEvent, Subscription, Svg, Window, WindowBounds, WindowOptions, div,
     img, prelude::*, px, size,
+};
+use gpui_kit::{
+    Focusable,
+    component::input::{Input, InputState},
 };
 
 use crate::services::network::{ConnectionKind, NetworkStatus};
@@ -661,7 +666,50 @@ pub(in crate::ui) enum MenuEntry {
     Notifications,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DevicePage {
+    Wifi,
+    Bluetooth,
+    Sound,
+    Power,
+}
+
+impl DevicePage {
+    fn icon(self) -> IconName {
+        match self {
+            Self::Wifi => IconName::Wifi,
+            Self::Bluetooth => IconName::Bluetooth,
+            Self::Sound => IconName::Volume2,
+            Self::Power => IconName::Power,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Wifi => "Wi-Fi",
+            Self::Bluetooth => "Bluetooth",
+            Self::Sound => "Sound",
+            Self::Power => "Power",
+        }
+    }
+}
+
+struct Pairing {
+    prompts: async_channel::Receiver<Option<Prompt>>,
+    name: String,
+    prompt: Option<Prompt>,
+    input: Option<Entity<InputState>>,
+    invalid: bool,
+}
+
+impl Drop for Pairing {
+    fn drop(&mut self) {
+        self.prompts.close();
+    }
+}
+
 pub(in crate::ui) struct SystemMenu {
+    pairing: Option<Pairing>,
     pub(super) shell: Entity<ShellApp>,
     focus: FocusHandle,
     showing_notifications: bool,
@@ -671,6 +719,7 @@ pub(in crate::ui) struct SystemMenu {
     showing_sensors: bool,
     pub(super) calendar: Option<calendar::Calendar>,
     pub(super) capture_page: Option<capture_tools::CapturePage>,
+    device_page: DevicePage,
     quick_controls: Option<quick_controls::State>,
     quick_request: u64,
     quick_pending: bool,
@@ -727,6 +776,8 @@ impl SystemMenu {
             showing_sensors: entry == MenuEntry::Sensors,
             calendar: None,
             capture_page: None,
+            device_page: DevicePage::Power,
+            pairing: None,
             quick_controls: None,
             quick_request: 0,
             quick_pending: false,
@@ -809,6 +860,7 @@ impl SystemMenu {
         }
         self.information = None;
         self.clipboard = None;
+        self.pairing = None;
         self.quick_controls = None;
         self.quick_pending = false;
         self.quick_request = self.quick_request.wrapping_add(1);
@@ -886,13 +938,27 @@ impl SystemMenu {
         list
     }
 
-    fn open_quick_controls(&mut self, bounds: Bounds<gpui_kit::Pixels>, cx: &mut Context<Self>) {
+    fn open_quick_controls(
+        &mut self,
+        page: DevicePage,
+        bounds: Bounds<gpui_kit::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.device_page = page;
+        self.quick_error = None;
+        self.scrolls.quick_controls = gpui_kit::ScrollHandle::default();
         self.quick_controls = Some(quick_controls::State::default());
         self.confirm_logout = false;
         self.page_motion = emerge::Emerge::new(Some(self.motion.local_origin(bounds.center())));
+        if page == DevicePage::Sound {
+            self.request_audio(None, cx);
+            cx.notify();
+            return;
+        }
         self.request_quick_controls(None, cx);
-        self.request_audio(None, cx);
-        self.read_power_actions(cx);
+        if page == DevicePage::Power {
+            self.read_power_actions(cx);
+        }
     }
 
     fn request_quick_controls(
@@ -918,13 +984,14 @@ impl SystemMenu {
         };
         let update = cx
             .background_executor()
-            .spawn(async move { quick_controls::run(action) });
+            .spawn(async move { quick_controls::run(action).await });
         cx.spawn(async move |view, cx| {
             let result = update.await;
             let _ = view.update(cx, |view, cx| {
                 if view.quick_request != request {
                     return;
                 }
+                view.pairing = None;
                 view.quick_pending = false;
                 match result {
                     Ok((state, error)) => {
@@ -935,7 +1002,10 @@ impl SystemMenu {
                                 .quick_controls
                                 .as_ref()
                                 .is_none_or(|previous| previous.wifi != state.wifi);
-                            if wifi_changed && state.wifi == Some(true) {
+                            if view.device_page == DevicePage::Wifi
+                                && wifi_changed
+                                && state.wifi == Some(true)
+                            {
                                 view.request_wifi(None, cx);
                             }
                             view.quick_controls = Some(state);
@@ -959,7 +1029,239 @@ impl SystemMenu {
         cx.notify();
     }
 
-    fn quick_controls(&self, tokens: &Tokens, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn pair(
+        &mut self,
+        path: zbus::zvariant::OwnedObjectPath,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quick_pending {
+            return;
+        }
+        let (tx, rx) = async_channel::bounded(16);
+        self.pairing = Some(Pairing {
+            prompts: rx.clone(),
+            name,
+            prompt: None,
+            input: None,
+            invalid: false,
+        });
+        self.request_quick_controls(Some(quick_controls::Action::Pair(path, tx)), cx);
+        let request = self.quick_request;
+        cx.spawn(async move |view, cx| {
+            while let Ok(prompt) = rx.recv().await {
+                let current = view.update(cx, |view, cx| {
+                    if view.quick_request != request {
+                        return false;
+                    }
+                    let Some(pairing) = &mut view.pairing else {
+                        return false;
+                    };
+                    if pairing.prompts.is_closed() {
+                        return false;
+                    }
+                    pairing.prompt = prompt;
+                    pairing.input = None;
+                    pairing.invalid = false;
+                    cx.notify();
+                    true
+                });
+                if !matches!(current, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn answer_pairing(&mut self, accept: bool, cx: &mut Context<Self>) {
+        let Some(pairing) = &mut self.pairing else {
+            return;
+        };
+        if accept
+            && let Some(prompt) = &pairing.prompt
+            && let Some(answer) = &prompt.answer
+        {
+            let value = pairing
+                .input
+                .as_ref()
+                .map(|input| input.read(cx).value().to_string())
+                .unwrap_or_default();
+            if prompt.input.is_some_and(|kind| !kind.accepts(&value)) {
+                pairing.invalid = true;
+                cx.notify();
+                return;
+            }
+            let _ = answer.try_send(value);
+        }
+        // Dropping the reply channel rejects an unanswered prompt.
+        pairing.prompt = None;
+        pairing.input = None;
+        pairing.invalid = false;
+        cx.notify();
+    }
+
+    fn pairing_panel(
+        &self,
+        pairing: &Pairing,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Div {
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(format!("Pairing with {}", pairing.name));
+        if pairing
+            .prompt
+            .as_ref()
+            .is_none_or(|prompt| prompt.answer.is_none())
+        {
+            if let Some(prompt) = &pairing.prompt {
+                panel = panel.child(prompt.message.clone());
+            }
+            if pairing.prompts.is_closed() {
+                return panel.child("Cancelling pairing…");
+            }
+            return panel.child(controls::projective_press(
+                controls::projective_ghost("cancel-pairing", tokens, ControlState::Resting)
+                    .child(controls::press_content("Cancel pairing", tokens))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        if let Some(pairing) = &view.pairing {
+                            pairing.prompts.close();
+                        }
+                        cx.notify();
+                    })),
+                tokens,
+            ));
+        }
+        let Some(prompt) = &pairing.prompt else {
+            return panel;
+        };
+        panel = panel.child(prompt.message.clone());
+        if let Some(input) = &pairing.input {
+            let focused = input.read(cx).focus_handle(cx).is_focused(window);
+            panel = panel.child(
+                controls::field(
+                    gpui_kit::ElementId::View(input.entity_id()),
+                    focused,
+                    tokens,
+                )
+                .w_full()
+                .child(Input::new(input).appearance(false).w_full()),
+            );
+        }
+        if pairing.invalid {
+            panel = panel.child("Check the code and try again.");
+        }
+        if prompt.answer.is_some() {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(controls::projective_press(
+                        controls::projective_ghost(
+                            "decline-pairing",
+                            tokens,
+                            ControlState::Resting,
+                        )
+                        .child(controls::press_content("Decline", tokens))
+                        .on_click(cx.listener(|view, _, _, cx| view.answer_pairing(false, cx))),
+                        tokens,
+                    ))
+                    .child(
+                        controls::droplet_button(
+                            "confirm-pairing",
+                            "Confirm",
+                            controls::Tone::Accent,
+                            tokens,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| view.answer_pairing(true, cx))),
+                    ),
+            );
+        }
+        panel
+    }
+
+    fn bluetooth_devices(
+        &self,
+        state: &quick_controls::State,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        use quick_controls::{Action, DeviceAction, RadioOrPower};
+
+        let enabled = !self.quick_pending;
+        let scan = controls::projective_ghost("scan-bluetooth", tokens, ControlState::Resting)
+            .child(controls::press_content("Scan for devices", tokens))
+            .when(enabled, |button| {
+                button.on_click(cx.listener(|view, _, _, cx| {
+                    view.request_quick_controls(Some(Action::RadioOrPower(RadioOrPower::Scan)), cx);
+                }))
+            });
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(controls::maybe_projective_press(scan, tokens, enabled));
+        if enabled && state.devices.is_empty() {
+            list = list.child("No Bluetooth devices found");
+        }
+        for device in &state.devices {
+            let (label, action) = if device.connected {
+                ("Disconnect", Some(DeviceAction::Disconnect))
+            } else if device.paired {
+                ("Connect", Some(DeviceAction::Connect))
+            } else {
+                ("Pair", None)
+            };
+            let path = device.path.clone();
+            let name = device.name.clone();
+            let row = controls::projective_ghost(
+                format!("bluetooth-{}", path.as_str()),
+                tokens,
+                ControlState::Resting,
+            )
+            .w_full()
+            .justify_between()
+            .gap_2()
+            .aria_label(format!("{label} {}", device.name))
+            .child(controls::press_content(
+                div()
+                    .min_w(px(0.))
+                    .flex_1()
+                    .truncate()
+                    .child(device.name.clone()),
+                tokens,
+            ))
+            .child(controls::press_content(label, tokens))
+            .when(enabled, |button| {
+                button.on_click(cx.listener(move |view, _, _, cx| {
+                    let Some(action) = action else {
+                        view.pair(path.clone(), name.clone(), cx);
+                        return;
+                    };
+                    view.request_quick_controls(
+                        Some(Action::RadioOrPower(RadioOrPower::Device(
+                            path.clone(),
+                            action,
+                        ))),
+                        cx,
+                    );
+                }))
+            });
+            list = list.child(controls::maybe_projective_press(row, tokens, enabled));
+        }
+        list
+    }
+
+    fn quick_controls(
+        &self,
+        window: &Window,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let (_, _, secondary) = materials::frost_palette(tokens);
         let list = div()
             .id("system-quick-controls")
@@ -974,12 +1276,16 @@ impl SystemMenu {
         // view.
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
         let mut list = controls::reveal_focus(list, &self.scrolls.quick_controls);
+        if let Some(pairing) = &self.pairing {
+            return list.child(self.pairing_panel(pairing, tokens, window, cx));
+        }
         if let Some(state) = &self.quick_controls {
             let pending = self.quick_pending;
-            for (id, label, enabled) in [
-                ("wifi", "Wi-Fi", state.wifi),
-                ("bluetooth", "Bluetooth", state.bluetooth),
-            ] {
+            if let Some((id, label, enabled)) = match self.device_page {
+                DevicePage::Wifi => Some(("wifi", "Wi-Fi", state.wifi)),
+                DevicePage::Bluetooth => Some(("bluetooth", "Bluetooth", state.bluetooth)),
+                _ => None,
+            } {
                 let value = match enabled {
                     Some(true) if id == "wifi" => match &self.shell.read(cx).network_status {
                         NetworkStatus::Connected {
@@ -988,10 +1294,14 @@ impl SystemMenu {
                         } => format!("{name} · {strength}%"),
                         _ => "On".into(),
                     },
-                    Some(true) => match state.bluetooth_connected {
-                        Some(count) => format!("{count} connected"),
-                        None => "On".into(),
-                    },
+                    Some(true) => format!(
+                        "{} connected",
+                        state
+                            .devices
+                            .iter()
+                            .filter(|device| device.connected)
+                            .count()
+                    ),
                     Some(false) => "Off".into(),
                     None => "Unavailable".into(),
                 };
@@ -1036,56 +1346,63 @@ impl SystemMenu {
                     tokens,
                     enabled.is_some() && !pending && (id != "wifi" || !self.devices.wifi_pending()),
                 ));
+                if id == "wifi" && enabled == Some(true) {
+                    list = list.child(self.wifi_controls(tokens, cx));
+                }
             }
-            if state.wifi == Some(true) {
-                list = list.child(self.wifi_controls(tokens, cx));
+            if self.device_page == DevicePage::Sound {
+                return list.child(self.audio_controls(tokens, cx));
             }
-            list = list.child(self.audio_controls(tokens, cx));
-            list = list.child(div().mt_2().text_color(secondary).child("Power profile"));
-            if state.profiles.is_empty() && !pending {
-                list = list.child(
-                    div()
-                        .text_color(secondary)
-                        .child("Power profiles unavailable"),
-                );
+            if self.device_page == DevicePage::Bluetooth && state.bluetooth == Some(true) {
+                list = list.child(self.bluetooth_devices(state, tokens, cx));
             }
-            for profile in &state.profiles {
-                let name = match profile.as_str() {
-                    "balanced" => "Balanced",
-                    "power-saver" => "Power Saver",
-                    "performance" => "Performance",
-                    _ => profile,
-                };
-                let selected = state.power.as_ref() == Some(profile);
-                let profile_id = profile.clone();
-                list = list.child(controls::maybe_projective_press(
-                    controls::projective_ghost(
-                        format!("power-{profile}"),
+            if self.device_page == DevicePage::Power {
+                list = list.child(div().mt_2().text_color(secondary).child("Power profile"));
+                if state.profiles.is_empty() && !pending {
+                    list = list.child(
+                        div()
+                            .text_color(secondary)
+                            .child("Power profiles unavailable"),
+                    );
+                }
+                for profile in &state.profiles {
+                    let name = match profile.as_str() {
+                        "balanced" => "Balanced",
+                        "power-saver" => "Power Saver",
+                        "performance" => "Performance",
+                        _ => profile,
+                    };
+                    let selected = state.power.as_ref() == Some(profile);
+                    let profile_id = profile.clone();
+                    list = list.child(controls::maybe_projective_press(
+                        controls::projective_ghost(
+                            format!("power-{profile}"),
+                            tokens,
+                            if selected {
+                                ControlState::Selected
+                            } else {
+                                ControlState::Resting
+                            },
+                        )
+                        .aria_selected(selected)
+                        .w_full()
+                        .justify_between()
+                        .child(controls::press_content(name.to_owned(), tokens))
+                        .children(selected.then(|| controls::press_content("Active", tokens)))
+                        .when(!selected && !pending, |button| {
+                            button.on_click(cx.listener(move |view, _, _, cx| {
+                                view.request_quick_controls(
+                                    Some(quick_controls::Action::RadioOrPower(
+                                        quick_controls::RadioOrPower::Power(profile_id.clone()),
+                                    )),
+                                    cx,
+                                );
+                            }))
+                        }),
                         tokens,
-                        if selected {
-                            ControlState::Selected
-                        } else {
-                            ControlState::Resting
-                        },
-                    )
-                    .aria_selected(selected)
-                    .w_full()
-                    .justify_between()
-                    .child(controls::press_content(name.to_owned(), tokens))
-                    .children(selected.then(|| controls::press_content("Active", tokens)))
-                    .when(!selected && !pending, |button| {
-                        button.on_click(cx.listener(move |view, _, _, cx| {
-                            view.request_quick_controls(
-                                Some(quick_controls::Action::RadioOrPower(
-                                    quick_controls::RadioOrPower::Power(profile_id.clone()),
-                                )),
-                                cx,
-                            );
-                        }))
-                    }),
-                    tokens,
-                    !selected && !pending,
-                ));
+                        !selected && !pending,
+                    ));
+                }
             }
         }
         if self.quick_pending {
@@ -1098,8 +1415,12 @@ impl SystemMenu {
         if let Some(error) = &self.quick_error {
             list = list.child(div().text_color(secondary).child(error.to_string()));
         }
-        list.child(self.session_actions(tokens, cx))
-            .child(self.system_power_actions(tokens, cx))
+        if self.device_page == DevicePage::Power {
+            list = list
+                .child(self.session_actions(tokens, cx))
+                .child(self.system_power_actions(tokens, cx));
+        }
+        list
     }
 
     fn session_actions(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
@@ -1359,7 +1680,23 @@ impl SystemMenu {
     fn shortcuts_and_tray(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
         let (_, ink, _) = materials::frost_palette(tokens);
         let shell = self.shell.read(cx);
-        let mut row = div()
+        let mut devices = div().flex().flex_wrap().items_center().gap_1();
+        for (id, page) in [
+            ("show-wifi", DevicePage::Wifi),
+            ("show-bluetooth", DevicePage::Bluetooth),
+            ("show-sound", DevicePage::Sound),
+            ("show-quick-controls", DevicePage::Power),
+        ] {
+            devices = devices.child(emerge::trigger(
+                id,
+                controls::projective_ghost(id, tokens, ControlState::Resting)
+                    .child(controls::press_content(page.title(), tokens)),
+                tokens,
+                cx,
+                move |view, bounds, _, cx| view.open_quick_controls(page, bounds, cx),
+            ));
+        }
+        let tools = div()
             .flex()
             .flex_wrap()
             .items_center()
@@ -1372,34 +1709,50 @@ impl SystemMenu {
                 tokens,
                 cx,
                 |view, bounds, _, cx| view.open_sensors(bounds, cx),
+            ))
+            .child(emerge::trigger(
+                "show-capture-tools",
+                controls::projective_ghost("show-capture-tools", tokens, ControlState::Resting)
+                    .child(controls::press_content(
+                        if matches!(
+                            shell.screenshot_job,
+                            Some(capture_tools::CaptureJob::Recording { .. })
+                        ) {
+                            "Screen Recording"
+                        } else {
+                            "Screen Capture"
+                        },
+                        tokens,
+                    )),
+                tokens,
+                cx,
+                |view, bounds, _, cx| {
+                    view.page_motion =
+                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                    view.open_capture_tools(cx);
+                },
+            ))
+            .child(emerge::trigger(
+                "show-accessibility",
+                controls::projective_ghost("show-accessibility", tokens, ControlState::Resting)
+                    .child(controls::press_content("Accessibility", tokens)),
+                tokens,
+                cx,
+                |view, bounds, window, cx| {
+                    view.open_settings(window, cx);
+                    if let Some(settings) = &view.settings {
+                        settings.update(cx, |settings, cx| settings.open_appearance(cx));
+                    }
+                    view.page_motion =
+                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                    cx.notify();
+                },
             ));
-        row = row.child(emerge::trigger(
-            "show-quick-controls",
-            controls::projective_ghost("show-quick-controls", tokens, ControlState::Resting)
-                .child(controls::press_content("Connections & power", tokens)),
-            tokens,
-            cx,
-            |view, bounds, _, cx| view.open_quick_controls(bounds, cx),
-        ));
-        row = row.child(emerge::trigger(
-            "show-accessibility",
-            controls::projective_ghost("show-accessibility", tokens, ControlState::Resting)
-                .child(controls::press_content("Accessibility", tokens)),
-            tokens,
-            cx,
-            |view, bounds, window, cx| {
-                view.open_settings(window, cx);
-                if let Some(settings) = &view.settings {
-                    settings.update(cx, |settings, cx| settings.open_appearance(cx));
-                }
-                view.page_motion =
-                    emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
-                cx.notify();
-            },
-        ));
+
+        let row = div().flex().flex_wrap().items_center().gap_1();
         let awake = shell.keep_awake.is_some();
         let pending = shell.keep_awake_pending;
-        row = row.child(controls::projective_press(
+        let awake_row = row.child(controls::projective_press(
             controls::projective_ghost("keep-awake", tokens, ControlState::Resting)
                 .gap_2()
                 .role(Role::Switch)
@@ -1430,6 +1783,8 @@ impl SystemMenu {
                 })),
             tokens,
         ));
+
+        let mut row = div().flex().flex_wrap().items_center().gap_1();
         for (id, label, symbol) in [
             ("settings", "Settings", IconName::Settings),
             ("information", "Information", IconName::Info),
@@ -1469,7 +1824,17 @@ impl SystemMenu {
                 },
             ));
         }
-        if shell.shell_config.shell.show_tray {
+        let mut groups = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(devices)
+            .child(tools)
+            .child(awake_row)
+            .child(row);
+        if shell.shell_config.shell.show_tray && shell.tray_dock.trays().any(|entry| entry.visible)
+        {
+            let mut row = div().flex().flex_wrap().items_center().gap_1();
             for entry in shell.tray_dock.trays().filter(|entry| entry.visible) {
                 let identity = entry.identity();
                 let title = entry
@@ -1515,8 +1880,9 @@ impl SystemMenu {
                     tokens,
                 ));
             }
+            groups = groups.child(row);
         }
-        row
+        groups
     }
 
     fn tray_menu(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
@@ -1788,24 +2154,46 @@ impl SystemMenu {
                         cx.notify();
                     }))
             });
-        controls::level_well(name, tokens)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_shrink_0().child(icon(symbol, ink)))
-                    .child(div().flex_1().min_w(px(0.)).truncate().child(title))
-                    .child(div().flex_shrink_0().text_color(secondary).child(label)),
-            )
-            .children(unavailable.map(|error| {
-                div()
-                    .text_size(px(11.))
-                    .text_color(secondary)
-                    .truncate()
-                    .child(error)
-            }))
-            .child(slider)
+        let page_label = match control {
+            Control::Volume => "Open sound settings",
+            Control::Brightness => "Open display settings",
+        };
+        let well = controls::block_panel_press(controls::level_well(name.clone(), tokens));
+        let header =
+            controls::projective_ghost(format!("{name}-settings"), tokens, ControlState::Resting)
+                .aria_label(page_label)
+                .w_full()
+                .gap_2()
+                .child(div().flex_shrink_0().child(icon(symbol, ink)))
+                .child(div().flex_1().min_w(px(0.)).truncate().child(title))
+                .child(div().flex_shrink_0().text_color(secondary).child(label))
+                .child(icon(IconName::ChevronRight, secondary));
+        well.child(emerge::trigger(
+            &format!("{name}-details"),
+            header,
+            tokens,
+            cx,
+            move |view, bounds, window, cx| match control {
+                Control::Volume => view.open_quick_controls(DevicePage::Sound, bounds, cx),
+                Control::Brightness => {
+                    view.open_settings(window, cx);
+                    if let Some(settings) = &view.settings {
+                        settings.update(cx, |panel, cx| panel.open_displays(cx));
+                    }
+                    view.page_motion =
+                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                    cx.notify();
+                }
+            },
+        ))
+        .children(unavailable.map(|error| {
+            div()
+                .text_size(px(11.))
+                .text_color(secondary)
+                .truncate()
+                .child(error)
+        }))
+        .child(slider)
     }
 }
 
@@ -1823,6 +2211,17 @@ fn sensor_size(bytes: u64) -> String {
 
 impl Render for SystemMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(pairing) = &mut self.pairing
+            && pairing
+                .prompt
+                .as_ref()
+                .is_some_and(|prompt| prompt.input.is_some())
+            && pairing.input.is_none()
+        {
+            let input = cx.new(|cx| InputState::new(window, cx).masked(true));
+            input.update(cx, |state, cx| state.focus(window, cx));
+            pairing.input = Some(input);
+        }
         // Opening a page removes the control that had focus. The menu takes
         // focus back, so Tab and Escape still reach it.
         if !self.focus.contains_focused(window, cx) {
@@ -1907,6 +2306,10 @@ impl Render for SystemMenu {
                             IconName::Bell
                         } else if showing_calendar {
                             IconName::Calendar
+                        } else if showing_capture {
+                            IconName::Camera
+                        } else if showing_quick_controls {
+                            self.device_page.icon()
                         } else if showing_clipboard {
                             IconName::Clipboard
                         } else if showing_settings {
@@ -1939,7 +2342,7 @@ impl Render for SystemMenu {
                             } else if showing_information {
                                 "Information".to_owned()
                             } else if showing_quick_controls {
-                                "Connections & power".to_owned()
+                                self.device_page.title().to_owned()
                             } else if showing_sensors {
                                 "System sensors".to_owned()
                             } else if showing_notifications {
@@ -2029,7 +2432,7 @@ impl Render for SystemMenu {
                 )
             })
             .when(showing_quick_controls, |menu| {
-                menu.child(self.quick_controls(&tokens, cx))
+                menu.child(self.quick_controls(window, &tokens, cx))
             })
             .children(sensor_panel)
             .when_some(self.calendar.as_ref(), |menu, calendar| {
@@ -2082,33 +2485,6 @@ impl Render for SystemMenu {
                         },
                     ))
                     .children(show_volume.then(|| self.row(Control::Volume, None, &tokens, cx)))
-                    .child(emerge::trigger(
-                        "show-capture-tools",
-                        controls::projective_ghost(
-                            "show-capture-tools",
-                            &tokens,
-                            ControlState::Resting,
-                        )
-                        .child(controls::press_content(
-                            if matches!(
-                                self.shell.read(cx).screenshot_job,
-                                Some(capture_tools::CaptureJob::Recording { .. })
-                            ) {
-                                "Screen Recording"
-                            } else {
-                                "Screen Capture"
-                            },
-                            &tokens,
-                        )),
-                        &tokens,
-                        cx,
-                        |view, bounds, _, cx| {
-                            view.page_motion = emerge::Emerge::new(Some(
-                                view.motion.local_origin(bounds.center()),
-                            ));
-                            view.open_capture_tools(cx);
-                        },
-                    ))
                     .children(
                         outputs
                             .iter()
@@ -2142,6 +2518,37 @@ mod tests {
 
     use super::*;
     use gpui_kit::point;
+
+    #[test]
+    fn test_ui_system_menu_pairing_drop_cancels_and_rejects_prompt() -> Result<()> {
+        // -- Setup & Fixtures
+        let (sender, prompts) = async_channel::bounded(1);
+        let receiver = prompts.clone();
+        let (answer, response) = async_channel::bounded(1);
+        let pairing = Pairing {
+            prompts,
+            name: "Headphones".into(),
+            prompt: Some(Prompt {
+                message: "Confirm pairing".into(),
+                input: None,
+                answer: Some(answer),
+            }),
+            input: None,
+            invalid: false,
+        };
+
+        // -- Exec
+        drop(pairing);
+
+        // -- Check
+        assert!(sender.is_closed());
+        assert!(receiver.is_closed());
+        assert!(matches!(
+            response.try_recv(),
+            Err(async_channel::TryRecvError::Closed)
+        ));
+        Ok(())
+    }
 
     #[test]
     fn test_ui_system_menu_sensor_indicators_omit_missing_readings() -> Result<()> {
