@@ -3,7 +3,7 @@
 rshell draws every colour, radius, spacing, shadow, and motion value from one token set: the values of the [Meniscus design language](design/meniscus/meniscus-design-language.md). Two files change how it looks, and both live in `$XDG_CONFIG_HOME/rshell/` (usually `~/.config/rshell/`):
 
 - `tokens.toml` overrides any token. rshell reads it at startup.
-- The `appearance` section of `shell.json` holds three tuning settings, which Settings > Appearance also edits.
+- The `appearance` section of `shell.json` holds runtime appearance settings, which Settings > Appearance also edits.
 
 ## `tokens.toml`
 
@@ -126,8 +126,12 @@ The bar is within the blur's reach of every panel that opens under it: the syste
 
 ## `shell.json` appearance settings
 
+Under Settings > Appearance, select a named swatch or enter a custom colour and choose Apply Appearance. Theme or an empty field removes the manual choice. The wallpaper switch uses the image colour when available and keeps the manual choice as a fallback. Choosing a swatch turns off the switch. See [Meniscus §5.1](design/meniscus/meniscus-design-language.md#51-colour-rcode) for the palette. Use `tokens.toml` for individual theme roles.
+
 | Key | Value | Default |
 |---|---|---|
+| `accent` | opaque hex colour such as `"#009192"` | omitted (theme) |
+| `wallpaper_accent` | boolean | `false` |
 | `glass_opacity` | `"auto"` or a whole percent from 0 to 100 | `"auto"` |
 | `frost_opacity` | `"auto"` or a whole percent from 0 to 100 | `"auto"` |
 | `min_corner_radius` | `"auto"` or whole px from 0 to 14 | `"auto"` |

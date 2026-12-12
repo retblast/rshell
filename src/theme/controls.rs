@@ -202,7 +202,7 @@ pub fn focus_rings(shape: FocusShape, tokens: &Tokens) -> Vec<Ring> {
     let resolve = |token: FocusRing| Ring {
         width: token.width,
         gap: token.gap,
-        color: to_rgba(tokens.accent.with_opacity(token.opacity)),
+        color: to_rgba(tokens.focus.color.with_opacity(token.opacity)),
     };
     match shape {
         FocusShape::Rectangle => {

@@ -312,6 +312,9 @@ impl Tokens {
     }
 
     pub fn set_preferences(&mut self, preferences: Preferences) {
+        if self.preferences == preferences {
+            return;
+        }
         *self = Self::resolve(
             self.meniscus,
             preferences,
@@ -322,6 +325,9 @@ impl Tokens {
 
     /// Take the accent from the wallpaper, or restore the token accent with `None`.
     pub fn set_wallpaper_accent(&mut self, accent: Option<Color>) {
+        if self.wallpaper_accent == accent {
+            return;
+        }
         *self = Self::resolve(self.meniscus, self.preferences, accent, self.backdrop);
     }
 
@@ -362,11 +368,40 @@ impl Tokens {
             motion,
             ..
         } = meniscus;
-        let accent = wallpaper_accent.unwrap_or(colors.accent);
-        let (accent_ink, droplet_body) = match wallpaper_accent {
-            Some(color) => wallpaper_droplet(color, colors.paper),
+        let selected = wallpaper_accent.or(preferences.accent);
+        let accent = selected.unwrap_or(colors.accent);
+        let mut colors = colors;
+        let mut controls = controls;
+        let (accent_ink, droplet_body) = match selected {
+            Some(color) => {
+                accent_droplet(color, colors.paper).unwrap_or((colors.accent_ink, droplet.body))
+            }
             None => (colors.accent_ink, droplet.body),
         };
+        // Derive related roles from the original palette on every change.
+        // Preserve semantic inks and keep the original theme for a reset.
+        if selected.is_some() {
+            colors.accent = accent;
+            colors.accent_ink = accent_ink;
+            colors.selection = droplet_body;
+            colors.current_line = colors.paper.mix(accent, 0.06);
+            if !preferences.high_contrast {
+                let segment = &mut controls.segmented;
+                let face = Color::white().mix(accent, 0.08);
+                segment.chosen = Color {
+                    alpha: segment.chosen.alpha,
+                    ..face
+                };
+                let candidate = accent_ink.mix(colors.ink, 0.45);
+                segment.ink = if candidate.contrast_ratio(segment.chosen.over(Color::black()))
+                    >= MIN_TEXT_CONTRAST
+                {
+                    candidate
+                } else {
+                    colors.ink
+                };
+            }
+        }
         if let Some(minimum) = preferences.min_corner_radius {
             radii.minimum = f32::from(minimum);
         }
@@ -438,9 +473,17 @@ impl Tokens {
                     })
             });
         let accent_mark = if mark_stands_out { accent } else { colors.ink };
+        let focus_color = if accent.contrast_ratio(colors.paper) >= MIN_MARK_CONTRAST {
+            accent
+        } else {
+            accent_ink
+        };
         // A selection hug is drawn on frost, so the frost over the backdrop
         // is what shows through it. Its tint rises until the accent ink in
         // use reads, and it turns solid with the frost under it.
+        if selected.is_some() && !solid {
+            hug.tint_with(accent, 0.06, &[accent_ink]);
+        }
         hug.inks = vec![accent_ink];
         let on_frost = Backdrop {
             darkest: frost_fill.over(backdrop.darkest),
@@ -506,8 +549,8 @@ impl Tokens {
                 text: colors.ink_inverse,
             },
             focus: FocusToken {
-                color: accent,
-                ring: accent.with_opacity(controls.focus.opacity),
+                color: focus_color,
+                ring: focus_color.with_opacity(controls.focus.opacity),
                 width: controls.focus.width,
                 gap: controls.focus.gap,
             },
@@ -705,17 +748,20 @@ impl Translucent {
 ///
 /// The body is the accent lifted toward white. The ink starts as the accent
 /// and darkens until it reads on both the body and paper.
-fn wallpaper_droplet(accent: Color, paper: Color) -> (Color, Color) {
+fn accent_droplet(accent: Color, paper: Color) -> Option<(Color, Color)> {
     let tint = |channel| (u16::from(channel) / 5 + 204) as u8;
     let body = Color::from_rgb(tint(accent.red), tint(accent.green), tint(accent.blue));
     let mut ink = accent;
     while ink.contrast_ratio(body) < MIN_TEXT_CONTRAST
         || ink.contrast_ratio(paper) < MIN_TEXT_CONTRAST
     {
+        if ink == Color::black() {
+            return None;
+        }
         let darken = |channel| (u16::from(channel) * 3 / 4) as u8;
         ink = Color::from_rgb(darken(ink.red), darken(ink.green), darken(ink.blue));
     }
-    (ink, body)
+    Some((ink, body))
 }
 
 // endregion: --- Support
@@ -892,6 +938,41 @@ mod tests {
     }
 
     #[test]
+    fn test_theme_tokens_manual_accent_coordinates_selection_and_restores_after_wallpaper()
+    -> Result<()> {
+        // -- Setup & Fixtures
+        let theme = Meniscus::default();
+        assert_eq!(accent_droplet(Color::white(), Color::black()), None);
+        for (_, accent) in Palette::ACCENTS {
+            let mut tokens = Tokens::new(
+                theme,
+                Preferences {
+                    accent: Some(accent),
+                    ..Preferences::default()
+                },
+            );
+            let manual = tokens.controls.segmented;
+
+            // -- Exec & Check
+            assert_eq!(tokens.accent, accent);
+            assert_eq!(tokens.colors.selection, tokens.droplet.background);
+            assert_eq!(tokens.colors.danger, theme.colors.danger);
+            assert!(
+                manual
+                    .ink
+                    .contrast_ratio(manual.chosen.over(Color::black()))
+                    >= MIN_TEXT_CONTRAST
+            );
+            tokens.set_wallpaper_accent(Some(Color::white()));
+            assert_eq!(tokens.accent, Color::white());
+            tokens.set_wallpaper_accent(None);
+            assert_eq!(tokens.controls.segmented, manual);
+            assert_eq!(tokens.accent, accent);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn test_theme_tokens_set_wallpaper_accent_keeps_ink_readable_and_restores_default() -> Result<()>
     {
         // -- Setup & Fixtures
@@ -900,7 +981,8 @@ mod tests {
 
         // -- Exec & Check
         tokens.set_wallpaper_accent(Some(color));
-        assert_eq!(tokens.focus.color, color);
+        assert_eq!(tokens.accent, color);
+        assert!(tokens.focus.color.contrast_ratio(tokens.paper.background) >= MIN_MARK_CONTRAST);
         let base = Tokens::default();
         assert_ne!(tokens.ambient.background, base.ambient.background);
         assert_ne!(tokens.utility.background, base.utility.background);

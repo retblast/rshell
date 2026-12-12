@@ -722,6 +722,20 @@ pub struct Slider {
 
 // region:    --- Defaults
 
+impl Palette {
+    /// Named choices in Settings. Meniscus §5.1 also permits custom sRGB.
+    pub const ACCENTS: [(&str, Color); 8] = [
+        ("Blue", Color::from_rgb(0x35, 0x84, 0xE4)),
+        ("Teal", Color::from_rgb(0x00, 0x91, 0x92)),
+        ("Green", Color::from_rgb(0x32, 0x96, 0x52)),
+        ("Amber", Color::from_rgb(0xD5, 0x8D, 0x13)),
+        ("Orange", Color::from_rgb(0xD0, 0x4C, 0x25)),
+        ("Rose", Color::from_rgb(0xCE, 0x47, 0x74)),
+        ("Violet", Color::from_rgb(0x85, 0x5C, 0xD6)),
+        ("Slate", Color::from_rgb(0x60, 0x73, 0x86)),
+    ];
+}
+
 impl Default for Palette {
     fn default() -> Self {
         Self {
@@ -734,7 +748,7 @@ impl Default for Palette {
             ink_glass: Color::from_rgb(0x4B, 0x50, 0x52),
             ink_glass_2: Color::from_rgb(0x6E, 0x72, 0x74),
             ink_inverse: Color::white(),
-            accent: Color::from_rgb(0x35, 0x84, 0xE4),
+            accent: Self::ACCENTS[0].1,
             accent_ink: Color::from_rgb(0x1A, 0x5F, 0xB4),
             selection: Color::from_rgb(0xD4, 0xE3, 0xF6),
             current_line: Color::from_rgb(0xF1, 0xF6, 0xFC),

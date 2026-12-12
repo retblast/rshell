@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use crate::theme::{Opacity, Preferences};
+use crate::theme::{Color, Opacity, Preferences};
 
 /// The largest `min_corner_radius` in px: the container radius.
 pub const MAX_MIN_CORNER_RADIUS: u8 = 14;
@@ -67,6 +67,10 @@ pub struct AppearanceSettings {
     /// Suppress non-essential motion.
     pub reduced_motion: bool,
     pub wallpaper_accent: bool,
+
+    /// A manual accent overrides the theme when no wallpaper accent is active.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<Color>,
 
     /// Add a soft halo under the pointer on translucent surfaces.
     pub cursor_halo: bool,
@@ -142,6 +146,7 @@ impl AppearanceSettings {
             power_saver: preferences.power_saver,
             reduced_motion: preferences.reduced_motion,
             wallpaper_accent: false,
+            accent: preferences.accent,
             cursor_halo: preferences.cursor_halo,
             glass_opacity: knob(preferences.glass_opacity.map(u8::from)),
             frost_opacity: knob(preferences.frost_opacity.map(u8::from)),
@@ -152,6 +157,7 @@ impl AppearanceSettings {
     /// Build the theme preferences from the appearance settings.
     pub fn to_preferences(self) -> Preferences {
         Preferences {
+            accent: self.accent,
             reduced_transparency: self.reduced_transparency,
             high_contrast: self.high_contrast,
             power_saver: self.power_saver,
@@ -165,6 +171,9 @@ impl AppearanceSettings {
 
     /// Validate the tuning settings.
     pub fn validate(&self) -> crate::Result<()> {
+        if self.accent.is_some_and(|color| color.alpha != 255) {
+            return Err("Accent must be an opaque #RRGGBB colour".into());
+        }
         self.glass_opacity.validate("glass opacity", 100)?;
         self.frost_opacity.validate("frost opacity", 100)?;
         self.min_corner_radius
@@ -435,6 +444,23 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn test_services_shell_config_appearance_accent_round_trip() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut appearance: AppearanceSettings = serde_json::from_str("{}")?;
+        assert_eq!(appearance.accent, None);
+
+        // -- Exec & Check
+        appearance.accent = Some("#A04D72".parse()?);
+        let saved = serde_json::to_string(&appearance)?;
+        assert!(saved.contains("#A04D72"));
+        let restored: AppearanceSettings = serde_json::from_str(&saved)?;
+        assert_eq!(restored.to_preferences().accent, appearance.accent);
+        appearance.accent = Some("#12345600".parse()?);
+        assert!(appearance.validate().is_err());
+        Ok(())
+    }
+
+    #[test]
     fn test_services_shell_config_validate_default_is_valid() -> Result<()> {
         // -- Setup & Fixtures
         let config = ShellConfig::default();
@@ -635,6 +661,7 @@ mod tests {
     fn test_services_shell_config_from_preferences_round_trips() -> Result<()> {
         // -- Setup & Fixtures
         let preferences = Preferences {
+            accent: Some("#4979AF".parse()?),
             reduced_transparency: true,
             high_contrast: false,
             power_saver: true,

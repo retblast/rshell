@@ -42,6 +42,7 @@ pub(in crate::ui) struct SettingsPanel {
     static_path_state: Entity<gpui_kit::component::input::InputState>,
     slideshow_folder_state: Entity<gpui_kit::component::input::InputState>,
     interval_state: Entity<gpui_kit::component::input::InputState>,
+    accent_state: Entity<gpui_kit::component::input::InputState>,
     bar_output_state: Entity<gpui_kit::component::input::InputState>,
 
     /// The pending wallpaper fit.
@@ -105,6 +106,15 @@ impl SettingsPanel {
             gpui_kit::component::input::InputState::new(window, cx)
                 .default_value(settings.interval_seconds.to_string())
         });
+        let accent_state = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).default_value(
+                config
+                    .appearance
+                    .accent
+                    .map(|color| color.to_string())
+                    .unwrap_or_default(),
+            )
+        });
         let bar_output_state = cx.new(|cx| {
             gpui_kit::component::input::InputState::new(window, cx)
                 .default_value(config.shell.bar_output.clone().unwrap_or_default())
@@ -153,6 +163,7 @@ impl SettingsPanel {
             static_path_state,
             slideshow_folder_state,
             interval_state,
+            accent_state,
             bar_output_state,
             wallpaper_fit: settings.fit,
             wallpaper_mode: settings.mode,
@@ -412,7 +423,9 @@ impl Render for SettingsPanel {
 
         let body: gpui_kit::AnyElement = match self.page {
             SettingsPage::Wallpaper => self.wallpaper_page(&tokens, window, cx).into_any_element(),
-            SettingsPage::Appearance => self.appearance_page(&tokens, cx).into_any_element(),
+            SettingsPage::Appearance => {
+                self.appearance_page(&tokens, window, cx).into_any_element()
+            }
             SettingsPage::Shell => self.shell_page(&tokens, cx).into_any_element(),
             SettingsPage::Displays => self.displays_page(&tokens, window, cx).into_any_element(),
             SettingsPage::DefaultApps => self.default_apps.clone().into_any_element(),
@@ -902,13 +915,78 @@ impl SettingsPanel {
     }
 
     /// The Appearance page. It owns the material preferences.
+    fn accent_choices(&self, tokens: &Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let value = self.accent_state.read(cx).value();
+        let mut group = div()
+            .id("accent-choices")
+            .role(Role::RadioGroup)
+            .aria_label("Accent colour")
+            .flex()
+            .flex_wrap()
+            .gap_1();
+        let choices = std::iter::once(("Theme", None)).chain(
+            crate::theme::Palette::ACCENTS
+                .into_iter()
+                .map(|(name, color)| (name, Some(color))),
+        );
+        for (name, color) in choices {
+            let hex = color.map(|color| color.to_string()).unwrap_or_default();
+            let selected =
+                !self.appearance.wallpaper_accent && value.trim().eq_ignore_ascii_case(&hex);
+            let state = if selected {
+                ControlState::Selected
+            } else {
+                ControlState::Resting
+            };
+            let button = controls::projective_ghost(format!("accent-{name}"), tokens, state)
+                .role(Role::RadioButton)
+                .aria_label(name)
+                .aria_toggled(controls::toggled(selected))
+                .on_click(cx.listener(move |panel, _, window, cx| {
+                    panel.appearance.wallpaper_accent = false;
+                    panel
+                        .accent_state
+                        .update(cx, |input, cx| input.set_value(hex.clone(), window, cx));
+                    cx.notify();
+                }))
+                .child(controls::press_content(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(div().size(px(12.)).rounded_full().bg(materials::to_rgba(
+                            color.unwrap_or(tokens.meniscus().colors.accent),
+                        )))
+                        .child(name),
+                    tokens,
+                ));
+            group = group.child(controls::projective_press(button, tokens));
+        }
+        group
+    }
+
     fn appearance_page(
         &mut self,
         tokens: &crate::theme::Tokens,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let (_, ink, secondary) = materials::frost_palette(tokens);
         let on_apply = cx.listener(|panel, _, _, cx| {
+            let value = panel.accent_state.read(cx).value();
+            let hex = value.trim();
+            panel.appearance.accent = if hex.is_empty() {
+                None
+            } else if let Ok(color) = hex.parse::<crate::theme::Color>()
+                && hex.len() == 7
+            {
+                Some(color)
+            } else {
+                panel.status =
+                    Some("Enter a colour as #RRGGBB or leave it empty for the theme.".into());
+                cx.notify();
+                return;
+            };
             panel.apply_pending_config(cx);
         });
 
@@ -987,6 +1065,16 @@ impl SettingsPanel {
                 }),
                 tokens,
             ))
+            .child(div().text_color(ink).child("Accent colour"))
+            .child(self.accent_choices(tokens, cx))
+            .child(div().text_color(secondary).text_size(px(13.)).child(
+                if self.appearance.wallpaper_accent {
+                    "Wallpaper fallback (#RRGGBB)"
+                } else {
+                    "Custom colour (#RRGGBB)"
+                },
+            ))
+            .child(text_field(&self.accent_state, tokens, window, cx))
             .child(
                 div()
                     .text_color(secondary)

@@ -275,6 +275,32 @@ fn test_ui_settings_toggle_settings_click_and_key_press_each_flip_a_toggle_and_t
 }
 
 #[gpui_kit::test]
+fn test_ui_settings_appearance_preset_updates_saved_palette(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("settings-accent");
+        let shell = create_shell(cx, &config_path)?;
+        let (menu, panel) = open_settings(cx, &shell)?;
+        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+
+        // -- Exec
+        click_control(&mut menu, "page-appearance")?;
+        scroll_to_control(&mut menu, "accent-Teal")?;
+        click_control(&mut menu, "accent-Teal")?;
+        scroll_to_control(&mut menu, "apply-appearance")?;
+        click_control(&mut menu, "apply-appearance")?;
+
+        // -- Check
+        let teal = "#009192".parse::<crate::theme::Color>()?;
+        assert_eq!(menu.read(|cx| panel.read(cx).appearance.accent), Some(teal));
+        menu.update(|_, cx| shell.update(cx, |shell, cx| shell.toggle_settings(cx)));
+        remove_scenario_files(&config_path);
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
 fn test_ui_settings_toggle_settings_choosing_a_segment_changes_the_setting(
     cx: &mut TestAppContext,
 ) {

@@ -1,12 +1,16 @@
 # Settings panel
 
-Settings is a frosted panel under the right side of the bar, with Wallpaper, Appearance, Shell, and Default Apps pages. A user opens it, changes wallpaper, appearance, and shell options, applies them, and expects the change to take effect at once and to persist in `~/.config/rshell/`.
+Settings is a frosted panel under the right side of the bar, with Wallpaper, Appearance, Displays, Shell, and Default Apps pages. A user opens it, changes wallpaper, appearance, and shell options, applies them, and expects the change to take effect at once and to persist in `~/.config/rshell/`.
 
 ## Sub-features
 
+- `settings-accent` applies a named or custom colour and restores the theme.
+- `settings-accent-invalid` rejects malformed and translucent manual colours without saving.
+- `settings-accent-wallpaper` restores the manual colour after wallpaper mode.
+
 - `settings-open` maps the panel on the Wallpaper page, showing the current wallpaper configuration.
 - `settings-close` removes the panel.
-- `settings-pages` switches between Wallpaper, Appearance, Shell, and Default Apps.
+- `settings-pages` switches between Wallpaper, Appearance, Displays, Shell, and Default Apps.
 - `settings-control` changes an option on a page without applying it: a segment of a segmented control, or a toggle.
 - `settings-keyboard` moves between the controls with Tab and Shift+Tab, shows the focus ring on the control that has the keyboard, and flips a toggle or chooses a segment with Space or Enter.
 - `settings-focus-scroll` scrolls the page to the control that Tab or Shift+Tab reaches when it is not fully visible.
@@ -79,3 +83,12 @@ Preconditions:
 - The `Slideshow folder` field shows only the start of a long path. Choose a folder with a short path, such as one under `$XDG_RUNTIME_DIR`, so the shot shows all of it.
 - Never put the host's `xdg-desktop-portal` on the run's bus. It would show a real chooser on the host desktop.
 - The bar's system-menu button and the controls behind it (Wi-Fi, Bluetooth, power profile, Keep Awake, brightness) act on the real machine through the system bus and sysfs. The run blocks the system bus, so those rows read as unavailable. Never unblock it to exercise them.
+
+## Accent regression
+
+Use a fresh private run with a known wallpaper. Open Settings, click Appearance and scroll to Accent colour. Use the controls in the current screenshot. Do not assume a fixed scroll offset.
+
+1. Choose Teal. Check the selected state and the field value `#009192`. Choose Apply Appearance. Capture the bar, the system menu, an active switch, a selected segment and a level. Verify that they coordinate and that Log Out retains danger ink.
+2. Enter `#7B427D` and apply. Close and reopen Settings. Check that the field retains that value. Use the run’s private config to confirm persistence. Try `#GGGGGG` and `#12345680`. Each must give a visible error and leave the prior setting unchanged.
+3. Enable the wallpaper accent and apply. Verify the colour follows an image with a different accent. Turn the switch off and apply. The manual colour must return. Choose Theme and apply. Verify the theme palette returns.
+4. Repeat with a near-white and near-black colour. Check the focus indicator and text contrast on black and white backdrops. Recheck with reduced transparency and high contrast.
