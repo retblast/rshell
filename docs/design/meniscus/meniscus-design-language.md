@@ -51,8 +51,8 @@ rcodE is the first application of the rule: the editor page, the tabs and the te
 |---|---|
 | Blur | Gaussian σ 26 on whatever is behind the window |
 | Saturation | ×1.25 after blur |
-| Tint | #FAFAF9 at 52% over the whole window |
-| Utility layer | extra #ECEEF2 at 27% (sidebar), so lists sit on a denser, cooler surface |
+| Base tint (§5.1) | #FAFAF9 at 52% over the whole window |
+| Utility layer | extra base tint #ECEEF2 at 27% (sidebar), so lists sit on a denser, cooler surface |
 | Rim | inner 1 px white 70%; outer 1 px black 12% |
 | Edge between glass areas | hairline pair: black 7% beside white 55% |
 | Text on glass | #4B5052 and #6E7274, a step darker than the inks used on paper |
@@ -76,7 +76,7 @@ Paper is never translucent. If a paper surface needs to feel lighter, make it sm
 | Token | Value |
 |---|---|
 | Blur | σ 14 on what is directly behind it, saturation ×1.15 |
-| Tint | #F2F7FC at 50% (menus) or 54% (popovers); dark frost #2E3436 at 90% (tooltips) |
+| Base tint (§5.1) | #FDFFFD at 50% (menus) or 54% (popovers); dark frost #2E3436 at 90% (tooltips) |
 | Rim | white 80% plus black 12% (dark frost: white 18% plus black 35%) |
 | Shadow | σ 16, y +12, black 20%, plus σ 3, y +2, black 16% |
 | Anchoring | a popover opened from a control on a window edge opens inward with a 22×9 nub pointing at the control; the hamburger menu is exempt |
@@ -168,7 +168,11 @@ Ideas we share, as publicly described: a translucent control that sits on top of
 | Danger / success / warning | #C01C28 (wash #F8E3E4) / #1B7D3B / #9A5F10 |
 | Terminal | #242424 with #E4E4E0 text |
 
-Rules: accent is used for *the thing you can act on or the thing that is selected*, never for decoration; **tint on tint** is avoided (a danger wash is never placed on an accent surface); colour is never the only signal (selected rows also hug and go bold; errors also get an icon).
+Light glass, utility glass and light frost take a subtle cast from the active accent. Mix 8% accent into each base tint in sRGB before applying opacity. The default blue (#3584E4) gives frost the desktop preview’s #EDF5FB base layer. When the active accent changes, mix again from the original bases. Use the wallpaper accent when enabled and available. Otherwise use the configured accent.
+
+Keep paper, dark frost and solid accessibility fallbacks unchanged. Keep the base tint if the mix would make required text unreadable even at full opacity. Then check contrast over the actual backdrop.
+
+Reserve full-strength accent for actions and selection. Keep status colours independent. Pair colour with another signal such as a bold label or an error icon.
 
 ### 5.2 Type and icons
 

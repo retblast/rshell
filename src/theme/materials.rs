@@ -571,9 +571,8 @@ pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
     let light = to_rgba(rim.light);
     let dark = to_rgba(rim.dark);
     let well = tokens
-        .meniscus()
-        .glass
-        .tint
+        .ambient
+        .background
         .with_opacity(tokens.controls.lighting.level_well);
     let row = row
         .bg(to_rgba(well))

@@ -32,7 +32,7 @@ When the file has an error, rshell uses the built-in tokens, logs a warning, and
 | Table | Keys |
 |---|---|
 | `[colors]` | `paper`, `paper_tab`, `paper_empty`, `ink`, `ink_2`, `ink_3`, `ink_glass`, `ink_glass_2`, `ink_inverse`, `accent`, `accent_ink`, `selection`, `current_line`, `danger`, `danger_wash`, `success`, `warning`, `terminal`, `terminal_text` |
-| `[glass]` | `tint`, `opacity`, `utility_tint`, `utility_opacity`, `hairline`, `rim = { light, dark }`, `edge = { light, dark }` |
+| `[glass]` | `tint`, `accent_mix`, `opacity`, `utility_tint`, `utility_opacity`, `hairline`, `rim = { light, dark }`, `edge = { light, dark }` |
 | `[paper]` | `edge`, `shadow`, `field_fill`, `field_edge`, `field_inset` (one shadow layer) |
 | `[frost]` | `tint`, `menu_opacity`, `popover_opacity`, `see_through_opacity`, `rim = { light, dark }`, `shadow`, `nub = { width, height }` |
 | `[dark_frost]` | `tint`, `opacity`, `rim = { light, dark }`: the tooltip's material. Its opacity rises until `colors.ink_inverse` reads over the lightest backdrop |
@@ -54,6 +54,8 @@ Use the shared `theme::controls` builders for action buttons, ghost tools, slide
 A button reflects a broad, soft light clipped to its face. A slider thumb keeps a compact highlight. The highlight moves away from the pressed side and follows the tilt until release. Cursor halo is off by default. Turn it on in Settings, then select Apply Appearance. It is stored as `appearance.cursor_halo` in `shell.json`. The halo radius and opacity are independent of the compositor's blur.
 
 rshell draws `frost.shadow` and `frost.rim` around every frost panel and the notification card: the dark rim line just outside the card's outline and the light one just inside it. A panel that opened from a control on the bar or the dock carries the `frost.nub`, which points at that control and may not be taller than it is wide. Each of these layer surfaces is larger than its card by the room the shadow needs, which is two σ of the key layer on every side, moved down by its `y`. With the built-in σ 16 and y 12 that is 32 px at the sides, 20 px above, and 44 px below. The room takes no pointer input and is not blurred.
+
+`glass.accent_mix` sets the percentage of the active accent in light glass, utility glass and light frost. It defaults to 8. Set it to 0 to use the base tints unchanged. This mix affects colour before the contrast check. It does not set opacity.
 
 The selection hug is drawn on frost, so its `opacity` is a minimum like a material's: it rises until the accent ink reads on it at 4.5:1. A toggle's track must fit in a target and hold its knob, a slider's track fits under its droplet thumb and the thumb fits in a target, and a selection, its border, and the focus ring must each show. The top bar's button share is at least the regular panel share. Meniscus controls use the micro motion duration for press depth and the medium duration for segmented selection. Under reduced motion, each crossfades using `motion.reduced`.
 

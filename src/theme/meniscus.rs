@@ -125,6 +125,9 @@ pub struct Glass {
     /// Tint, `#FAFAF9`.
     pub tint: Color,
 
+    /// Active accent in light glass and frost, before opacity (§5.1).
+    pub accent_mix: Opacity,
+
     /// Tint opacity, 52%.
     pub opacity: Opacity,
 
@@ -167,7 +170,7 @@ pub struct Paper {
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Frost {
-    /// Tint, `#F2F7FC`.
+    /// Base tint, `#FDFFFD`.
     pub tint: Color,
 
     /// Tint opacity for menus, 50%.
@@ -280,7 +283,7 @@ pub struct Droplet {
     /// The body gradient on hover, 98% → 64%. *(new)* §4.1
     pub hover_gradient: Gradient,
 
-    /// Layer 1, a tinted droplet's body: a vertical white gradient, 92% → 84%.
+    /// Layer 1, a tinted droplet's body: a vertical white gradient, 92% → 86%.
     ///
     /// A tinted droplet carries a tone's ink, and the thin body of a neutral
     /// droplet lets the darkest backdrop through until the ink no longer
@@ -749,6 +752,7 @@ impl Default for Glass {
     fn default() -> Self {
         Self {
             tint: Color::from_rgb(0xFA, 0xFA, 0xF9),
+            accent_mix: Opacity::from_percent(8),
             opacity: Opacity::from_percent(52),
             utility_tint: Color::from_rgb(0xEC, 0xEE, 0xF2),
             utility_opacity: Opacity::from_percent(27),
@@ -795,7 +799,7 @@ impl Default for Paper {
 impl Default for Frost {
     fn default() -> Self {
         Self {
-            tint: Color::from_rgb(0xF2, 0xF7, 0xFC),
+            tint: Color::from_rgb(0xFD, 0xFF, 0xFD),
             menu_opacity: Opacity::from_percent(50),
             popover_opacity: Opacity::from_percent(54),
             see_through_opacity: Opacity::from_percent(20),
@@ -874,7 +878,7 @@ impl Default for Droplet {
             },
             tinted_gradient: Gradient {
                 top: Opacity::from_percent(92),
-                bottom: Opacity::from_percent(84),
+                bottom: Opacity::from_percent(86),
             },
             tinted_hover_gradient: Gradient {
                 top: Opacity::from_percent(96),

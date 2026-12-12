@@ -376,12 +376,18 @@ impl Tokens {
         // need it. Power saving keeps the tint and only drops the blur.
         let solid = preferences.reduced_transparency || preferences.high_contrast;
         let [
-            ambient,
-            utility,
-            frost_material,
+            mut ambient,
+            mut utility,
+            mut frost_material,
             mut hug,
             dark_frost_material,
         ] = translucents(&meniscus, preferences);
+        if !solid {
+            let mix = f32::from(glass.accent_mix.percent()) / 100.;
+            ambient.tint_with(accent, mix, &[colors.ink]);
+            utility.tint_with(accent, mix, &[colors.ink]);
+            frost_material.tint_with(accent, mix, &[colors.ink, colors.danger]);
+        }
         let (ambient_fill, glass_opacity) = ambient.resolve(solid, backdrop, accent);
         let (utility_fill, utility_opacity) = utility.resolve(solid, backdrop, accent);
         let (frost_fill, frost_opacity) = frost_material.resolve(solid, backdrop, accent);
@@ -414,6 +420,7 @@ impl Tokens {
         } else {
             colors.ink
         };
+        let frost_tint = frost_material.tint;
         let (alert_frost, _) = frost_material
             .carrying(colors.danger)
             .resolve(solid, backdrop, accent);
@@ -452,9 +459,7 @@ impl Tokens {
         let see_through = if solid {
             frost_fill
         } else {
-            frost
-                .tint
-                .with_opacity(frost.see_through_opacity.min(frost_opacity))
+            frost_tint.with_opacity(frost.see_through_opacity.min(frost_opacity))
         };
 
         Self {
@@ -611,6 +616,19 @@ pub fn translucents(meniscus: &Meniscus, preferences: Preferences) -> [Transluce
 }
 
 impl Translucent {
+    // Keep the validated base if a custom accent would make even opaque
+    // material unreadable. Resolve the actual opacity against the backdrop next.
+    fn tint_with(&mut self, accent: Color, amount: f32, inks: &[Color]) {
+        let tint = self.tint.mix(accent, amount);
+        if self.states.iter().all(|state| {
+            let fill = state.fill(tint, accent);
+            inks.iter()
+                .all(|ink| ink.contrast_ratio(fill) >= MIN_TEXT_CONTRAST)
+        }) {
+            self.tint = tint;
+        }
+    }
+
     /// The material's text on its tint, for the contrast rule.
     pub fn surface(&self, accent: Color) -> Surface<'_> {
         Surface {
@@ -740,10 +758,10 @@ mod tests {
                 Tokens::default().colors.ink_glass_2
             );
         }
-        // Over the light backdrop the designed glass inks read, so the text
-        // keeps them. Over the dark one it takes the darkest ink.
+        // Over the light backdrop only the primary glass ink reads. The text
+        // uses it for both roles. Over the dark backdrop it uses the darkest ink.
         assert_eq!(over_light.text.glass, tokens.colors.ink_glass);
-        assert_eq!(over_light.text.glass_2, tokens.colors.ink_glass_2);
+        assert_eq!(over_light.text.glass_2, tokens.colors.ink_glass);
         assert_eq!(over_dark.text.glass_2, tokens.colors.ink);
 
         Ok(())
@@ -883,11 +901,19 @@ mod tests {
         // -- Exec & Check
         tokens.set_wallpaper_accent(Some(color));
         assert_eq!(tokens.focus.color, color);
+        let base = Tokens::default();
+        assert_ne!(tokens.ambient.background, base.ambient.background);
+        assert_ne!(tokens.utility.background, base.utility.background);
+        assert_ne!(tokens.frost.background, base.frost.background);
+        assert_ne!(tokens.see_through, base.see_through);
+        assert_eq!(tokens.paper.background, base.paper.background);
+        assert_eq!(tokens.dark_frost.background, base.dark_frost.background);
         assert!(tokens.accent_ink.contrast_ratio(tokens.droplet.background) >= MIN_TEXT_CONTRAST);
         assert!(tokens.accent_ink.contrast_ratio(tokens.paper.background) >= MIN_TEXT_CONTRAST);
         tokens.set_wallpaper_accent(None);
         let default = Tokens::default();
         assert_eq!(tokens.accent, default.accent);
+        assert_eq!(tokens.frost.background, default.frost.background);
         assert_eq!(tokens.droplet.background, default.droplet.background);
         assert_eq!(tokens.droplet.text, default.droplet.text);
 
@@ -943,7 +969,7 @@ mod tests {
         // -- Check
         // The tints keep their colours and only gain opacity, and only as
         // far as the darkest ink, #2E3436, needs over a black backdrop.
-        assert_eq!(tokens.opacity.glass.percent(), 62);
+        assert_eq!(tokens.opacity.glass.percent(), 65);
         assert_eq!(tokens.opacity.frost.percent(), 63);
         let tint = |color: Color| Color {
             alpha: 255,
@@ -951,11 +977,11 @@ mod tests {
         };
         assert_eq!(
             tint(tokens.ambient.background),
-            Color::from_rgb(0xFA, 0xFA, 0xF9)
+            Color::from_rgb(0xEA, 0xF1, 0xF7)
         );
         assert_eq!(
             tint(tokens.frost.background),
-            Color::from_rgb(0xF2, 0xF7, 0xFC)
+            Color::from_rgb(0xED, 0xF5, 0xFB)
         );
         // Nothing is known about the backdrop, so every text role takes the
         // darkest ink, which reads over black and over white.
@@ -1264,7 +1290,7 @@ mod tests {
     #[test]
     fn test_theme_tokens_control_state_fill_moves_each_state_its_own_way() -> Result<()> {
         // -- Setup & Fixtures
-        let resting = Color::from_rgb(0xEC, 0xEE, 0xF2).with_opacity(Opacity::from_percent(65));
+        let resting = Color::from_rgb(0xDD, 0xE6, 0xF1).with_opacity(Opacity::from_percent(65));
         let accent = Color::from_rgb(0x35, 0x84, 0xE4);
         let fill = |state: ControlState| state.fill(resting, accent);
         let shown = |state: ControlState| fill(state).over(Color::black()).luminance();

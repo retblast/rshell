@@ -191,6 +191,7 @@ impl Override for Glass {
             match name {
                 "tint" => self.tint = solid_color(key, value)?,
                 "opacity" => self.opacity = opacity(key, value)?,
+                "accent_mix" => self.accent_mix = opacity(key, value)?,
                 "utility_tint" => self.utility_tint = solid_color(key, value)?,
                 "utility_opacity" => self.utility_opacity = opacity(key, value)?,
                 "rim" => self.rim.apply(key, value)?,
