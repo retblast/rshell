@@ -1,6 +1,6 @@
 # Meniscus — a design language for the suite
 
-Working draft v0.2 · 23 November 2026 · Rust + GPUI implementation direction · ‘Meniscus’ remains a working title · grown out of the rcodE mocks
+Working draft v0.3 · 12 December 2026 · Rust + GPUI implementation direction · ‘Meniscus’ remains a working title · grown out of the rcodE mocks
 
 ## 0. On one page
 
@@ -79,7 +79,7 @@ Paper is never translucent. If a paper surface needs to feel lighter, make it sm
 | Base tint (§5.1) | #FDFFFD at 50% (menus) or 54% (popovers); dark frost #2E3436 at 90% (tooltips) |
 | Rim | white 80% plus black 12% (dark frost: white 18% plus black 35%) |
 | Shadow | σ 16, y +12, black 20%, plus σ 3, y +2, black 16% |
-| Anchoring | a popover opened from a control on a window edge opens inward with a 22×9 nub pointing at the control; the hamburger menu is exempt |
+| Anchoring | a popover opened from a control on a window edge opens inward with a 22×9 nub pointing at the control; the hamburger and rshell system menus are exempt |
 
 Frost is always readable around itself: you can see what you were doing through it, which is why it may be transparent.
 
@@ -105,7 +105,7 @@ Transparency is decoration, never structure. Every material must degrade to some
 | Notebook tab | tabs | 10 on the top corners, 8 for the curves into the page |
 | Pill track | a state, not an action (toggle) | h ÷ 2 |
 
-**Concentric rule:** the radius of anything inside a rounded container equals the container’s radius minus the padding between them (14 outside, 6 padding, 8 inside).
+**Concentric rule:** for an unclassified inset, the radius equals the container’s radius minus the padding between them (14 outside, 6 padding, 8 inside).
 
 **Which shape?** Does it do the main thing here? Droplet. Does it flip a state? Pill track. Is it a tool or a secondary action? Rounded rectangle. Does it hold work? Paper.
 
@@ -173,6 +173,12 @@ Light glass, utility glass and light frost take a subtle cast from the active ac
 Keep paper, dark frost and solid accessibility fallbacks unchanged. Keep the base tint if the mix would make required text unreadable even at full opacity. Then check contrast over the actual backdrop.
 
 Reserve full-strength accent for actions and selection. Keep status colours independent. Pair colour with another signal such as a bold label or an error icon.
+
+#### Accent sources and coordinated colours
+
+Settings > Appearance offers Theme, Blue `#3584E4`, Teal `#009192`, Green `#329652`, Amber `#D58D13`, Orange `#D04C25`, Rose `#CE4774`, Violet `#855CD6` and Slate `#607386`. Accept a custom opaque `#RRGGBB`. Use a name and a selected state with each swatch. Colour alone cannot indicate selection.
+
+Use the wallpaper colour when enabled and available. Otherwise use the manual choice, then the theme. Theme clears the manual choice. Derive the droplet, selection, current line, selected segment, field focus, level fills and light surface tints from the active accent. Keep readable ink for very light colours. Recalculate from the base palette after every change. Preserve danger, success, warning, paper and dark tooltip colours. For independent role overrides, use [the theme manifest](../../tokens.md).
 
 ### 5.2 Type and icons
 
@@ -258,7 +264,7 @@ Replace every study with a 120 ms crossfade between its end states. No squash, s
 | Slider, progress | pill track, droplet thumb or flowing highlight | pill | the thumb stretches while dragged; the highlight flows *(new)* |
 | Text input | opaque paper with a neutral edge and a shallow inset shadow | r 11 | a single blue edge and a soft halo appear on focus |
 | List and tree rows | utility glass | selection hugs; folder hover is full width | selection flows (study 5) |
-| Menu, popover | frost | r 16, nub when anchored to an edge | emerges from its control (study 3) |
+| Menu, popover | frost | r 16, anchor per §2.3 | emerges from its control (study 3) |
 | Tooltip | dark frost | r 8 | 90 ms fade with a 4 px rise *(new)* |
 | Toast | frost | pill | rises from the bottom edge and leaves the same way *(new)* |
 | Dialog | paper over dimmed glass | r 16; the answer is a droplet | grows from its trigger when it has one *(new)* |
@@ -270,7 +276,7 @@ A desktop shell has surfaces an editor does not: a bar that never closes, a dock
 - **Action buttons.** Use a softly tinted face and one moving highlight. Give Lock, Log Out, and Apply Wallpaper the same finish, with the danger tone for Log Out. Use a 14 px semibold label, 14 px horizontal padding, and a 30 px minimum height, as shown by the right-hand Meniscus controls preview. Use one diffuse shadow under the droplet. At rest it uses σ 3, y 1, black 9%. During a press it uses σ 2.5, y 0.5, black 7%. The pressed side darkens toward the contact point. Under reduced motion the pressed fill crossfades in place. *(new, rshell)*
 - **Dock.** The persistent dock is utility glass. It is frost only when it is revealed from the screen edge, because then it exists for seconds. *(new, rshell)*
 - **On-screen display.** The OSD is a single-line frost pill under the bar. An error uses the danger tone, danger ink with an icon, never colour alone. The pill is 40 px tall with a radius of half its height, hugs its line up to 480 px, and hangs 8 px under the bar, centred on the bar’s output. It carries the frost rim. A failure’s pill takes frost raised until the danger ink reads on it, because red has no darker ink to take. It slides out from behind the bar’s glass in small time, 160 ms, and leaves the same way. A new message replaces the old one in place, and under reduced motion the pill crossfades for 120 ms. It takes no keyboard focus and no pointer input. *(new, rshell)*
-- **Notifications.** Notifications stay frost cards, rounded rectangles at r 16 rather than pills, because they carry more than one line. *(new, rshell)*
+- **Notifications.** Notifications stay frost cards, rounded rectangles at r 16 rather than pills, because they carry more than one line. Keep two full message lines available. Reserve a separate row for visible actions. A default body action takes no extra space. Resize the card, input region and blur together on replacement. *(new, rshell)*
 - **Level controls.** The well header opens Sound or Displays. The track and thumb adjust the level. Raised wells use the button radius and retain the minimum inset radius. Active switches share the level fill. The system menu sliders and the OSD level meter share a track. A contact shadow sits 1 px below the track, with a 2 px blur and 23% opacity. The fill is the accent colour with 15% black at its lower edge and a 45% white sheen that fades from the top to the middle. High contrast uses a flat fill. Slider thumbs keep their compact hover glint. They recede and shade toward the pressed side. Settings uses the same slider for opacity, minimum corner radius, and dock item count. The menu’s level wells use a thin, pale tint over the same compositor blur as the panel. A contact shadow keeps each well above the panel. The well keeps a faint bevel at rest and gains a brighter reflection on hover. The OSD and notification rims light up when the pointer is over their surfaces. *(new, rshell)*
 - **Segmented controls.** A cool translucent track holds the choices. A pale highlight slides to the chosen segment. All labels use semibold weight so the track keeps its width. The chosen label uses dark blue ink. High contrast keeps the solid face and its accent edge. *(modern-controls-preview.html, right column)*
 - **Segmented controls.** One highlight slides between selected segments and fits the new segment’s width. Under reduced motion the old and new highlights crossfade in place. *(new, rshell)*
@@ -285,7 +291,30 @@ A desktop shell has surfaces an editor does not: a bar that never closes, a dock
 - **Contrast.** Glass and frost stay thin. A surface’s tint opacity rises only until the darkest ink, `#2E3436`, reaches 4.5:1 on it over the worst backdrop. Text keeps its designed ink where that reads. Where it does not, primary text takes the darkest ink and secondary text takes its surface’s primary ink, so the two then differ by size and weight alone. This departs from section 8, which raises the tint for every ink: that made frost 93% opaque and the bar 99%, and hid the blur. Two things are handled on their own. A failure written in the danger ink has no darker ink to take, so its frost rises until the red reads. A small accent mark on a control, such as the dock’s running dot, keeps the accent where it stands out at 3:1 and takes the darkest ink where it does not. Where rshell cannot know what is behind a surface, it assumes black to white, or the narrower range the token manifest names. When transparency is off, the tint is laid over the solid fallback instead, as far as the darkest ink needs. Control text is checked in every enabled state. A user’s opacity setting is a minimum. Contrast can raise it, and nothing lowers it. *(new, rshell)*
 - **Measured backdrop.** rshell draws the wallpaper itself. Where it can prove that only the wallpaper is behind a surface, the worst backdrop is the wallpaper’s own colours there: the least and the greatest red, green and blue of every pixel, never an average, widened by what the compositor’s blur does to colours besides averaging them. The tint rises only as far as those colours need, and text keeps its designed ink wherever that reads over them. The proof holds while no window on a visible workspace and no drawn layer surface below the surface touches its rectangle, grown by the reach of the blur. The reach is 3·(size+1)·(2^passes − 1) + 2·2^passes px from Hyprland’s `decoration:blur:size` and `decoration:blur:passes`: 31 px at Hyprland’s defaults and 0 with blur off. With `decoration:blur:xray` on, the blur mixes in only the wallpaper, so only what lies under the surface itself counts. In every other case, and whenever rshell cannot know what is behind a surface, the surface keeps the assumed backdrop. The token manifest can turn the measuring off for every surface. *(new, rshell)*
 - **Backdrop changes.** When a surface moves between the measured and the assumed backdrop, its tint follows over the medium duration (260 ms) on ease in-out, and as the 120 ms crossfade under reduced motion. The proof is about where the compositor has settled its windows, which rshell reads every 250 ms and after every compositor event. While the compositor animates a window across a surface, or for up to 250 ms plus the fade after a window moves, the tint can lag. *(new, rshell)*
-- **Corners.** A corner inside a panel follows the concentric rule of section 3 with a minimum of 6 px. Panels keep 16 px of padding, so their contents take the minimum unless the user sets another. *(new, rshell)*
+- **Corners.** Use the component radii in §3. For an unclassified inset, subtract the padding from the outer radius and apply the 6 px minimum. Respect the user’s minimum and clamp to half the shorter side.
+
+### 7.2 Desktop reference and acceptance criteria (v0.3)
+
+Use [the desktop preview](desktop-preview.html) for composition and [the modern controls on the right](modern-controls-preview.html) for control behaviour. These are design targets. A matching token alone does not prove that a rendered component matches.
+
+#### Material and controls
+
+- Carry the active accent from §5.1 into the shared glass, utility, frost and well painters. Add a cool directional wash that is strongest at the upper left and fades toward the lower right. Derive the wash from the same accent. Keep paper and semantic inks independent.
+- Keep more wallpaper detail visible through the panel. Compare on the same wallpaper at the same scale. Preserve the contrast floor in §7.1. Test a lighter blur in isolation where the compositor permits it. Do not change the desktop’s global blur settings.
+- Blend the rim into the face. Aim closer to the HTML than the original native outline. Keep a faint boundary on bright and dark backdrops, with no separate white stroke or heavy bottom seam. Carry the reflection continuously around all four corners. Retain the high-contrast outline.
+- Match the visible HTML curves at 1× and fractional scale. Use 16 px panels, 14 px groups, 11 px fields, 10 px segments, buttons and wells, and 8 px bar chips. Clip the face, blur and reflection to the same curve. Keep the outside shadow clear of that clip.
+- Use a 23 px semibold clock, 17 px page titles, 14 px semibold well labels, 13 px secondary text and 12 px labelled shortcut captions. Use tabular figures. Keep the hierarchy when contrast forces two roles to share an ink.
+- Keep wells raised. Use the preview’s pale 24% face, shallow padding and short contact shadow (y 2 px, blur 5 px, 11%). Avoid a dark inset trough. Keep the shared 6 px gradient track, 18 px thumb and light track shadow from §7.1. Compare at equal levels.
+- A press moves the existing reflection away from the point of pressure. Keep its colour. Tilt the label and icon with the face. Track a held drag and ease back on release. Apply the same rule to slider thumbs. Empty panel space uses 30% strength and moves the blur with the face. A child press never presses the panel too. The bar stays still. Compare matched pointer paths before changing travel or timing. Respect reduced motion.
+
+#### Shell layout
+
+- Size the system menu to its content within the work area. At 1280 × 720 with one display, show all primary actions without scrolling. Scroll only overflow. Use 16 px padding. Keep the panel edge continuous without a nub. Keep the trigger highlighted and emerge from it.
+- In the header, group the time and date into one two-line calendar target. Place Notifications, Settings and Close beside it. Follow with Volume and Brightness. Use “Brightness” for one display and friendly names for several. Keep connector and backend details in Diagnostics.
+- Give Wi-Fi, Bluetooth, Sound and Power four equal icon-and-label targets. Integrate status into those controls. Hide empty status rows. Group Sensors, Capture and Accessibility below a subtle rule. Keep Capture outside the wells. Keep the awake switch visible.
+- Keep a stable footer with a lock icon and label, secondary utilities in the centre and Log Out at the end. Preserve all existing actions and keyboard access.
+- Use a Settings list at narrow widths instead of wrapping tabs. Keep one Apply action for wallpaper. Make Fit subordinate to Static and Slideshow. Put capture targets before capture preferences. Show concise device failures and keep raw errors in Diagnostics.
+- Place the launcher near the upper centre and keep its keyboard hint. Use the bar’s translucent selected face and clear icon weight from the preview. Preserve configurable modules.
 
 ## 8. Accessibility and fallbacks
 
