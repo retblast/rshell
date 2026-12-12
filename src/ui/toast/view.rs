@@ -10,7 +10,7 @@ use gpui_kit::{
     WindowOptions, div, layer_shell, prelude::*, px, size,
 };
 
-use crate::domain::{Notification, NotificationId, WindowId};
+use crate::domain::{Notification, NotificationAction, NotificationId, WindowId};
 use crate::theme::{ControlState, Tokens, controls, materials};
 use crate::ui::shell::{DeferredWindowRequest, PassivePointer, ShellApp, defer_window_open};
 use crate::ui::{bar, emerge, system_menu};
@@ -25,6 +25,23 @@ const TOAST_HEIGHT: f32 = 132.;
 
 /// The lines of the body the card shows.
 const BODY_LINES: usize = 2;
+
+/// The default action belongs to the body and has no visible button.
+fn visible_actions(notice: &Notification) -> impl Iterator<Item = &NotificationAction> {
+    notice
+        .actions()
+        .iter()
+        .filter(|action| action.key != "default")
+        .take(2)
+}
+
+fn toast_height(notice: &Notification, tokens: &Tokens) -> f32 {
+    if visible_actions(notice).next().is_some() {
+        TOAST_HEIGHT + tokens.controls.target + tokens.spacing.scale[2]
+    } else {
+        TOAST_HEIGHT
+    }
+}
 
 pub(in crate::ui) struct Toast {
     notice: Notification,
@@ -88,23 +105,32 @@ impl ShellApp {
         if let Some((notice, version)) = arrival
             && self.availability.command_session().is_some()
         {
+            let height = toast_height(&notice, &self.tokens);
+            // The layer surface, blur and input region share the card size.
+            if self
+                .notification_toast
+                .as_ref()
+                .is_some_and(|previous| toast_height(&previous.notice, &self.tokens) != height)
+            {
+                self.close_notification_toast(cx);
+            }
             self.notification_toast = Some(Toast {
                 notice,
                 version,
                 until: now + TOAST_DURATION,
             });
             if self.toast_window.is_none() && self.toast_request.is_none() {
-                self.open_notification_toast(cx);
+                self.open_notification_toast(height, cx);
             }
         }
         cx.notify();
     }
 
-    fn open_notification_toast(&mut self, cx: &mut Context<Self>) {
+    fn open_notification_toast(&mut self, height: f32, cx: &mut Context<Self>) {
         let request = DeferredWindowRequest::default();
         self.toast_request = Some(request.clone());
         let shell = cx.entity();
-        let card = size(px(TOAST_WIDTH), px(TOAST_HEIGHT));
+        let card = size(px(TOAST_WIDTH), px(height));
         let display_id = self.bar_target.as_ref().map(|target| target.display_id);
         let display = cx
             .displays()
@@ -281,11 +307,12 @@ impl Render for ToastView {
         let tokens = shell.surface_tokens(NAMESPACE, None, window);
         if let Some((source, _)) = &self.pointer
             && let Some(display) = window.display(cx)
+            && let Some(toast) = &shell.notification_toast
         {
             let width = shell.logical_display_size(&*display).width;
             let card = Bounds::new(
                 gpui_kit::point(width - px(TOAST_RIGHT + TOAST_WIDTH), px(TOAST_TOP)),
-                size(px(TOAST_WIDTH), px(TOAST_HEIGHT)),
+                size(px(TOAST_WIDTH), px(toast_height(&toast.notice, &tokens))),
             );
             self.motion.follow_output_light(
                 card,
@@ -323,50 +350,48 @@ impl ToastView {
         let id = notice.id().clone();
         let version = toast.version;
         let close = self.shell.clone();
-        let actions = div().flex().gap_1().children(
-            notice
-                .actions()
-                .iter()
-                .filter(|action| action.key != "default")
-                .take(2)
-                .map(|action| {
-                    let shell = self.shell.clone();
-                    let id = id.clone();
-                    let key = action.key.clone();
-                    controls::projective_press(
-                        controls::projective_ghost(
-                            format!("toast-action-{key}"),
-                            tokens,
-                            ControlState::Resting,
-                        )
-                        .min_w(px(0.))
-                        .flex_1()
-                        .aria_label(action.label.clone())
-                        .on_click(move |_, _, cx| {
-                            let shell = shell.clone();
-                            let id = id.clone();
-                            let key = key.clone();
-                            cx.defer(move |cx| {
-                                shell.update(cx, |shell, cx| {
-                                    let matches =
-                                        shell.notification_toast.as_ref().is_some_and(|toast| {
-                                            toast.notice.id() == &id && toast.version == version
-                                        });
-                                    if matches {
-                                        shell.close_notification_toast(cx);
-                                        shell.invoke_notification_action(id, version, key, cx);
-                                    }
-                                });
-                            });
-                        })
-                        .child(controls::press_content(
-                            div().truncate().child(action.label.clone()),
-                            tokens,
-                        )),
+        let actions = div()
+            .debug_selector(|| "notification-toast-actions".to_owned())
+            .flex_none()
+            .flex()
+            .gap_1()
+            .children(visible_actions(notice).map(|action| {
+                let shell = self.shell.clone();
+                let id = id.clone();
+                let key = action.key.clone();
+                controls::projective_press(
+                    controls::projective_ghost(
+                        format!("toast-action-{key}"),
                         tokens,
+                        ControlState::Resting,
                     )
-                }),
-        );
+                    .min_w(px(0.))
+                    .flex_1()
+                    .aria_label(action.label.clone())
+                    .on_click(move |_, _, cx| {
+                        let shell = shell.clone();
+                        let id = id.clone();
+                        let key = key.clone();
+                        cx.defer(move |cx| {
+                            shell.update(cx, |shell, cx| {
+                                let matches =
+                                    shell.notification_toast.as_ref().is_some_and(|toast| {
+                                        toast.notice.id() == &id && toast.version == version
+                                    });
+                                if matches {
+                                    shell.close_notification_toast(cx);
+                                    shell.invoke_notification_action(id, version, key, cx);
+                                }
+                            });
+                        });
+                    })
+                    .child(controls::press_content(
+                        div().truncate().child(action.label.clone()),
+                        tokens,
+                    )),
+                    tokens,
+                )
+            }));
         card.child(
             div()
                 .pt(px(3.))
@@ -379,10 +404,10 @@ impl ToastView {
                 .h_full()
                 .flex()
                 .flex_col()
-                .gap_1()
+                .gap(px(tokens.spacing.scale[2]))
                 .child(
                     crate::theme::controls::block_panel_press(div().id("notification-toast-open"))
-                        .size_full()
+                        .w_full()
                         .flex()
                         .flex_col()
                         .gap_1()
@@ -423,7 +448,9 @@ impl ToastView {
                         .flex_1()
                         .min_h(px(0.)),
                 )
-                .child(actions),
+                .when(visible_actions(notice).next().is_some(), |column| {
+                    column.child(actions)
+                }),
         )
         .child(controls::projective_press(
             controls::projective_ghost("notification-toast-close", tokens, ControlState::Resting)

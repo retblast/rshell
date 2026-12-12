@@ -10,6 +10,7 @@ rshell is the session's notification server. When an application posts a notific
 - `notify-wait` waits for the name while another program owns it, says so on the Information page, and takes the name when that program exits.
 - `notify-toast` shows a toast for a new notification.
 - `notify-ellipsis` ends a body longer than two lines in an ellipsis.
+- `notify-action-body` keeps two body lines above the action row when a sender replaces a notification.
 - `notify-app-close` removes the toast when the application calls `CloseNotification`.
 - `notify-expire` removes the toast after five seconds.
 - `notify-history` lists past notifications with unread state in the history panel. No recipe yet.
@@ -39,6 +40,51 @@ Preconditions:
 - **Restart.** Do this and the next step last, because they stop the shell that `launch` started. Read that shell's PID from `RSV_RSHELL_PID` in the run's `run.env`. Start a second shell beside it with `V run -- sh -c 'rshell >"$RSV_EVIDENCE/second-rshell.log" 2>&1 & echo $! >"$RSV_EVIDENCE/second.pid"'` and wait three seconds. `second-rshell.log` carries both `another program owns ...` lines, and `O` prints the first shell's PID twice. Stop the first shell with `V run -- kill <PID>` and run `O` right away: it prints the PID in `second.pid` for both names, and the log carries `rshell now owns org.freedesktop.Notifications and shows notifications` and `rshell now owns org.kde.StatusNotifierWatcher and hosts the tray`. Post a notification, then `V wait-layer rshell-notification-toast` and `V shot restart-toast --settle rshell-notification-toast` show the toast in the second shell.
 - **Waits for another program.** Stop the second shell with `V run -- sh -c 'kill $(cat "$RSV_EVIDENCE/second.pid")'`. Start a program that owns both names and does not allow its replacement: `V run -- sh -c 'python3 -I -c "from gi.repository import Gio, GLib; [Gio.bus_own_name(Gio.BusType.SESSION, n, Gio.BusNameOwnerFlags.NONE, None, None, None) for n in (\"org.freedesktop.Notifications\", \"org.kde.StatusNotifierWatcher\")]; GLib.MainLoop().run()" & echo $! >"$RSV_EVIDENCE/holder.pid"'`. A second later, start a third shell the way the second was started, with `third-rshell.log` and `third.pid`, and wait four seconds. `O` prints the PID in `holder.pid` twice, and `V run -- rshell ping` prints `pong`, because no other shell runs and the third one has the command socket. Open its system menu with `V pointer click 1180 18` and `V wait-layer rshell-system-menu`, wait a second, click the Information button with `V pointer click 1107 385`, scroll one click with `V pointer scroll 1076 300 1`, park the pointer with `V pointer move 500 500`, and run `V shot info-waiting`. The `Notifications` row reads `Pending` and `Another program shows notifications; waiting for it to exit`, and the `System tray` row reads `Pending` and `Another program hosts the tray; waiting for it to exit`. Stop the program with `V run -- sh -c 'kill $(cat "$RSV_EVIDENCE/holder.pid")'`, wait a second, and run `V shot info-ready`: both rows read `Ready` without reopening the page, `O` prints the PID in `third.pid` twice, and a posted notification shows its toast.
 - **History and dismiss.** No recipe yet. Drive them with `V pointer click X Y` on the bar's notification button or the toast's close button, at the position `notify-toast.png` shows, prove the result with `V wait-layer`, and add the steps here.
+
+## Check action buttons and replacement
+
+Run this Bash block from the repository root after a fresh launch and `doctor`. Use the default theme and one 1280×720 output. The first call creates a message. The next three replace that same ID while it is visible. Wait for the new geometry before each capture. The namespace can still refer to the previous card immediately after replacement.
+
+```bash
+(
+    set -euo pipefail
+    v=.claude/skills/verify-rshell/bin/verify-rshell
+    body="Can you check the timetable before lunch? The last train leaves early today. Please send me the details."
+    id=$("$v" run -- notify-send -p -t 0 -a Messages Ana "$body")
+    [[ $id =~ ^[1-9][0-9]*$ ]]
+    capture_toast() {
+        local name=$1 height=$2
+        for attempt in {1..25}; do
+            if "$v" run -- hyprctl -j layers | jq -e --argjson h "$height" '
+                [.. | objects | select(.namespace? == "rshell-notification-toast") | .h] == [$h]
+            ' >/dev/null; then
+                "$v" shot "$name" --settle rshell-notification-toast
+                return
+            fi
+            sleep 0.1
+        done
+        echo "Missing toast or incorrect height for $name" >&2
+        return 1
+    }
+    replace_toast() {
+        local result
+        result=$("$v" run -- gdbus call --session --dest org.freedesktop.Notifications \
+            --object-path /org/freedesktop/Notifications \
+            --method org.freedesktop.Notifications.Notify \
+            Messages "$id" "" Ana "$body" "$1" '{}' 0)
+        [[ $result == "(uint32 $id,)" ]]
+    }
+    capture_toast notify-plain 196
+    replace_toast "['read','Mark as read']"
+    capture_toast notify-action-body 234
+    replace_toast "['default','Open','read','Mark as read','reply','Reply']"
+    capture_toast notify-two-actions 234
+    replace_toast "['default','Open']"
+    capture_toast notify-restored 196
+)
+```
+
+Compare the four PNGs at 100%. Each must show the same two lines of body text, including the ellipsis. Inspect the bottom of the second line for clipping. The 352×170 action card must show the buttons on a separate row. Check both “Mark as read” and “Reply”. “Open” is the default action on the body and never gets a button. The restored card must return to 352×132. Check the corresponding layer JSON files for one toast and a matching blur surface. A correct layer height alone does not prove that the text is readable.
 
 ## Gotchas
 
