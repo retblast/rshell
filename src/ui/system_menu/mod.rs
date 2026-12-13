@@ -2,6 +2,7 @@
 
 // region:    --- Modules
 
+mod devices;
 mod view;
 
 pub(in crate::ui) use view::*;

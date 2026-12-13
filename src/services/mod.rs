@@ -1,6 +1,7 @@
 //! Protocol adapters for compositor and local command interfaces.
 
 pub mod app_launcher;
+pub mod audio_devices;
 pub mod backlight;
 pub mod backlight_worker;
 pub mod battery;
@@ -49,3 +50,4 @@ pub mod volume_worker;
 pub mod wallpaper;
 pub mod wallpaper_runtime;
 pub mod weather;
+pub mod wifi_networks;
