@@ -206,11 +206,12 @@ pub struct ShellApp {
     pub(in crate::ui) shell_config_runtime: crate::services::shell_config::ShellConfigRuntime,
     pub(in crate::ui) keyboard_name: Option<String>,
     pub(in crate::ui) last_notification_revision: u64,
-    pub(in crate::ui) last_notification_arrival: u64,
+    pub(in crate::ui) notification_dnd: bool,
     pub(in crate::ui) notification_toast: Option<toast::Toast>,
     pub(in crate::ui) toast_window: Option<AnyWindowHandle>,
     pub(in crate::ui) toast_request: Option<DeferredWindowRequest>,
-    pub(in crate::ui) notification_shutdown_tx: Option<std::sync::mpsc::Sender<()>>,
+    pub(in crate::ui) notification_commands:
+        Option<std::sync::mpsc::Sender<crate::services::dbus_notification::NotificationCommand>>,
     pub(in crate::ui) notification_server_thread: Option<std::thread::JoinHandle<()>>,
 
     /// Runtime status of the notification service.
@@ -526,8 +527,9 @@ impl ShellApp {
         .detach();
 
         cx.on_app_quit(|shell, cx| {
-            if let Some(sender) = shell.notification_shutdown_tx.take() {
-                let _ = sender.send(());
+            if let Some(sender) = shell.notification_commands.take() {
+                let _ =
+                    sender.send(crate::services::dbus_notification::NotificationCommand::Shutdown);
             }
             let worker = shell.notification_server_thread.take();
             let executor = cx.background_executor().clone();
@@ -611,7 +613,7 @@ impl ShellApp {
             let _ = weak.update(cx, |shell, _cx| {
                 let coord = shell.notification_coordinator.clone();
                 let status = shell.notification_status.clone();
-                let (tx, rx) = std::sync::mpsc::channel::<()>();
+                let (tx, rx) = std::sync::mpsc::channel();
                 let spawned = std::thread::Builder::new()
                     .name(crate::services::thread_name::NOTIFICATIONS.into())
                     .spawn(move || {
@@ -639,7 +641,7 @@ impl ShellApp {
                     crate::services::diagnostics::Worker::Notifications,
                     spawned.map_err(crate::Error::from),
                 ) {
-                    shell.notification_shutdown_tx = Some(tx);
+                    shell.notification_commands = Some(tx);
                     shell.notification_server_thread = Some(handle);
                 }
             });
@@ -1243,11 +1245,11 @@ impl ShellApp {
             shell_config_runtime: runtimes.shell_config,
             keyboard_name: None,
             last_notification_revision: 0,
-            last_notification_arrival: 0,
+            notification_dnd: false,
             notification_toast: None,
             toast_window: None,
             toast_request: None,
-            notification_shutdown_tx: None,
+            notification_commands: None,
             notification_server_thread: None,
             notification_status: std::sync::Arc::new(std::sync::Mutex::new(
                 crate::services::diagnostics::RuntimeStatus::Pending,

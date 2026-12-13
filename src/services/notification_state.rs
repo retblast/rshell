@@ -32,8 +32,27 @@ pub struct TrackedNotification {
     /// Version changes whenever the notification is replaced.
     pub version: u64,
 
+    /// Server revision at which this version arrived.
+    arrival_revision: u64,
+
     /// Optional expiry deadline for this version.
     pub expiry: Option<NotificationExpiry>,
+}
+
+impl TrackedNotification {
+    pub fn can_invoke(&self, version: u64, key: &str, now: std::time::Instant) -> bool {
+        self.version == version
+            && self.close_reason.is_none()
+            && self
+                .expiry
+                .as_ref()
+                .is_none_or(|expiry| expiry.deadline > now)
+            && self
+                .notification
+                .actions()
+                .iter()
+                .any(|action| action.key == key)
+    }
 }
 
 /// One notification version closed by the expiry scheduler.
@@ -54,7 +73,6 @@ pub struct NotificationServerState {
     unread_count: u32,
     next_id: u32,
     revision: u64,
-    last_arrival: Option<(u64, NotificationId)>,
 }
 
 impl NotificationServerState {
@@ -70,14 +88,19 @@ impl NotificationServerState {
         self.revision
     }
 
-    pub fn latest_arrival(&self) -> Option<(u64, &TrackedNotification)> {
-        let (revision, id) = self.last_arrival.as_ref()?;
-        Some((*revision, self.tracked.get(id)?))
-    }
-
-    fn record_arrival(&mut self, id: &NotificationId) {
-        self.revision = self.revision.saturating_add(1);
-        self.last_arrival = Some((self.revision, id.clone()));
+    pub fn latest_arrival_after(
+        &self,
+        revision: u64,
+        critical_only: bool,
+    ) -> Option<&TrackedNotification> {
+        self.tracked
+            .values()
+            .filter(|tracked| {
+                tracked.arrival_revision > revision
+                    && tracked.close_reason.is_none()
+                    && (!critical_only || tracked.notification.is_critical())
+            })
+            .max_by_key(|tracked| tracked.arrival_revision)
     }
 
     pub fn tracked(&self, id: &NotificationId) -> Option<&TrackedNotification> {
@@ -99,6 +122,7 @@ impl NotificationServerState {
 
     /// Register or replace a notification by identity.
     pub fn upsert(&mut self, id: NotificationId, notification: Notification) {
+        self.revision = self.revision.saturating_add(1);
         if self.tracked.contains_key(&id) {
             if let Some(tracked) = self.tracked.get_mut(&id) {
                 let was_unread = tracked.unread;
@@ -106,11 +130,11 @@ impl NotificationServerState {
                 tracked.unread = true;
                 tracked.close_reason = None;
                 tracked.version = tracked.version.wrapping_add(1);
+                tracked.arrival_revision = self.revision;
                 tracked.expiry = None;
                 if !was_unread {
                     self.unread_count = self.unread_count.saturating_add(1);
                 }
-                self.record_arrival(&id);
             }
             return;
         }
@@ -119,12 +143,12 @@ impl NotificationServerState {
             unread: true,
             close_reason: None,
             version: 1,
+            arrival_revision: self.revision,
             expiry: None,
         };
         self.tracked.insert(id.clone(), tracked);
         self.order.push_back(id.clone());
         self.unread_count = self.unread_count.saturating_add(1);
-        self.record_arrival(&id);
         self.prune_history();
     }
 
@@ -281,6 +305,45 @@ mod tests {
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     use super::*;
+
+    #[test]
+    fn test_services_notification_state_latest_arrival_after_filters_normal_urgency() -> Result<()>
+    {
+        // -- Setup & Fixtures
+        let mut state = NotificationServerState::default();
+        let critical = NotificationId::new("app", 1);
+        let normal = NotificationId::new("app", 2);
+        state.upsert(
+            critical.clone(),
+            Notification::new(critical.clone(), "App", "Critical", "").with_critical(true),
+        );
+        state.upsert(
+            normal.clone(),
+            Notification::new(normal.clone(), "App", "Normal", ""),
+        );
+
+        // -- Check
+        assert_eq!(
+            state
+                .latest_arrival_after(0, true)
+                .map(|entry| entry.notification.id()),
+            Some(&critical)
+        );
+        assert_eq!(
+            state
+                .latest_arrival_after(0, false)
+                .map(|entry| entry.notification.id()),
+            Some(&normal)
+        );
+        assert_eq!(state.unread_count(), 2);
+        assert!(
+            state
+                .latest_arrival_after(state.revision(), false)
+                .is_none()
+        );
+
+        Ok(())
+    }
 
     #[test]
     fn test_services_notification_state_upsert_inserts_and_replaces_by_identity() -> Result<()> {
