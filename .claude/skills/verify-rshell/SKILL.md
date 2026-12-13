@@ -30,6 +30,10 @@ Nothing appears on the host desktop, and the run never connects to the host comp
 - Runs are independent. Two agents can launch runs side by side, because sockets, buses, and config are per run. Never drive or clean up a run you did not launch.
 - A process belongs to the run when its environment carries `RSHELL_VERIFY_RUN=<run>`. Hyprland's binary has `cap_sys_nice`, which makes its environment unreadable, so it belongs when its parent does. Cleanup kills only those processes. Never kill by process name.
 
+## Full visual and behaviour audit
+
+For a design review, follow [the audit protocol](AUDIT.md). Use `bin/desktop-reference` for the browser baseline and `bin/visual-audit` for matched captures and a complete checklist. A working launcher or a clean doctor report alone does not establish visual parity.
+
 ## Launch
 
 Requirements:
@@ -49,10 +53,10 @@ export RSV_RUN=<the run ID it printed>
 
 `launch` does this, in order:
 
-1. Runs `cargo build --locked --offline` and uses `target/debug/rshell`. Pass `--no-build` to reuse the current binary.
+1. Runs `cargo build --locked --offline` and uses `target/debug/rshell`. Pass `--no-build` to reuse the current binary. Pass `--binary PATH` to run a specific trusted package without building. Doctor checks the executable behind a Nix wrapper. The worktree revision describes the harness checkout, not the package.
 2. Creates the run directory and a fresh baseline:
    - A Hyprland Lua config: no animations, no Xwayland, no logo, and no startup or update notices.
-   - An rshell `wallpaper.json` whose static wallpaper is a solid `#1f6f8b` fixture PNG.
+   - An rshell `wallpaper.json` whose static wallpaper is a solid `#1f6f8b` fixture PNG. Override with `--wallpaper PNG`. Optional `--tokens TOML` copies a test manifest into this run only.
    - No `shell.json`, so every shell setting has its default.
 3. Starts a private `dbus-daemon` on `$XDG_RUNTIME_DIR/bus`.
 4. Starts `cage`, which runs Hyprland behind the bind clamp. It waits up to 30 s for `hyprctl instances` to list the instance, checks that the instance belongs to this run, and records its signature and Wayland socket.
@@ -94,6 +98,7 @@ $V shot settings-open --settle rshell-system-menu
 $V pointer click 1094 115                     # left-click the Shell tab of Settings
 $V pointer scroll 1076 300 20                 # turn the wheel 20 clicks down over the page
 $V pointer click 640 225 right                # right-click the launcher's first row
+$V pointer hold 970 365 700                    # hold for a pressed-state screenshot
 $V pointer move 640 600                       # park the cursor on the wallpaper
 $V type "te"                                  # types into the surface with keyboard focus
 $V key Down                                   # one key: Escape, Return, Tab, BackSpace, Left, ...
@@ -105,7 +110,7 @@ $V run -- hyprctl output create headless RSV-2
 
 Pointer:
 
-- `pointer move X Y`, `pointer click X Y [left|right|middle]`, and `pointer scroll X Y STEPS` take layout pixels. These are the numbers that `hyprctl -j layers` reports and that a full `shot` shows, so read a target's position off a screenshot.
+- `pointer move X Y`, `pointer click X Y [left|right|middle]`, `pointer hold X Y MILLISECONDS [left|right|middle]`, and `pointer scroll X Y STEPS` take layout pixels. These are the numbers that `hyprctl -j layers` reports and that a full `shot` shows, so read a target's position off a screenshot. `pointer hold` keeps the press active for a measured screenshot, then releases it.
 - Each command prints what it did and `cursor at X,Y`, the position the compositor reports afterwards. It fails when the cursor is not where you asked.
 - `scroll` turns the wheel `STEPS` clicks. Positive scrolls down. A page stops at its end, so a large count is a reliable way to reach the bottom.
 - The cursor is drawn in screenshots, and hover styles follow it. Park it with `pointer move` before a `shot` when it would cover what you are proving.
@@ -188,6 +193,7 @@ Every helper is executable. `bin/verify-rshell` prints its usage when run with n
 .claude/skills/verify-rshell/bin/verify-rshell run [--] CMD [ARGS...]
 .claude/skills/verify-rshell/bin/verify-rshell pointer move X Y
 .claude/skills/verify-rshell/bin/verify-rshell pointer click X Y [left|right|middle]
+.claude/skills/verify-rshell/bin/verify-rshell pointer hold X Y MILLISECONDS [left|right|middle]
 .claude/skills/verify-rshell/bin/verify-rshell pointer scroll X Y STEPS
 .claude/skills/verify-rshell/bin/verify-rshell key [MOD+...]NAME
 .claude/skills/verify-rshell/bin/verify-rshell type TEXT

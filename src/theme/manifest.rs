@@ -191,6 +191,7 @@ impl Override for Glass {
             match name {
                 "tint" => self.tint = solid_color(key, value)?,
                 "opacity" => self.opacity = opacity(key, value)?,
+                "accent_mix" => self.accent_mix = opacity(key, value)?,
                 "utility_tint" => self.utility_tint = solid_color(key, value)?,
                 "utility_opacity" => self.utility_opacity = opacity(key, value)?,
                 "rim" => self.rim.apply(key, value)?,
@@ -619,6 +620,7 @@ impl Override for ControlLighting {
                 "level_well" => &mut self.level_well,
                 "press_light_travel" => &mut self.press_light_travel,
                 "button_glow_white" => &mut self.button_glow_white,
+                "panel_detail" => &mut self.panel_detail,
                 "refraction_opacity" => &mut self.refraction_opacity,
                 "refraction_width" => {
                     self.refraction_width = length(key, value)?;
@@ -630,6 +632,10 @@ impl Override for ControlLighting {
                 }
                 "press_offset" => {
                     self.press_offset = length(key, value)?;
+                    return Ok(());
+                }
+                "press_sink" => {
+                    self.press_sink = length(key, value)?;
                     return Ok(());
                 }
                 "panel_press_offset" => {
@@ -717,6 +723,9 @@ impl Override for Segmented {
         each(key, value, |name, key, value| {
             match name {
                 "padding" => self.padding = length(key, value)?,
+                "track" => self.track = color(key, value)?,
+                "chosen" => self.chosen = color(key, value)?,
+                "ink" => self.ink = solid_color(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
             Ok(())
@@ -734,6 +743,12 @@ impl Override for Slider {
                 "fill_shade" => self.fill_shade = opacity(key, value)?,
                 "fill_sheen" => self.fill_sheen = opacity(key, value)?,
                 "shadow" => self.shadow.apply(key, value)?,
+                "pressed_thumb_shadow" => self.pressed_thumb_shadow.apply(key, value)?,
+                "well_shadow" => self.well_shadow.apply(key, value)?,
+                "well_top" => self.well_top = length(key, value)?,
+                "well_inset" => self.well_inset = length(key, value)?,
+                "header_inset" => self.header_inset = length(key, value)?,
+                "label_size" => self.label_size = length(key, value)?,
                 "stretch" => self.stretch = length(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
@@ -757,6 +772,7 @@ impl Override for Motion {
                 "overshoot" => self.overshoot = overshoot(key, value)?,
                 "overshoot_soft" => self.overshoot_soft = overshoot(key, value)?,
                 "press_spring" => self.press_spring.apply(key, value)?,
+                "press_light_peak" => self.press_light_peak = opacity(key, value)?,
                 "popover" => self.popover.apply(key, value)?,
                 "drag" => self.drag.apply(key, value)?,
                 "dock" => self.dock.apply(key, value)?,
@@ -1351,6 +1367,19 @@ fn validate_controls(controls: &Controls) -> Result<()> {
             rule: "a segment must fit in the group, so twice the padding must be under the target",
         });
     }
+    for backdrop in [Color::black(), Color::white()] {
+        let ratio = segmented
+            .ink
+            .contrast_ratio(segmented.chosen.over(backdrop));
+        if ratio < MIN_TEXT_CONTRAST {
+            return Err(Error::LowContrast {
+                ink: "controls.segmented.ink",
+                surface: "controls.segmented.chosen",
+                ratio,
+                needed: MIN_TEXT_CONTRAST,
+            });
+        }
+    }
     // A slider is a pill track with a droplet thumb. The thumb covers the
     // track, so the track stays under the thumb, and the thumb fits in the
     // row's target height.
@@ -1362,10 +1391,25 @@ fn validate_controls(controls: &Controls) -> Result<()> {
         ("controls.slider.thumb", slider.thumb),
         ("controls.target", target),
     ])?;
-    if slider.shadow.color.alpha == 255 {
+    for (key, shadow) in [
+        ("controls.slider.shadow.color", slider.shadow),
+        (
+            "controls.slider.pressed_thumb_shadow.color",
+            slider.pressed_thumb_shadow,
+        ),
+        ("controls.slider.well_shadow.color", slider.well_shadow),
+    ] {
+        if shadow.color.alpha == 255 {
+            return Err(Error::BrokenRule {
+                key,
+                rule: "a slider shadow must be translucent",
+            });
+        }
+    }
+    if slider.label_size == 0. {
         return Err(Error::BrokenRule {
-            key: "controls.slider.shadow.color",
-            rule: "the track shadow must be translucent",
+            key: "controls.slider.label_size",
+            rule: "the well label must be visible",
         });
     }
     // Keep validating the legacy stretch value in existing manifests.
@@ -1395,6 +1439,12 @@ fn validate_motion(motion: &Motion) -> Result<()> {
         return Err(Error::BrokenRule {
             key: "motion.press_spring",
             rule: "a press must spring back past rest, so omega must be above 0",
+        });
+    }
+    if matches!(motion.press_light_peak.percent(), 0 | 100) {
+        return Err(Error::BrokenRule {
+            key: "motion.press_light_peak",
+            rule: "the light needs time both to sweep away and to return",
         });
     }
     let popover = motion.popover;
@@ -1627,6 +1677,7 @@ mod tests {
             ease_out = [0.2, 1.0, 0.4, 1.0]
             popover = { open = 400, page_blob_opacity = 20, page_fade_end = 0.6 }
             press_spring = { damping = 6.0 }
+            press_light_peak = 64
         "##;
 
         // -- Exec
@@ -1645,6 +1696,7 @@ mod tests {
         assert_eq!(tokens.radii.minimum, 4.);
         assert_eq!(tokens.motion.durations.medium, Duration::from_millis(240));
         assert_eq!(tokens.motion.ease_out, CubicBezier::new(0.2, 1., 0.4, 1.)?);
+        assert_eq!(tokens.motion.press_light_peak.percent(), 64);
         assert_eq!(tokens.motion.popover.open, Duration::from_millis(400));
         assert_eq!(tokens.motion.popover.close, built_in.motion.popover.close);
         assert_eq!(tokens.motion.popover.page_blob_opacity.percent(), 20);
@@ -1817,6 +1869,16 @@ mod tests {
         };
         assert_eq!((ink, surface), ("colors.danger", "colors.paper"));
 
+        let Err(Error::LowContrast { ink, surface, .. }) =
+            parse("[controls.segmented]\nink = \"#F0F6F8\"")
+        else {
+            return Err("a pale segment label should fail contrast".into());
+        };
+        assert_eq!(
+            (ink, surface),
+            ("controls.segmented.ink", "controls.segmented.chosen")
+        );
+
         let Err(Error::LowContrast { ink, surface, .. }) = parse("[glass]\ntint = \"#C8C8C8\"")
         else {
             return Err("a grey glass tint should fail its glass inks".into());
@@ -1863,6 +1925,11 @@ mod tests {
             ("[glass.rim]\nlight = \"#00000040\"", "glass.rim"),
             ("[colors]\nink_3 = \"#2E3436\"", "colors.ink_3"),
             ("[paper.shadow.contact]\nsigma = 30", "paper.shadow"),
+            ("[motion]\npress_light_peak = 0", "motion.press_light_peak"),
+            (
+                "[motion]\npress_light_peak = 100",
+                "motion.press_light_peak",
+            ),
             (
                 "[motion.popover]\npage_blob_opacity = 0",
                 "motion.popover.page_blob_opacity",
@@ -1978,8 +2045,20 @@ mod tests {
             selection = { opacity = 90, border = 50 }
             focus = { width = 3, gap = 2, opacity = 80 }
             toggle = { width = 40, height = 24, inset = 3, off = "#00000033" }
-            segmented = { padding = 3 }
-            slider = { track = 8, thumb = 20, off = "#00000022", stretch = 1.2 }
+            segmented = { padding = 3, track = "#173E591F", chosen = "#F7F8FAEE", ink = "#233B4C" }
+            [controls.lighting]
+            panel_detail = 17
+            [controls.slider]
+            track = 8
+            thumb = 20
+            off = "#00000022"
+            stretch = 1.2
+            pressed_thumb_shadow = { sigma = 0.75, y = 0.25, color = "#20364020" }
+            well_shadow = { sigma = 3, y = 1, color = "#233B4C1C" }
+            well_top = 6
+            well_inset = 12
+            header_inset = 4
+            label_size = 15
         "##;
 
         // -- Exec
@@ -2002,6 +2081,12 @@ mod tests {
         );
         assert_eq!(controls.toggle.off, Color::new(0, 0, 0, 0x33));
         assert_eq!(controls.segmented.padding, 3.);
+        assert_eq!(controls.segmented.track, Color::new(0x17, 0x3E, 0x59, 0x1F));
+        assert_eq!(
+            controls.segmented.chosen,
+            Color::new(0xF7, 0xF8, 0xFA, 0xEE)
+        );
+        assert_eq!(controls.segmented.ink, Color::from_rgb(0x23, 0x3B, 0x4C));
         assert_eq!(
             (
                 controls.slider.track,
@@ -2011,6 +2096,18 @@ mod tests {
             (8., 20., 1.2),
         );
         assert_eq!(controls.slider.off, Color::new(0, 0, 0, 0x22));
+        assert_eq!(controls.lighting.panel_detail.percent(), 17);
+        assert_eq!(controls.slider.pressed_thumb_shadow.sigma, 0.75);
+        assert_eq!(controls.slider.well_shadow.sigma, 3.);
+        assert_eq!(controls.slider.well_shadow.y, 1.);
+        assert_eq!(
+            controls.slider.well_shadow.color,
+            Color::new(0x23, 0x3B, 0x4C, 0x1C)
+        );
+        assert_eq!(controls.slider.well_top, 6.);
+        assert_eq!(controls.slider.well_inset, 12.);
+        assert_eq!(controls.slider.header_inset, 4.);
+        assert_eq!(controls.slider.label_size, 15.);
 
         Ok(())
     }
@@ -2087,10 +2184,56 @@ mod tests {
     }
 
     #[test]
+    fn test_theme_manifest_parse_overrides_the_press_depth_and_sink() -> Result<()> {
+        // -- Setup & Fixtures
+        let text = r##"
+            [controls.lighting]
+            press_offset = 6
+            press_sink = 2.5
+        "##;
+
+        // -- Exec
+        let lighting = parse(text)?.controls.lighting;
+
+        // -- Check
+        assert_eq!(lighting.press_offset, 6.);
+        assert_eq!(lighting.press_sink, 2.5);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_manifest_parse_rejects_a_sink_that_lifts_the_contents_out_of_the_shadow()
+    -> Result<()> {
+        // -- Exec & Check
+        let Err(Error::InvalidValue { key, reason }) =
+            parse("[controls.lighting]\npress_sink = -1")
+        else {
+            return Err("a negative sink should be an invalid value".into());
+        };
+        assert_eq!(key, "controls.lighting.press_sink");
+        assert!(reason.contains("at least 0 px"));
+
+        Ok(())
+    }
+
+    #[test]
     fn test_theme_manifest_parse_rejects_controls_that_break_sections_3_and_8() -> Result<()> {
         // -- Exec & Check
         for (text, key) in [
             ("[controls]\ntarget = 24", "controls.target"),
+            (
+                "[controls.slider]\nlabel_size = 0",
+                "controls.slider.label_size",
+            ),
+            (
+                "[controls.slider.pressed_thumb_shadow]\ncolor = \"#203640\"",
+                "controls.slider.pressed_thumb_shadow.color",
+            ),
+            (
+                "[controls.slider.well_shadow]\ncolor = \"#203640\"",
+                "controls.slider.well_shadow.color",
+            ),
             ("[controls.focus]\ngap = 0", "controls.focus.gap"),
             ("[controls.focus]\nopacity = 0", "controls.focus.opacity"),
             (
@@ -2099,7 +2242,7 @@ mod tests {
             ),
             ("[controls.toggle]\ninset = 10", "controls.toggle.inset"),
             (
-                "[controls.segmented]\npadding = 14",
+                "[controls.segmented]\npadding = 15",
                 "controls.segmented.padding",
             ),
         ] {
@@ -2110,7 +2253,7 @@ mod tests {
         }
         for (text, keys) in [
             (
-                "[controls.toggle]\nheight = 30",
+                "[controls.toggle]\nheight = 31",
                 ("controls.toggle.height", "controls.target"),
             ),
             (

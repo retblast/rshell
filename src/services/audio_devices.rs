@@ -32,7 +32,6 @@ pub struct State {
 pub enum Action {
     Select(Direction, Endpoint),
     MicrophoneMute(bool),
-    MicrophoneVolume(u8),
 }
 
 /// Apply a request and read the resulting state on the background worker.
@@ -59,20 +58,10 @@ fn run_with(backend: &dyn VolumeBackend, action: Option<Action>) -> Result<State
                 u8::from(*muted).to_string(),
             ])?;
         }
-        Some(Action::MicrophoneVolume(percent)) => {
-            backend.run(&[
-                "set-volume".to_owned(),
-                DEFAULT_INPUT.to_owned(),
-                format!("{}%", (*percent).min(100)),
-            ])?;
-        }
         None => {}
     }
     let mut state = read_endpoints(backend)?;
-    state.microphone = backend
-        .run(&["get-volume".to_owned(), DEFAULT_INPUT.to_owned()])
-        .and_then(|text| parse_reading(&text))
-        .ok();
+    state.microphone = read_microphone(backend).ok();
     let confirmed = match action {
         Some(Action::Select(direction, selected)) => {
             endpoints(&state, direction).iter().any(|item| {
@@ -83,10 +72,6 @@ fn run_with(backend: &dyn VolumeBackend, action: Option<Action>) -> Result<State
             .microphone
             .as_ref()
             .is_some_and(|reading| reading.muted == muted),
-        Some(Action::MicrophoneVolume(percent)) => state
-            .microphone
-            .as_ref()
-            .is_some_and(|reading| reading.percentage() == percent.min(100)),
         None => true,
     };
     if !confirmed {
@@ -100,6 +85,33 @@ fn run_with(backend: &dyn VolumeBackend, action: Option<Action>) -> Result<State
         set_display_names(&mut state, &status);
     }
     Ok(state)
+}
+
+/// A gain drag only needs to read back the input. Enumerating every route
+/// and its display name on each pointer move delays the next write.
+pub fn set_microphone_volume(percent: u8) -> Result<VolumeReading> {
+    set_microphone_volume_with(&WpctlBackend, percent)
+}
+
+fn set_microphone_volume_with(backend: &dyn VolumeBackend, percent: u8) -> Result<VolumeReading> {
+    let percent = percent.min(100);
+    backend.run(&[
+        "set-volume".to_owned(),
+        DEFAULT_INPUT.to_owned(),
+        format!("{percent}%"),
+    ])?;
+    let reading = read_microphone(backend)?;
+    if reading.percentage() != percent {
+        return Err(Error::custom(
+            "WirePlumber did not confirm the microphone level",
+        ));
+    }
+    Ok(reading)
+}
+
+fn read_microphone(backend: &dyn VolumeBackend) -> Result<VolumeReading> {
+    let text = backend.run(&["get-volume".to_owned(), DEFAULT_INPUT.to_owned()])?;
+    parse_reading(&text)
 }
 
 fn endpoints(state: &State, direction: Direction) -> &[Endpoint] {
@@ -246,17 +258,30 @@ mod tests {
         let backend = Fixture::new(true);
 
         // -- Exec
-        let state = run_with(&backend, Some(Action::MicrophoneVolume(35)))?;
+        let microphone = set_microphone_volume_with(&backend, 35)?;
         let unmuted = run_with(&backend, Some(Action::MicrophoneMute(false)))?;
 
         // -- Check
-        let microphone = state.microphone.ok_or("Should report microphone gain")?;
         assert_eq!(microphone.percentage(), 35);
         assert!(microphone.muted);
         let microphone = unmuted.microphone.ok_or("Should report microphone mute")?;
         assert_eq!(microphone.percentage(), 35);
         assert!(!microphone.muted);
         assert_eq!(backend.selected.load(Ordering::Relaxed), 40);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_audio_devices_set_microphone_volume_with_checks_readback() -> Result<()> {
+        // -- Setup & Fixtures
+        let backend = Fixture::new(true);
+        let unchanged = Fixture::new(false);
+
+        // -- Exec & Check
+        assert_eq!(set_microphone_volume_with(&backend, 150)?.percentage(), 100);
+        assert_eq!(set_microphone_volume_with(&backend, 0)?.percentage(), 0);
+        assert!(set_microphone_volume_with(&unchanged, 12).is_err());
+        assert_eq!(unchanged.microphone_gain.load(Ordering::Relaxed), 63);
         Ok(())
     }
 
@@ -312,7 +337,9 @@ mod tests {
                         .trim_end_matches('%')
                         .parse()
                         .map_err(Error::custom_from_err)?;
-                    self.microphone_gain.store(level, Ordering::Relaxed);
+                    if self.accept_changes {
+                        self.microphone_gain.store(level, Ordering::Relaxed);
+                    }
                     Ok(String::new())
                 }
                 ["set-mute", DEFAULT_INPUT, muted] => {

@@ -125,6 +125,9 @@ pub struct Glass {
     /// Tint, `#FAFAF9`.
     pub tint: Color,
 
+    /// Active accent in light glass and frost, before opacity (§5.1).
+    pub accent_mix: Opacity,
+
     /// Tint opacity, 52%.
     pub opacity: Opacity,
 
@@ -167,7 +170,7 @@ pub struct Paper {
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Frost {
-    /// Tint, `#F2F7FC`.
+    /// Base tint, `#FDFFFD`.
     pub tint: Color,
 
     /// Tint opacity for menus, 50%.
@@ -280,7 +283,7 @@ pub struct Droplet {
     /// The body gradient on hover, 98% → 64%. *(new)* §4.1
     pub hover_gradient: Gradient,
 
-    /// Layer 1, a tinted droplet's body: a vertical white gradient, 92% → 84%.
+    /// Layer 1, a tinted droplet's body: a vertical white gradient, 92% → 86%.
     ///
     /// A tinted droplet carries a tone's ink, and the thin body of a neutral
     /// droplet lets the darkest backdrop through until the ink no longer
@@ -530,16 +533,16 @@ pub struct Radii {
     /// Chips and small controls, 8.
     pub chip: f32,
 
-    /// Buttons, 9.
+    /// Buttons, 10.
     pub button: f32,
 
-    /// Fields, 10.
+    /// Fields, 11.
     pub field: f32,
 
-    /// Control groups, 12.
+    /// Control groups, 14.
     pub group: f32,
 
-    /// Windows, pages, popovers, and dialogs, 14.
+    /// Windows, pages, popovers, and dialogs, 16.
     pub container: f32,
 
     /// The least radius a concentric inner corner may take, 6. *(new, rshell)*
@@ -592,9 +595,15 @@ pub struct Controls {
 pub struct ControlLighting {
     pub press_shade: Opacity,
     pub press_offset: f32,
+    /// The distance a control's contents dip into its contact shadow while
+    /// the control is pressed, in px. §4.2, §6.4
+    pub press_sink: f32,
     pub panel_press_shade: Opacity,
     pub panel_press_offset: f32,
     pub panel_wash: Opacity,
+
+    /// Share of visible wallpaper detail beneath the frost tint (§7.2).
+    pub panel_detail: Opacity,
     pub cursor_halo: Opacity,
     pub level_well: Opacity,
     pub cursor_halo_radius: f32,
@@ -673,14 +682,17 @@ pub struct Toggle {
     pub off: Color,
 }
 
-/// A segmented control: a group at the group radius whose active segment is
-/// a mini droplet. §3, §7
+/// A segmented control with one sliding highlight. §3, §7.1
 #[derive(Clone, Copy, Debug)]
 #[cfg_attr(test, derive(PartialEq))]
 pub struct Segmented {
-    /// The padding between the group's edge and its segments, 2.
-    /// *(new, rshell)*
+    /// The padding between the group's edge and its segments.
     pub padding: f32,
+
+    /// Group tint and selected face from the right-hand Meniscus comparison.
+    pub track: Color,
+    pub chosen: Color,
+    pub ink: Color,
 }
 
 /// A slider: a pill track and a droplet thumb. §3, §7. The document gives
@@ -707,11 +719,43 @@ pub struct Slider {
     /// The contact shadow under the entire level track. §7.1
     pub shadow: ShadowLayer,
 
+    /// The thumb settles closer to the track during a press. §7.1
+    pub pressed_thumb_shadow: ShadowLayer,
+
+    /// The well's outer shadow. The desktop reference uses a 5 px CSS blur. §7.2
+    pub well_shadow: ShadowLayer,
+
+    /// Space above the well header in px. §7.2
+    pub well_top: f32,
+
+    /// Distance from each well edge to the track and header, in px. §7.2
+    pub well_inset: f32,
+
+    /// Extra padding inside a clickable well header, in px. §7.2
+    pub header_inset: f32,
+
+    /// Size of the well's semibold label, in px. §7.2
+    pub label_size: f32,
+
     /// Accepted for existing token manifests.
     pub stretch: f32,
 }
 
 // region:    --- Defaults
+
+impl Palette {
+    /// Named choices in Settings. Meniscus §5.1 also permits custom sRGB.
+    pub const ACCENTS: [(&str, Color); 8] = [
+        ("Blue", Color::from_rgb(0x35, 0x84, 0xE4)),
+        ("Teal", Color::from_rgb(0x00, 0x91, 0x92)),
+        ("Green", Color::from_rgb(0x32, 0x96, 0x52)),
+        ("Amber", Color::from_rgb(0xD5, 0x8D, 0x13)),
+        ("Orange", Color::from_rgb(0xD0, 0x4C, 0x25)),
+        ("Rose", Color::from_rgb(0xCE, 0x47, 0x74)),
+        ("Violet", Color::from_rgb(0x85, 0x5C, 0xD6)),
+        ("Slate", Color::from_rgb(0x60, 0x73, 0x86)),
+    ];
+}
 
 impl Default for Palette {
     fn default() -> Self {
@@ -725,7 +769,7 @@ impl Default for Palette {
             ink_glass: Color::from_rgb(0x4B, 0x50, 0x52),
             ink_glass_2: Color::from_rgb(0x6E, 0x72, 0x74),
             ink_inverse: Color::white(),
-            accent: Color::from_rgb(0x35, 0x84, 0xE4),
+            accent: Self::ACCENTS[0].1,
             accent_ink: Color::from_rgb(0x1A, 0x5F, 0xB4),
             selection: Color::from_rgb(0xD4, 0xE3, 0xF6),
             current_line: Color::from_rgb(0xF1, 0xF6, 0xFC),
@@ -743,6 +787,7 @@ impl Default for Glass {
     fn default() -> Self {
         Self {
             tint: Color::from_rgb(0xFA, 0xFA, 0xF9),
+            accent_mix: Opacity::from_percent(8),
             opacity: Opacity::from_percent(52),
             utility_tint: Color::from_rgb(0xEC, 0xEE, 0xF2),
             utility_opacity: Opacity::from_percent(27),
@@ -789,7 +834,7 @@ impl Default for Paper {
 impl Default for Frost {
     fn default() -> Self {
         Self {
-            tint: Color::from_rgb(0xF2, 0xF7, 0xFC),
+            tint: Color::from_rgb(0xFD, 0xFF, 0xFD),
             menu_opacity: Opacity::from_percent(50),
             popover_opacity: Opacity::from_percent(54),
             see_through_opacity: Opacity::from_percent(20),
@@ -868,7 +913,7 @@ impl Default for Droplet {
             },
             tinted_gradient: Gradient {
                 top: Opacity::from_percent(92),
-                bottom: Opacity::from_percent(84),
+                bottom: Opacity::from_percent(86),
             },
             tinted_hover_gradient: Gradient {
                 top: Opacity::from_percent(96),
@@ -994,10 +1039,10 @@ impl Default for Radii {
     fn default() -> Self {
         Self {
             chip: 8.,
-            button: 9.,
-            field: 10.,
-            group: 12.,
-            container: 14.,
+            button: 10.,
+            field: 11.,
+            group: 14.,
+            container: 16.,
             minimum: 6.,
         }
     }
@@ -1015,7 +1060,7 @@ impl Default for Spacing {
 impl Default for Controls {
     fn default() -> Self {
         Self {
-            target: 28.,
+            target: 30.,
             selection: Selection {
                 tint: Color::white(),
                 opacity: Opacity::from_percent(82),
@@ -1036,14 +1081,21 @@ impl Default for Controls {
                 inset: 2.,
                 off: black(10),
             },
-            segmented: Segmented { padding: 4. },
+            segmented: Segmented {
+                padding: 4.,
+                track: Color::new(0x23, 0x3B, 0x4C, 0x15),
+                chosen: Color::new(0xF0, 0xF6, 0xF8, 0xD9),
+                ink: Color::from_rgb(0x17, 0x3E, 0x59),
+            },
             slider: Slider::default(),
             lighting: ControlLighting {
-                press_shade: Opacity::from_percent(22),
+                press_shade: Opacity::from_percent(7),
                 press_offset: 4.,
-                panel_press_shade: Opacity::from_percent(7),
+                press_sink: 1.5,
+                panel_press_shade: Opacity::from_percent(2),
                 panel_press_offset: 1.2,
                 panel_wash: Opacity::from_percent(12),
+                panel_detail: Opacity::from_percent(24),
                 cursor_halo: Opacity::from_percent(10),
                 level_well: Opacity::from_percent(24),
                 cursor_halo_radius: 85.,
@@ -1075,6 +1127,20 @@ impl Default for Slider {
                 y: 1.,
                 color: Color::new(0x20, 0x36, 0x40, 0x3A),
             },
+            pressed_thumb_shadow: ShadowLayer {
+                sigma: 1.,
+                y: 0.5,
+                color: black(13),
+            },
+            well_shadow: ShadowLayer {
+                sigma: 2.5,
+                y: 2.,
+                color: Color::new(0x25, 0x3B, 0x4B, 0x1C),
+            },
+            well_top: 7.,
+            well_inset: 10.,
+            header_inset: 3.,
+            label_size: 14.,
             stretch: 1.18,
         }
     }

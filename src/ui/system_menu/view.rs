@@ -3,11 +3,16 @@
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
+use crate::services::bluetooth_agent::Prompt;
 use gpui_kit::assets::IconName;
 use gpui_kit::{
-    App, Bounds, Context, Entity, FocusHandle, IntoElement, MouseButton, Render, Role, ScrollDelta,
-    ScrollEvent, Subscription, Svg, Window, WindowBounds, WindowOptions, div, img, prelude::*, px,
-    size,
+    App, Bounds, Context, Entity, FocusHandle, IntoElement, MouseButton, Pixels, Point, Render,
+    Role, ScrollDelta, ScrollEvent, Subscription, Svg, Window, WindowBounds, WindowOptions, div,
+    img, prelude::*, px, size,
+};
+use gpui_kit::{
+    Focusable,
+    component::input::{Input, InputState},
 };
 
 use crate::services::network::{ConnectionKind, NetworkStatus};
@@ -70,17 +75,21 @@ fn network_indicator(status: &NetworkStatus) -> (IconName, String) {
     }
 }
 
+fn battery_icon(battery: &crate::services::device_state::BatteryState) -> IconName {
+    match (battery.charging, battery.percentage) {
+        (true, _) => IconName::BatteryCharging,
+        (false, 0..=25) => IconName::BatteryLow,
+        (false, 26..=70) => IconName::BatteryMedium,
+        (false, _) => IconName::BatteryFull,
+    }
+}
+
 pub(super) fn battery_indicator(
     id: &'static str,
     battery: &crate::services::device_state::BatteryState,
     ink: gpui_kit::Rgba,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let symbol = match (battery.charging, battery.percentage) {
-        (true, _) => IconName::BatteryCharging,
-        (false, 0..=25) => IconName::BatteryLow,
-        (false, 26..=70) => IconName::BatteryMedium,
-        (false, _) => IconName::BatteryFull,
-    };
+    let symbol = battery_icon(battery);
     let label = if battery.charging {
         format!("Battery {}% · Charging", battery.percentage)
     } else {
@@ -93,8 +102,8 @@ pub(super) fn battery_indicator(
         .flex()
         .items_center()
         .gap_1()
-        .aria_label(label.clone())
-        .child(icon(symbol, ink))
+        .aria_label(label)
+        .child(crate::ui::bar::bar_icon(symbol, ink))
 }
 
 #[derive(Clone, Copy)]
@@ -299,32 +308,28 @@ impl ShellApp {
         self.system_menu_request = Some(request.clone());
         self.system_menu_entry = Some(entry);
         let shell = cx.entity();
-        let show_keyboard = self.shell_config.shell.show_keyboard_layout;
-        let show_battery = self.shell_config.shell.show_battery;
-        let height = 214_f32
-            + 66.
-                * (usize::from(Control::Volume.enabled(self))
-                    + if Control::Brightness.enabled(self) {
-                        self.output_router.outputs().count()
-                    } else {
-                        0
-                    }) as f32
-            + if show_keyboard || show_battery {
-                48.
+        // Size for the home page. The overlay clamps this to the work area.
+        // The header and session buttons stay outside the scroll viewport.
+        let wells = usize::from(Control::Volume.enabled(self))
+            + if Control::Brightness.enabled(self) {
+                self.output_router.outputs().count()
             } else {
-                0.
+                0
             };
+        let trays = if self.shell_config.shell.show_tray {
+            self.tray_dock.trays().filter(|entry| entry.visible).count()
+        } else {
+            0
+        };
+        // Each well occupies 67 px and a 12 px gap. Tray buttons wrap.
+        let controls = self.backdrop_tokens(NAMESPACE, None).0.controls;
+        let well_height = controls.slider.well_top + 2. * controls.target;
+        let height =
+            (305. + (well_height + 12.) * wells as f32 + 38. * trays.div_ceil(10) as f32).max(400.);
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 gpui_kit::point(px(0.), px(0.)),
-                size(
-                    px(384.),
-                    px(height.max(if entry == MenuEntry::Sensors {
-                        306.
-                    } else {
-                        400.
-                    })),
-                ),
+                size(px(384.), px(height)),
             ))),
             focus: true,
             ..Default::default()
@@ -440,14 +445,14 @@ pub(in crate::ui) fn render_sensor_trigger(
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
     let open = shell.system_menu_entry == Some(MenuEntry::Sensors);
-    let control = materials::control("sensor-menu", tokens, ControlState::Resting)
+    let control = materials::projective_control("sensor-menu", tokens, ControlState::Resting)
         .aria_label("System sensors")
         .gap_2()
         .when(!open, |control| {
             tooltip::attach(control, "sensors", "System sensors".into(), cx)
         })
         .child(controls::press_content(
-            icon(IconName::Activity, materials::bar_inks(tokens).0),
+            crate::ui::bar::bar_icon(IconName::Activity, materials::bar_inks(tokens).0),
             tokens,
         ))
         .children(
@@ -496,21 +501,24 @@ pub(in crate::ui) fn render_trigger(
             .on_scroll(cx.listener(move |shell, event: &ScrollEvent, _, _| {
                 shell.scroll_system_control(control, event);
             }))
-            .child(icon(symbol, ink))
+            .child(crate::ui::bar::bar_icon(symbol, ink))
     });
     let date = shell.date(shell.shell_config.shell.date_display);
     let (network_symbol, network_label) = network_indicator(&shell.network_status);
-    let control = materials::control("system-menu", tokens, ControlState::Resting)
+    let control = materials::projective_control("system-menu", tokens, ControlState::Resting)
         .gap_2()
         .aria_label("System menu")
-        .child(tooltip::attach(
-            div()
-                .id("network-status")
-                .aria_label(network_label.clone())
-                .child(icon(network_symbol, ink)),
-            "network",
-            network_label,
-            cx,
+        .child(controls::press_content(
+            tooltip::attach(
+                div()
+                    .id("network-status")
+                    .aria_label(network_label.clone())
+                    .child(crate::ui::bar::bar_icon(network_symbol, ink)),
+                "network",
+                network_label,
+                cx,
+            ),
+            tokens,
         ))
         .children(
             shell
@@ -522,70 +530,88 @@ pub(in crate::ui) fn render_trigger(
                             || shell.shell_config.shell.always_show_battery_on_bar)
                 })
                 .map(|battery| {
-                    tooltip::attach(
-                        battery_indicator("bar-battery", battery, ink),
-                        "battery",
-                        format!("Battery {}%", battery.percentage),
-                        cx,
+                    controls::press_content(
+                        tooltip::attach(
+                            battery_indicator("bar-battery", battery, ink),
+                            "battery",
+                            format!("Battery {}%", battery.percentage),
+                            cx,
+                        ),
+                        tokens,
                     )
                 }),
         )
         .children(shell.clipboard_history_enabled().then(|| {
-            div()
-                .id("bar-clipboard")
-                .aria_label("Clipboard history")
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|shell, event: &gpui_kit::MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        let bounds = Bounds::new(
-                            gpui_kit::point(event.position.x - px(8.), px(4.)),
-                            size(px(16.), px(28.)),
-                        );
-                        shell.toggle_clipboard_history(
-                            emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
-                            cx,
-                        );
-                    }),
-                )
-                .child(icon(IconName::Clipboard, ink))
-        }))
-        .children(shell.shell_config.shell.show_tray.then(|| {
-            div().flex().items_center().gap_1().children(
-                shell
-                    .tray_dock
-                    .trays()
-                    .filter(|entry| entry.visible)
-                    .take(6)
-                    .map(|entry| tray_icon(shell, entry, ink)),
+            controls::press_content(
+                div()
+                    .id("bar-clipboard")
+                    .aria_label("Clipboard history")
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|shell, event: &gpui_kit::MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            let bounds = Bounds::new(
+                                gpui_kit::point(event.position.x - px(8.), px(4.)),
+                                size(px(16.), px(28.)),
+                            );
+                            shell.toggle_clipboard_history(
+                                emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
+                                cx,
+                            );
+                        }),
+                    )
+                    .child(crate::ui::bar::bar_icon(IconName::Clipboard, ink)),
+                tokens,
             )
         }))
-        .children(volume)
+        .children(shell.shell_config.shell.show_tray.then(|| {
+            controls::press_content(
+                div().flex().items_center().gap_1().children(
+                    shell
+                        .tray_dock
+                        .trays()
+                        .filter(|entry| entry.visible)
+                        .take(6)
+                        .map(|entry| tray_icon(shell, entry, ink)),
+                ),
+                tokens,
+            )
+        }))
+        .children(volume.map(|volume| controls::press_content(volume, tokens)))
         .children(shell.weather.as_ref().map(|weather| {
             let label = format!("Lima, {}, {}°C", weather.condition, weather.temperature);
-            tooltip::attach(
-                div()
-                    .id("bar-weather")
-                    .aria_label(label.clone())
-                    .child(format!("{}°C", weather.temperature)),
-                "weather",
-                label,
-                cx,
+            controls::press_content(
+                tooltip::attach(
+                    div()
+                        .id("bar-weather")
+                        .aria_label(label.clone())
+                        .child(format!("{}°C", weather.temperature)),
+                    "weather",
+                    label,
+                    cx,
+                ),
+                tokens,
             )
         }))
         .children(shell.shell_config.shell.show_lock_keys.then(|| {
-            div().flex().items_center().gap_1().children(
-                crate::services::lock_keys::labels(shell.lock_keys).map(|label| div().child(label)),
+            controls::press_content(
+                div().flex().items_center().gap_1().children(
+                    crate::services::lock_keys::labels(shell.lock_keys)
+                        .map(|label| div().child(label)),
+                ),
+                tokens,
             )
         }))
-        .child(
+        .child(controls::press_content(
             div()
                 .flex()
                 .items_center()
                 .gap_1()
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child(shell.time())
                 .children(date),
-        );
+            tokens,
+        ));
     emerge::bar_trigger(
         "system-menu-fade",
         control,
@@ -641,7 +667,50 @@ pub(in crate::ui) enum MenuEntry {
     Notifications,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DevicePage {
+    Wifi,
+    Bluetooth,
+    Sound,
+    Power,
+}
+
+impl DevicePage {
+    fn icon(self) -> IconName {
+        match self {
+            Self::Wifi => IconName::Wifi,
+            Self::Bluetooth => IconName::Bluetooth,
+            Self::Sound => IconName::Volume2,
+            Self::Power => IconName::Power,
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::Wifi => "Wi-Fi",
+            Self::Bluetooth => "Bluetooth",
+            Self::Sound => "Sound",
+            Self::Power => "Power",
+        }
+    }
+}
+
+struct Pairing {
+    prompts: async_channel::Receiver<Option<Prompt>>,
+    name: String,
+    prompt: Option<Prompt>,
+    input: Option<Entity<InputState>>,
+    invalid: bool,
+}
+
+impl Drop for Pairing {
+    fn drop(&mut self) {
+        self.prompts.close();
+    }
+}
+
 pub(in crate::ui) struct SystemMenu {
+    pairing: Option<Pairing>,
     pub(super) shell: Entity<ShellApp>,
     focus: FocusHandle,
     showing_notifications: bool,
@@ -651,10 +720,10 @@ pub(in crate::ui) struct SystemMenu {
     showing_sensors: bool,
     pub(super) calendar: Option<calendar::Calendar>,
     pub(super) capture_page: Option<capture_tools::CapturePage>,
+    device_page: DevicePage,
     quick_controls: Option<quick_controls::State>,
     quick_request: u64,
     quick_pending: bool,
-    quick_error: Option<crate::Error>,
     pub(super) devices: devices::Controls,
     confirm_logout: bool,
     pub(super) power_actions: power::Controls,
@@ -670,10 +739,15 @@ pub(in crate::ui) struct SystemMenu {
 /// that takes the keyboard into view.
 #[derive(Default)]
 struct Scrolls {
-    home: gpui_kit::ScrollHandle,
-    quick_controls: gpui_kit::ScrollHandle,
-    notifications: gpui_kit::ScrollHandle,
-    tray_menu: gpui_kit::ScrollHandle,
+    sensors: controls::PageScroll,
+    home: controls::PageScroll,
+
+    /// The level slider and position reached by the last pointer movement.
+    level_pointer: Option<(String, Point<Pixels>)>,
+
+    quick_controls: controls::PageScroll,
+    notifications: controls::PageScroll,
+    tray_menu: controls::PageScroll,
 }
 
 impl emerge::EmergeView for SystemMenu {
@@ -703,14 +777,15 @@ impl SystemMenu {
             showing_sensors: entry == MenuEntry::Sensors,
             calendar: None,
             capture_page: None,
+            device_page: DevicePage::Power,
+            pairing: None,
             quick_controls: None,
             quick_request: 0,
             quick_pending: false,
-            quick_error: None,
             devices: devices::Controls::default(),
             confirm_logout: false,
             power_actions: power::Controls::default(),
-            motion,
+            motion: motion.without_pointer(),
             page_motion: emerge::Emerge::settled(),
             scrolls: Scrolls::default(),
             _observe_shell: observe_shell,
@@ -785,6 +860,7 @@ impl SystemMenu {
         }
         self.information = None;
         self.clipboard = None;
+        self.pairing = None;
         self.quick_controls = None;
         self.quick_pending = false;
         self.quick_request = self.quick_request.wrapping_add(1);
@@ -809,6 +885,7 @@ impl SystemMenu {
     }
 
     fn sensor_readings(
+        scroll: &controls::PageScroll,
         sensors: &crate::services::sensors::Sample,
         tokens: &Tokens,
     ) -> impl IntoElement + use<> {
@@ -825,7 +902,7 @@ impl SystemMenu {
             })
         };
         let speed = |value: Option<u64>| value.map(|value| format!("{}/s", sensor_size(value)));
-        let mut list = div()
+        let list = div()
             .id("sensor-readings")
             .min_h(px(0.))
             .flex_1()
@@ -833,45 +910,86 @@ impl SystemMenu {
             .flex()
             .flex_col()
             .gap_1();
-        for (label, value) in [
-            ("CPU usage", percent(sensors.cpu)),
-            ("CPU temperature", temperature(sensors.cpu_temperature)),
-            ("Memory", usage(sensors.memory)),
-            ("Swap", usage(sensors.swap)),
-            ("Download", speed(sensors.receive)),
-            ("Upload", speed(sensors.transmit)),
-            ("GPU usage", percent(sensors.gpu_busy)),
-            ("GPU temperature", temperature(sensors.gpu_temperature)),
+        let mut list = controls::reveal_focus(list, scroll, tokens);
+        for (group, readings) in [
+            (
+                "CPU",
+                [
+                    ("Usage", percent(sensors.cpu)),
+                    ("Temperature", temperature(sensors.cpu_temperature)),
+                ],
+            ),
+            (
+                "GPU",
+                [
+                    ("Usage", percent(sensors.gpu_busy)),
+                    ("Temperature", temperature(sensors.gpu_temperature)),
+                ],
+            ),
+            (
+                "Memory",
+                [
+                    ("Used", usage(sensors.memory)),
+                    ("Swap", usage(sensors.swap)),
+                ],
+            ),
+            (
+                "Network",
+                [
+                    ("Download", speed(sensors.receive)),
+                    ("Upload", speed(sensors.transmit)),
+                ],
+            ),
         ] {
-            let row = div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .px_2()
-                .min_h(px(30.))
-                .child(div().text_color(ink).child(label))
-                .child(
-                    div()
-                        .text_color(secondary)
-                        .child(value.unwrap_or_else(|| "Unavailable".to_owned())),
-                );
-            list = list.child(materials::utility_element(
-                row,
-                ControlState::Resting,
-                tokens,
-            ));
+            list = list.child(
+                div()
+                    .mt_2()
+                    .flex_shrink_0()
+                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .child(group),
+            );
+            for (label, value) in readings {
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .px_2()
+                    .min_h(px(tokens.controls.target))
+                    .flex_shrink_0()
+                    .child(div().text_color(ink).child(label))
+                    .child(
+                        div()
+                            .text_color(if value.is_some() { ink } else { secondary })
+                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .child(value.unwrap_or_else(|| "Unavailable".to_owned())),
+                    );
+                list = list.child(row);
+            }
         }
         list
     }
 
-    fn open_quick_controls(&mut self, bounds: Bounds<gpui_kit::Pixels>, cx: &mut Context<Self>) {
+    fn open_quick_controls(
+        &mut self,
+        page: DevicePage,
+        bounds: Bounds<gpui_kit::Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        self.device_page = page;
+        self.scrolls.quick_controls = controls::PageScroll::default();
         self.quick_controls = Some(quick_controls::State::default());
         self.confirm_logout = false;
         self.page_motion = emerge::Emerge::new(Some(self.motion.local_origin(bounds.center())));
+        if page == DevicePage::Sound {
+            self.request_audio(None, cx);
+            cx.notify();
+            return;
+        }
         self.request_quick_controls(None, cx);
-        self.request_audio(None, cx);
-        self.read_power_actions(cx);
+        if page == DevicePage::Power {
+            self.read_power_actions(cx);
+        }
     }
 
     fn request_quick_controls(
@@ -883,7 +1001,6 @@ impl SystemMenu {
             return;
         }
         self.quick_pending = true;
-        self.quick_error = None;
         self.quick_request = self.quick_request.wrapping_add(1);
         let request = self.quick_request;
         let mishap = match &action {
@@ -897,15 +1014,16 @@ impl SystemMenu {
         };
         let update = cx
             .background_executor()
-            .spawn(async move { quick_controls::run(action) });
+            .spawn(async move { quick_controls::run(action).await });
         cx.spawn(async move |view, cx| {
             let result = update.await;
             let _ = view.update(cx, |view, cx| {
                 if view.quick_request != request {
                     return;
                 }
+                view.pairing = None;
                 view.quick_pending = false;
-                match result {
+                let error = match result {
                     Ok((state, error)) => {
                         if view.quick_controls.is_some()
                             && let Some(state) = state
@@ -914,20 +1032,25 @@ impl SystemMenu {
                                 .quick_controls
                                 .as_ref()
                                 .is_none_or(|previous| previous.wifi != state.wifi);
-                            if wifi_changed && state.wifi == Some(true) {
+                            if view.device_page == DevicePage::Wifi
+                                && wifi_changed
+                                && state.wifi == Some(true)
+                            {
                                 view.request_wifi(None, cx);
                             }
                             view.quick_controls = Some(state);
                         }
-                        view.quick_error = error;
+                        error
                     }
-                    Err(error) => view.quick_error = Some(error),
-                }
-                if let Some(mishap) = mishap
-                    && let Some(error) = view.quick_error.take()
-                {
+                    Err(error) => Some(error),
+                };
+                if let Some(error) = error {
                     view.shell.update(cx, |shell, cx| {
-                        shell.osd.fail(mishap, error, &mut shell.failure_history);
+                        if let Some(mishap) = mishap {
+                            shell.osd.fail(mishap, error, &mut shell.failure_history);
+                        } else {
+                            shell.failure_history.record("Read system controls", &error);
+                        }
                         cx.notify();
                     });
                 }
@@ -938,7 +1061,239 @@ impl SystemMenu {
         cx.notify();
     }
 
-    fn quick_controls(&self, tokens: &Tokens, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn pair(
+        &mut self,
+        path: zbus::zvariant::OwnedObjectPath,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.quick_pending {
+            return;
+        }
+        let (tx, rx) = async_channel::bounded(16);
+        self.pairing = Some(Pairing {
+            prompts: rx.clone(),
+            name,
+            prompt: None,
+            input: None,
+            invalid: false,
+        });
+        self.request_quick_controls(Some(quick_controls::Action::Pair(path, tx)), cx);
+        let request = self.quick_request;
+        cx.spawn(async move |view, cx| {
+            while let Ok(prompt) = rx.recv().await {
+                let current = view.update(cx, |view, cx| {
+                    if view.quick_request != request {
+                        return false;
+                    }
+                    let Some(pairing) = &mut view.pairing else {
+                        return false;
+                    };
+                    if pairing.prompts.is_closed() {
+                        return false;
+                    }
+                    pairing.prompt = prompt;
+                    pairing.input = None;
+                    pairing.invalid = false;
+                    cx.notify();
+                    true
+                });
+                if !matches!(current, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn answer_pairing(&mut self, accept: bool, cx: &mut Context<Self>) {
+        let Some(pairing) = &mut self.pairing else {
+            return;
+        };
+        if accept
+            && let Some(prompt) = &pairing.prompt
+            && let Some(answer) = &prompt.answer
+        {
+            let value = pairing
+                .input
+                .as_ref()
+                .map(|input| input.read(cx).value().to_string())
+                .unwrap_or_default();
+            if prompt.input.is_some_and(|kind| !kind.accepts(&value)) {
+                pairing.invalid = true;
+                cx.notify();
+                return;
+            }
+            let _ = answer.try_send(value);
+        }
+        // Dropping the reply channel rejects an unanswered prompt.
+        pairing.prompt = None;
+        pairing.input = None;
+        pairing.invalid = false;
+        cx.notify();
+    }
+
+    fn pairing_panel(
+        &self,
+        pairing: &Pairing,
+        tokens: &Tokens,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Div {
+        let mut panel = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(format!("Pairing with {}", pairing.name));
+        if pairing
+            .prompt
+            .as_ref()
+            .is_none_or(|prompt| prompt.answer.is_none())
+        {
+            if let Some(prompt) = &pairing.prompt {
+                panel = panel.child(prompt.message.clone());
+            }
+            if pairing.prompts.is_closed() {
+                return panel.child("Cancelling pairing…");
+            }
+            return panel.child(controls::projective_press(
+                controls::projective_ghost("cancel-pairing", tokens, ControlState::Resting)
+                    .child(controls::press_content("Cancel pairing", tokens))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        if let Some(pairing) = &view.pairing {
+                            pairing.prompts.close();
+                        }
+                        cx.notify();
+                    })),
+                tokens,
+            ));
+        }
+        let Some(prompt) = &pairing.prompt else {
+            return panel;
+        };
+        panel = panel.child(prompt.message.clone());
+        if let Some(input) = &pairing.input {
+            let focused = input.read(cx).focus_handle(cx).is_focused(window);
+            panel = panel.child(
+                controls::field(
+                    gpui_kit::ElementId::View(input.entity_id()),
+                    focused,
+                    tokens,
+                )
+                .w_full()
+                .child(Input::new(input).appearance(false).w_full()),
+            );
+        }
+        if pairing.invalid {
+            panel = panel.child("Check the code and try again.");
+        }
+        if prompt.answer.is_some() {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(controls::projective_press(
+                        controls::projective_ghost(
+                            "decline-pairing",
+                            tokens,
+                            ControlState::Resting,
+                        )
+                        .child(controls::press_content("Decline", tokens))
+                        .on_click(cx.listener(|view, _, _, cx| view.answer_pairing(false, cx))),
+                        tokens,
+                    ))
+                    .child(
+                        controls::droplet_button(
+                            "confirm-pairing",
+                            "Confirm",
+                            controls::Tone::Accent,
+                            tokens,
+                        )
+                        .on_click(cx.listener(|view, _, _, cx| view.answer_pairing(true, cx))),
+                    ),
+            );
+        }
+        panel
+    }
+
+    fn bluetooth_devices(
+        &self,
+        state: &quick_controls::State,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        use quick_controls::{Action, DeviceAction, RadioOrPower};
+
+        let enabled = !self.quick_pending;
+        let scan = controls::projective_ghost("scan-bluetooth", tokens, ControlState::Resting)
+            .child(controls::press_content("Scan for devices", tokens))
+            .when(enabled, |button| {
+                button.on_click(cx.listener(|view, _, _, cx| {
+                    view.request_quick_controls(Some(Action::RadioOrPower(RadioOrPower::Scan)), cx);
+                }))
+            });
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(controls::maybe_projective_press(scan, tokens, enabled));
+        if enabled && state.devices.is_empty() {
+            list = list.child("No Bluetooth devices found");
+        }
+        for device in &state.devices {
+            let (label, action) = if device.connected {
+                ("Disconnect", Some(DeviceAction::Disconnect))
+            } else if device.paired {
+                ("Connect", Some(DeviceAction::Connect))
+            } else {
+                ("Pair", None)
+            };
+            let path = device.path.clone();
+            let name = device.name.clone();
+            let row = controls::projective_ghost(
+                format!("bluetooth-{}", path.as_str()),
+                tokens,
+                ControlState::Resting,
+            )
+            .w_full()
+            .justify_between()
+            .gap_2()
+            .aria_label(format!("{label} {}", device.name))
+            .child(controls::press_content(
+                div()
+                    .min_w(px(0.))
+                    .flex_1()
+                    .truncate()
+                    .child(device.name.clone()),
+                tokens,
+            ))
+            .child(controls::press_content(label, tokens))
+            .when(enabled, |button| {
+                button.on_click(cx.listener(move |view, _, _, cx| {
+                    let Some(action) = action else {
+                        view.pair(path.clone(), name.clone(), cx);
+                        return;
+                    };
+                    view.request_quick_controls(
+                        Some(Action::RadioOrPower(RadioOrPower::Device(
+                            path.clone(),
+                            action,
+                        ))),
+                        cx,
+                    );
+                }))
+            });
+            list = list.child(controls::maybe_projective_press(row, tokens, enabled));
+        }
+        list
+    }
+
+    fn quick_controls(
+        &self,
+        window: &Window,
+        tokens: &Tokens,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let (_, _, secondary) = materials::frost_palette(tokens);
         let list = div()
             .id("system-quick-controls")
@@ -952,13 +1307,17 @@ impl SystemMenu {
         // around them, and it brings the row that takes the keyboard into
         // view.
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
-        let mut list = controls::reveal_focus(list, &self.scrolls.quick_controls);
+        let mut list = controls::reveal_focus(list, &self.scrolls.quick_controls, tokens);
+        if let Some(pairing) = &self.pairing {
+            return list.child(self.pairing_panel(pairing, tokens, window, cx));
+        }
         if let Some(state) = &self.quick_controls {
             let pending = self.quick_pending;
-            for (id, label, enabled) in [
-                ("wifi", "Wi-Fi", state.wifi),
-                ("bluetooth", "Bluetooth", state.bluetooth),
-            ] {
+            if let Some((id, label, enabled)) = match self.device_page {
+                DevicePage::Wifi => Some(("wifi", "Wi-Fi", state.wifi)),
+                DevicePage::Bluetooth => Some(("bluetooth", "Bluetooth", state.bluetooth)),
+                _ => None,
+            } {
                 let value = match enabled {
                     Some(true) if id == "wifi" => match &self.shell.read(cx).network_status {
                         NetworkStatus::Connected {
@@ -967,15 +1326,19 @@ impl SystemMenu {
                         } => format!("{name} · {strength}%"),
                         _ => "On".into(),
                     },
-                    Some(true) => match state.bluetooth_connected {
-                        Some(count) => format!("{count} connected"),
-                        None => "On".into(),
-                    },
+                    Some(true) => format!(
+                        "{} connected",
+                        state
+                            .devices
+                            .iter()
+                            .filter(|device| device.connected)
+                            .count()
+                    ),
                     Some(false) => "Off".into(),
                     None => "Unavailable".into(),
                 };
-                list = list.child(
-                    controls::ghost(id, tokens, ControlState::Resting)
+                list = list.child(controls::maybe_projective_press(
+                    controls::projective_ghost(id, tokens, ControlState::Resting)
                         .w_full()
                         .gap_2()
                         .role(Role::Switch)
@@ -1012,55 +1375,71 @@ impl SystemMenu {
                                 }))
                             },
                         ),
-                );
+                    tokens,
+                    enabled.is_some() && !pending && (id != "wifi" || !self.devices.wifi_pending()),
+                ));
+                if id == "wifi" && enabled == Some(true) {
+                    list = list.child(self.wifi_controls(tokens, cx));
+                }
             }
-            if state.wifi == Some(true) {
-                list = list.child(self.wifi_controls(tokens, cx));
+            if self.device_page == DevicePage::Sound {
+                return list.child(self.audio_controls(tokens, cx));
             }
-            list = list.child(self.audio_controls(tokens, cx));
-            list = list.child(div().mt_2().text_color(secondary).child("Power profile"));
-            if state.profiles.is_empty() && !pending {
+            if self.device_page == DevicePage::Bluetooth && state.bluetooth == Some(true) {
+                list = list.child(self.bluetooth_devices(state, tokens, cx));
+            }
+            if self.device_page == DevicePage::Power {
                 list = list.child(
                     div()
-                        .text_color(secondary)
-                        .child("Power profiles unavailable"),
+                        .mt_2()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child("Power profile"),
                 );
-            }
-            for profile in &state.profiles {
-                let name = match profile.as_str() {
-                    "balanced" => "Balanced",
-                    "power-saver" => "Power Saver",
-                    "performance" => "Performance",
-                    _ => profile,
-                };
-                let selected = state.power.as_ref() == Some(profile);
-                let profile_id = profile.clone();
-                list = list.child(
-                    controls::ghost(
-                        format!("power-{profile}"),
+                if state.profiles.is_empty() && !pending {
+                    list = list.child(
+                        div()
+                            .text_color(secondary)
+                            .child("Power profiles unavailable"),
+                    );
+                }
+                for profile in &state.profiles {
+                    let name = match profile.as_str() {
+                        "balanced" => "Balanced",
+                        "power-saver" => "Power Saver",
+                        "performance" => "Performance",
+                        _ => profile,
+                    };
+                    let selected = state.power.as_ref() == Some(profile);
+                    let profile_id = profile.clone();
+                    list = list.child(controls::maybe_projective_press(
+                        controls::projective_ghost(
+                            format!("power-{profile}"),
+                            tokens,
+                            if selected {
+                                ControlState::Selected
+                            } else {
+                                ControlState::Resting
+                            },
+                        )
+                        .aria_selected(selected)
+                        .w_full()
+                        .justify_between()
+                        .child(controls::press_content(name.to_owned(), tokens))
+                        .children(selected.then(|| controls::press_content("Active", tokens)))
+                        .when(!selected && !pending, |button| {
+                            button.on_click(cx.listener(move |view, _, _, cx| {
+                                view.request_quick_controls(
+                                    Some(quick_controls::Action::RadioOrPower(
+                                        quick_controls::RadioOrPower::Power(profile_id.clone()),
+                                    )),
+                                    cx,
+                                );
+                            }))
+                        }),
                         tokens,
-                        if selected {
-                            ControlState::Selected
-                        } else {
-                            ControlState::Resting
-                        },
-                    )
-                    .aria_selected(selected)
-                    .w_full()
-                    .justify_between()
-                    .child(name.to_owned())
-                    .children(selected.then_some("Active"))
-                    .when(!selected && !pending, |button| {
-                        button.on_click(cx.listener(move |view, _, _, cx| {
-                            view.request_quick_controls(
-                                Some(quick_controls::Action::RadioOrPower(
-                                    quick_controls::RadioOrPower::Power(profile_id.clone()),
-                                )),
-                                cx,
-                            );
-                        }))
-                    }),
-                );
+                        !selected && !pending,
+                    ));
+                }
             }
         }
         if self.quick_pending {
@@ -1070,23 +1449,38 @@ impl SystemMenu {
                     .child("Reading system settings…"),
             );
         }
-        if let Some(error) = &self.quick_error {
-            list = list.child(div().text_color(secondary).child(error.to_string()));
+        if self.device_page == DevicePage::Power {
+            list = list
+                .child(
+                    div()
+                        .mt_2()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child("Session"),
+                )
+                .child(self.session_actions(tokens, cx))
+                .child(
+                    div()
+                        .mt_2()
+                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .child("System"),
+                )
+                .child(self.system_power_actions(tokens, cx));
         }
-        list.child(self.session_actions(tokens, cx))
-            .child(self.system_power_actions(tokens, cx))
+        list
     }
 
     fn session_actions(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
         let mut actions = div().flex().flex_col().gap_2().child(
             div()
                 .flex()
+                .items_center()
                 .justify_between()
                 .gap_2()
                 .child(
-                    controls::droplet_button(
+                    controls::droplet_button_with_icon(
                         "lock-session",
                         "Lock",
+                        IconName::Lock,
                         controls::Tone::Accent,
                         tokens,
                     )
@@ -1102,6 +1496,9 @@ impl SystemMenu {
                         }))
                     }),
                 )
+                .when(self.quick_controls.is_none(), |row| {
+                    row.child(self.utilities(tokens, cx))
+                })
                 .child(
                     controls::droplet_button(
                         "logout-session",
@@ -1183,7 +1580,7 @@ impl SystemMenu {
             .flex_col()
             .gap_2();
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
-        let mut list = controls::reveal_focus(list, &self.scrolls.notifications);
+        let mut list = controls::reveal_focus(list, &self.scrolls.notifications, tokens);
         if entries.is_empty() {
             list = list.child(div().p_3().text_color(secondary).child("No notifications"));
         }
@@ -1206,22 +1603,25 @@ impl SystemMenu {
                         } else {
                             action.label.clone()
                         };
-                        controls::ghost(
-                            format!("notification-action-{serial}-{key}"),
+                        controls::projective_press(
+                            controls::projective_ghost(
+                                format!("notification-action-{serial}-{key}"),
+                                tokens,
+                                ControlState::Resting,
+                            )
+                            .on_click(move |_, _, cx| {
+                                shell.update(cx, |shell, cx| {
+                                    shell.invoke_notification_action(
+                                        id.clone(),
+                                        version,
+                                        key.clone(),
+                                        cx,
+                                    );
+                                });
+                            })
+                            .child(controls::press_content(label, tokens)),
                             tokens,
-                            ControlState::Resting,
                         )
-                        .on_click(move |_, _, cx| {
-                            shell.update(cx, |shell, cx| {
-                                shell.invoke_notification_action(
-                                    id.clone(),
-                                    version,
-                                    key.clone(),
-                                    cx,
-                                );
-                            });
-                        })
-                        .child(controls::press_content(label, tokens))
                     }))
             });
             let app = notice.app_name().to_owned();
@@ -1248,6 +1648,7 @@ impl SystemMenu {
                     .flex_col()
                     .gap_1()
                     .p_3()
+                    .flex_shrink_0()
                     .rounded(px(tokens.inset_radius()))
                     .child(
                         div()
@@ -1255,20 +1656,30 @@ impl SystemMenu {
                             .justify_between()
                             .items_center()
                             .gap_2()
-                            .child(div().text_color(secondary).text_size(px(12.)).child(app))
                             .child(
-                                controls::ghost(
+                                div()
+                                    .min_w(px(0.))
+                                    .flex_1()
+                                    .truncate()
+                                    .text_color(secondary)
+                                    .text_size(px(12.))
+                                    .child(app),
+                            )
+                            .child(controls::projective_press(
+                                controls::projective_ghost(
                                     format!("dismiss-{serial}"),
                                     tokens,
                                     ControlState::Resting,
                                 )
                                 .on_click(dismiss)
                                 .child(controls::press_content("Dismiss", tokens)),
-                            ),
+                                tokens,
+                            )),
                     )
                     .child(
                         div()
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .text_size(px(14.))
                             .child(summary),
                     )
                     .when(!body.is_empty(), |row| {
@@ -1299,10 +1710,11 @@ impl SystemMenu {
             .flex()
             .flex_col()
             .gap_3()
-            .child(
-                controls::toggle("notification-dnd", "Do Not Disturb", dnd, tokens)
+            .child(controls::projective_press(
+                controls::projective_toggle("notification-dnd", "Do Not Disturb", dnd, tokens)
                     .on_click(toggle_dnd),
-            )
+                tokens,
+            ))
             .child(
                 div()
                     .flex()
@@ -1311,9 +1723,16 @@ impl SystemMenu {
                     .gap_2()
                     .child(div().text_color(secondary).child(format!("{count} unread")))
                     .children((count > 0).then(|| {
-                        controls::ghost("mark-all-read", tokens, ControlState::Resting)
+                        controls::projective_press(
+                            controls::projective_ghost(
+                                "mark-all-read",
+                                tokens,
+                                ControlState::Resting,
+                            )
                             .on_click(mark_read)
-                            .child(controls::press_content("Mark all read", tokens))
+                            .child(controls::press_content("Mark all read", tokens)),
+                            tokens,
+                        )
                     })),
             )
             .child(list)
@@ -1322,47 +1741,154 @@ impl SystemMenu {
     fn shortcuts_and_tray(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
         let (_, ink, _) = materials::frost_palette(tokens);
         let shell = self.shell.read(cx);
-        let mut row = div()
+        let mut devices = div().w_full().flex().items_center().gap_1();
+        for (id, page) in [
+            ("show-wifi", DevicePage::Wifi),
+            ("show-bluetooth", DevicePage::Bluetooth),
+            ("show-sound", DevicePage::Sound),
+            ("show-quick-controls", DevicePage::Power),
+        ] {
+            let (symbol, description) = match page {
+                DevicePage::Wifi => network_indicator(&shell.network_status),
+                DevicePage::Power if shell.shell_config.shell.show_battery => shell
+                    .device_state()
+                    .battery()
+                    .map(|battery| {
+                        (
+                            battery_icon(battery),
+                            format!("Battery {}%", battery.percentage),
+                        )
+                    })
+                    .unwrap_or_else(|| (page.icon(), page.title().to_owned())),
+                DevicePage::Sound if Control::Volume.enabled(shell) => {
+                    let (symbol, level, muted) = Control::Volume.reading(shell);
+                    let description = match (muted, level) {
+                        (true, _) => "Muted".to_owned(),
+                        (_, Some(value)) => format!("Volume {value}%"),
+                        _ => page.title().to_owned(),
+                    };
+                    (symbol, description)
+                }
+                _ => (page.icon(), page.title().to_owned()),
+            };
+            let label = if description == page.title() {
+                description
+            } else {
+                format!("{} · {description}", page.title())
+            };
+            let button = controls::projective_ghost(id, tokens, ControlState::Resting)
+                .w_full()
+                .min_h(px(54.))
+                .flex_col()
+                .justify_center()
+                .gap_1()
+                .px_1()
+                .text_size(px(12.))
+                .aria_label(label.clone())
+                .tooltip({
+                    let tokens = tokens.clone();
+                    move |_, cx| tooltip::inline(label.clone(), &tokens, cx)
+                })
+                .child(controls::press_content(
+                    icon(symbol, ink).size(px(20.)),
+                    tokens,
+                ))
+                .child(controls::press_content(page.title(), tokens));
+            devices = devices.child(div().flex_1().min_w(px(0.)).child(emerge::trigger(
+                id,
+                button,
+                tokens,
+                cx,
+                move |view, bounds, _, cx| view.open_quick_controls(page, bounds, cx),
+            )));
+        }
+        let tools = div()
             .flex()
             .flex_wrap()
+            .justify_between()
             .items_center()
             .gap_1()
             .child(emerge::trigger(
-                controls::ghost("show-system-sensors", tokens, ControlState::Resting)
+                "show-system-sensors",
+                controls::projective_ghost("show-system-sensors", tokens, ControlState::Resting)
+                    .px_1()
+                    .text_size(px(13.))
+                    .gap_1()
                     .aria_label("System sensors")
+                    .child(controls::press_content(
+                        icon(IconName::Activity, ink),
+                        tokens,
+                    ))
                     .child(controls::press_content("Sensors", tokens)),
+                tokens,
                 cx,
                 |view, bounds, _, cx| view.open_sensors(bounds, cx),
+            ))
+            .child(emerge::trigger(
+                "show-capture-tools",
+                controls::projective_ghost("show-capture-tools", tokens, ControlState::Resting)
+                    .px_1()
+                    .text_size(px(13.))
+                    .gap_1()
+                    .child(controls::press_content(icon(IconName::Camera, ink), tokens))
+                    .child(controls::press_content(
+                        if matches!(
+                            shell.screenshot_job,
+                            Some(capture_tools::CaptureJob::Recording { .. })
+                        ) {
+                            "Recording"
+                        } else {
+                            "Capture"
+                        },
+                        tokens,
+                    )),
+                tokens,
+                cx,
+                |view, bounds, _, cx| {
+                    view.page_motion =
+                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                    view.open_capture_tools(cx);
+                },
+            ))
+            .child(emerge::trigger(
+                "show-accessibility",
+                controls::projective_ghost("show-accessibility", tokens, ControlState::Resting)
+                    .px_1()
+                    .text_size(px(13.))
+                    .aria_label("Accessibility")
+                    .tooltip({
+                        let tokens = tokens.clone();
+                        move |_, cx| tooltip::inline("Accessibility".into(), &tokens, cx)
+                    })
+                    .gap_1()
+                    .child(controls::press_content(
+                        icon(IconName::Accessibility, ink),
+                        tokens,
+                    ))
+                    .child(controls::press_content("Accessibility", tokens)),
+                tokens,
+                cx,
+                |view, bounds, window, cx| {
+                    view.open_settings(window, cx);
+                    if let Some(settings) = &view.settings {
+                        settings.update(cx, |settings, cx| settings.open_appearance(cx));
+                    }
+                    view.page_motion =
+                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                    cx.notify();
+                },
             ));
-        row = row.child(emerge::trigger(
-            controls::ghost("show-quick-controls", tokens, ControlState::Resting)
-                .child(controls::press_content("Connections & power", tokens)),
-            cx,
-            |view, bounds, _, cx| view.open_quick_controls(bounds, cx),
-        ));
-        row = row.child(emerge::trigger(
-            controls::ghost("show-accessibility", tokens, ControlState::Resting)
-                .child(controls::press_content("Accessibility", tokens)),
-            cx,
-            |view, bounds, window, cx| {
-                view.open_settings(window, cx);
-                if let Some(settings) = &view.settings {
-                    settings.update(cx, |settings, cx| settings.open_appearance(cx));
-                }
-                view.page_motion =
-                    emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
-                cx.notify();
-            },
-        ));
+
+        let row = div().flex().justify_between().items_center().gap_1();
         let awake = shell.keep_awake.is_some();
         let pending = shell.keep_awake_pending;
-        row = row.child(
-            controls::ghost("keep-awake", tokens, ControlState::Resting)
+        let awake_row = row.child(controls::projective_press(
+            controls::projective_ghost("keep-awake", tokens, ControlState::Resting)
                 .gap_2()
                 .role(Role::Switch)
                 .aria_toggled(controls::toggled(awake))
                 .aria_label("Keep Awake")
-                .child(
+                .child(controls::press_content(
                     div()
                         .flex()
                         .items_center()
@@ -1375,51 +1901,54 @@ impl SystemMenu {
                         } else {
                             "Keep Awake"
                         }),
-                )
-                .child(controls::switch(awake, tokens))
+                    tokens,
+                ))
+                .child(controls::press_content(
+                    controls::switch(awake, tokens),
+                    tokens,
+                ))
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.shell
                         .update(cx, |shell, cx| shell.toggle_keep_awake(cx));
                 })),
-        );
-        for (id, label, symbol) in [
-            ("settings", "Settings", IconName::Settings),
-            ("information", "Information", IconName::Info),
-            ("overview", "Overview", IconName::LayoutDashboard),
-            ("clipboard", "Clipboard history", IconName::Clipboard),
-        ] {
-            if id == "clipboard" && !shell.clipboard_history_enabled() {
-                continue;
-            }
-            row = row.child(emerge::trigger(
-                controls::ghost(id, tokens, ControlState::Resting)
-                    .aria_label(label)
-                    .tooltip({
-                        let tokens = tokens.clone();
-                        move |_, cx| tooltip::inline(label.into(), &tokens, cx)
-                    })
-                    .child(controls::press_content(icon(symbol, ink), tokens)),
-                cx,
-                move |view, bounds, window, cx| {
-                    match id {
-                        "settings" => view.open_settings(window, cx),
-                        "information" => view.open_information(cx),
-                        "clipboard" => view.open_clipboard(window, cx),
-                        _ => {
-                            let shell = view.shell.clone();
-                            cx.defer(move |cx| {
-                                shell.update(cx, |shell, cx| shell.toggle_overview(cx))
-                            });
-                            return;
-                        }
-                    }
-                    view.page_motion =
-                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
-                    cx.notify();
-                },
-            ));
-        }
-        if shell.shell_config.shell.show_tray {
+            tokens,
+        ));
+
+        let layout = shell
+            .keyboard_layout()
+            .filter(|layout| shell.shell_config.shell.show_keyboard_layout && !layout.is_empty());
+        let awake_row = awake_row.when_some(layout, |row, layout| {
+            row.child(controls::projective_press(
+                controls::projective_ghost("system-keyboard-layout", tokens, ControlState::Resting)
+                    .gap_1()
+                    .max_w(px(154.))
+                    .aria_label(format!("Switch keyboard layout, current layout {layout}"))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.shell.update(cx, |shell, cx| {
+                            shell.next_keyboard_layout();
+                            cx.notify();
+                        })
+                    }))
+                    .child(controls::press_content(
+                        icon(IconName::Keyboard, ink),
+                        tokens,
+                    ))
+                    .child(div().min_w(px(0.)).truncate().child(layout.to_owned())),
+                tokens,
+            ))
+        });
+        let mut groups = div()
+            .flex()
+            .flex_shrink_0()
+            .flex_col()
+            .gap_2()
+            .child(devices)
+            .child(div().h(px(1.)).bg(materials::bar_edge(tokens)))
+            .child(tools)
+            .child(awake_row);
+        if shell.shell_config.shell.show_tray && shell.tray_dock.trays().any(|entry| entry.visible)
+        {
+            let mut row = div().flex().flex_wrap().items_center().gap_1();
             for entry in shell.tray_dock.trays().filter(|entry| entry.visible) {
                 let identity = entry.identity();
                 let title = entry
@@ -1431,8 +1960,8 @@ impl SystemMenu {
                 let image = tray_icon(shell, entry, ink);
                 let menu_only = entry.menu_only;
                 let right = identity.clone();
-                row = row.child(
-                    controls::ghost(
+                row = row.child(controls::projective_press(
+                    controls::projective_ghost(
                         format!("tray-{}{}", identity.bus_name, identity.object_path),
                         tokens,
                         ControlState::Resting,
@@ -1461,11 +1990,13 @@ impl SystemMenu {
                             });
                         }),
                     )
-                    .child(image),
-                );
+                    .child(controls::press_content(image, tokens)),
+                    tokens,
+                ));
             }
+            groups = groups.child(row);
         }
-        row
+        groups
     }
 
     fn tray_menu(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
@@ -1487,9 +2018,12 @@ impl SystemMenu {
             .flex_col()
             .gap_1();
         let list = controls::ring_room(list, controls::FocusShape::Rectangle, tokens);
-        let mut list = controls::reveal_focus(list, &self.scrolls.tray_menu).child(
-            controls::ghost("tray-menu-back", tokens, ControlState::Resting)
-                .child(icon(IconName::ArrowLeft, ink))
+        let back_button = controls::projective_press(
+            controls::projective_ghost("tray-menu-back", tokens, ControlState::Resting)
+                .child(controls::press_content(
+                    icon(IconName::ArrowLeft, ink),
+                    tokens,
+                ))
                 .child(controls::press_content("Back", tokens))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     view.shell.update(cx, |shell, cx| {
@@ -1502,7 +2036,10 @@ impl SystemMenu {
                         cx.notify();
                     });
                 })),
+            tokens,
         );
+        let mut list =
+            controls::reveal_focus(list, &self.scrolls.tray_menu, tokens).child(back_button);
         match &menu.items {
             None => list = list.child("Loading menu…"),
             Some(Err(message)) => list = list.child(message.to_string()),
@@ -1532,10 +2069,13 @@ impl SystemMenu {
                         item.label,
                         if submenu { " ›" } else { "" }
                     );
-                    let row =
-                        controls::ghost(format!("tray-menu-{id}"), tokens, ControlState::Resting)
-                            .child(label);
-                    list = list.child(if item.enabled {
+                    let row = controls::projective_ghost(
+                        format!("tray-menu-{id}"),
+                        tokens,
+                        ControlState::Resting,
+                    )
+                    .child(controls::press_content(label, tokens));
+                    let row = if item.enabled {
                         row.on_click(cx.listener(move |view, _, _, cx| {
                             view.shell.update(cx, |shell, cx| {
                                 if submenu {
@@ -1555,69 +2095,59 @@ impl SystemMenu {
                         }))
                     } else {
                         row.text_color(secondary).opacity(0.65)
-                    });
+                    };
+                    list = list.child(controls::maybe_projective_press(row, tokens, item.enabled));
                 }
             }
         }
         div().flex_1().min_h(px(0.)).flex().flex_col().child(list)
     }
 
-    fn system_status(&self, tokens: &Tokens, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+    fn utilities(&self, tokens: &Tokens, cx: &Context<Self>) -> gpui_kit::Div {
         let shell = self.shell.read(cx);
-        let config = &shell.shell_config.shell;
-        let (_, ink, secondary) = materials::frost_palette(tokens);
-        let battery = shell
-            .device_state()
-            .battery()
-            .filter(|_| config.show_battery)
-            .cloned();
-        let layout = config
-            .show_keyboard_layout
-            .then(|| shell.keyboard_layout().unwrap_or("Unavailable").to_owned());
-        if layout.is_none() && battery.is_none() {
-            return None;
+        let (_, ink, _) = materials::frost_palette(tokens);
+        let mut row = div().flex().items_center().gap_1();
+        for (id, label, symbol) in [
+            ("information", "Information", IconName::Info),
+            ("overview", "Overview", IconName::LayoutDashboard),
+            ("clipboard", "Clipboard history", IconName::Clipboard),
+        ] {
+            if id == "clipboard" && !shell.clipboard_history_enabled() {
+                continue;
+            }
+            row = row.child(emerge::trigger(
+                id,
+                controls::projective_ghost(id, tokens, ControlState::Resting)
+                    .px_1()
+                    .min_w(px(tokens.controls.target))
+                    .justify_center()
+                    .aria_label(label)
+                    .tooltip({
+                        let tokens = tokens.clone();
+                        move |_, cx| tooltip::inline(label.into(), &tokens, cx)
+                    })
+                    .child(controls::press_content(icon(symbol, ink), tokens)),
+                tokens,
+                cx,
+                move |view, bounds, window, cx| {
+                    match id {
+                        "information" => view.open_information(cx),
+                        "clipboard" => view.open_clipboard(window, cx),
+                        _ => {
+                            let shell = view.shell.clone();
+                            cx.defer(move |cx| {
+                                shell.update(cx, |shell, cx| shell.toggle_overview(cx))
+                            });
+                            return;
+                        }
+                    }
+                    view.page_motion =
+                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                    cx.notify();
+                },
+            ));
         }
-        let app = self.shell.clone();
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .children(
-                    battery
-                        .as_ref()
-                        .map(|battery| battery_indicator("menu-battery", battery, secondary)),
-                )
-                .children(layout.map(|layout| {
-                    controls::ghost("system-keyboard-layout", tokens, ControlState::Resting)
-                        .gap_1()
-                        .aria_label(format!("Switch keyboard layout, current layout {layout}"))
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            app.update(cx, |shell, cx| {
-                                shell.next_keyboard_layout();
-                                cx.notify();
-                            })
-                        }))
-                        .child(controls::press_content(
-                            icon(IconName::Keyboard, ink),
-                            tokens,
-                        ))
-                        .child(controls::press_content(layout, tokens))
-                })),
-        )
-    }
-
-    fn network_status(&self, tokens: &Tokens, cx: &App) -> gpui_kit::Div {
-        let (symbol, label) = network_indicator(&self.shell.read(cx).network_status);
-        let secondary = materials::frost_palette(tokens).2;
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_color(secondary)
-            .child(icon(symbol, secondary))
-            .child(div().min_w(px(0.)).truncate().child(label))
+        row
     }
 
     fn row(
@@ -1630,37 +2160,52 @@ impl SystemMenu {
         let shell_state = self.shell.read(cx);
         let (symbol, mut value, muted) = control.reading(shell_state);
         let mut name = control.label().to_owned();
-        let mut software = false;
-        let mut unavailable = None;
+        let mut checking = false;
+        let mut title = name.clone();
         if let Some(output) = output {
+            // Keep the connector in the control ID so focus and drag state
+            // follow the same display when the set of outputs changes.
             name = format!("Brightness · {output}");
             let reading = shell_state.display_brightness.get(output);
+            checking = reading.is_none();
             value = reading
                 .and_then(|reading| reading.as_ref().ok())
-                .map(|reading| {
-                    software = reading.software;
-                    reading.percent
-                });
-            unavailable = reading
-                .and_then(|reading| reading.as_ref().err())
-                .map(ToString::to_string);
+                .map(|reading| reading.percent);
+            if shell_state.output_router.outputs().count() > 1 {
+                let kind = |connector: &str| match connector.split('-').next() {
+                    Some("eDP" | "LVDS" | "DSI") => "Built-in display",
+                    Some("HDMI") => "HDMI display",
+                    Some("DP") => "DisplayPort display",
+                    _ => "Display",
+                };
+                let family = kind(output);
+                let mut matches = shell_state
+                    .output_router
+                    .outputs()
+                    .filter(|route| kind(route.name()) == family)
+                    .peekable();
+                let ordinal = matches
+                    .position(|route| route.name() == output)
+                    .unwrap_or_default()
+                    + 1;
+                title = if ordinal > 1 || matches.peek().is_some() {
+                    format!("{family} {ordinal}")
+                } else {
+                    family.to_owned()
+                };
+            }
         }
         let (_, ink, secondary) = materials::frost_palette(tokens);
         let label = match (value, muted) {
             (_, true) => "Muted".to_owned(),
             (Some(value), false) => format!("{value}%"),
-            (None, false) if output.is_some() && unavailable.is_none() => "Checking…".to_owned(),
+            (None, false) if checking => "Checking…".to_owned(),
             (None, false) => "Unavailable".to_owned(),
         };
-        let accessible_name = if software {
-            format!("Software {name}")
+        let accessible_name = if output.is_some() && title != control.label() {
+            format!("Brightness · {title}")
         } else {
-            name.clone()
-        };
-        let title = if software {
-            format!("Software · {}", output.unwrap_or_default())
-        } else {
-            name.clone()
+            title.clone()
         };
         let scroll_output = output.map(str::to_owned);
         let change_output = output.map(str::to_owned);
@@ -1680,46 +2225,89 @@ impl SystemMenu {
         let on_change = move |percent: u8, window: &mut Window, cx: &mut App| {
             change(&percent, window, cx);
         };
-        controls::level_well(name.clone(), tokens)
-            .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
-                view.shell.update(cx, |shell, _| {
-                    if let Some(output) = &scroll_output {
-                        let scroll = shell
-                            .system_scroll
-                            .display_brightness
-                            .entry(output.clone())
-                            .or_default();
-                        let steps = scroll.push(event.delta, Instant::now());
-                        shell.adjust_display_brightness(output, steps);
-                    } else {
-                        shell.scroll_system_control(control, event);
+        let slider_id = format!("{name}-slider");
+        let slider = controls::slider(slider_id.clone(), accessible_name, value, on_change, tokens)
+            .when(value.is_some(), |slider| {
+                let pointed_slider = slider_id.clone();
+                slider
+                    .on_mouse_move(cx.listener(
+                        move |view, event: &gpui_kit::MouseMoveEvent, _, _| {
+                            view.scrolls.level_pointer =
+                                Some((pointed_slider.clone(), event.position));
+                        },
+                    ))
+                    .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
+                        // Scrolling can bring the track under a stationary pointer.
+                        // Wait for a pointer move onto that track before adjusting it.
+                        if !view
+                            .scrolls
+                            .level_pointer
+                            .as_ref()
+                            .is_some_and(|(id, position)| {
+                                *id == slider_id && *position == event.position
+                            })
+                        {
+                            return;
+                        }
+                        cx.stop_propagation();
+                        view.shell.update(cx, |shell, _| {
+                            if let Some(output) = &scroll_output {
+                                let scroll = shell
+                                    .system_scroll
+                                    .display_brightness
+                                    .entry(output.clone())
+                                    .or_default();
+                                let steps = scroll.push(event.delta, Instant::now());
+                                shell.adjust_display_brightness(output, steps);
+                            } else {
+                                shell.scroll_system_control(control, event);
+                            }
+                        });
+                        cx.notify();
+                    }))
+            });
+        let page_label = match control {
+            Control::Volume => "Open sound settings".to_owned(),
+            Control::Brightness => format!("Open display settings for {title}"),
+        };
+        let well = controls::level_well(name.clone(), tokens);
+        let header =
+            controls::projective_ghost(format!("{name}-settings"), tokens, ControlState::Resting)
+                .aria_label(page_label)
+                .w_full()
+                .px(px(tokens.controls.slider.header_inset))
+                .text_size(px(tokens.controls.slider.label_size))
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .gap_2()
+                .child(div().flex_shrink_0().child(icon(symbol, ink)))
+                .child(div().flex_1().min_w(px(0.)).truncate().child(title))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(secondary)
+                        .child(label),
+                )
+                .child(icon(IconName::ChevronRight, secondary));
+        well.child(emerge::trigger(
+            &format!("{name}-details"),
+            header,
+            tokens,
+            cx,
+            move |view, bounds, window, cx| match control {
+                Control::Volume => view.open_quick_controls(DevicePage::Sound, bounds, cx),
+                Control::Brightness => {
+                    view.open_settings(window, cx);
+                    if let Some(settings) = &view.settings {
+                        settings.update(cx, |panel, cx| panel.open_displays(cx));
                     }
-                });
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_shrink_0().child(icon(symbol, ink)))
-                    .child(div().flex_1().min_w(px(0.)).truncate().child(title))
-                    .child(div().flex_shrink_0().text_color(secondary).child(label)),
-            )
-            .children(unavailable.map(|error| {
-                div()
-                    .text_size(px(11.))
-                    .text_color(secondary)
-                    .truncate()
-                    .child(error)
-            }))
-            .child(controls::slider(
-                format!("{name}-slider"),
-                accessible_name,
-                value,
-                on_change,
-                tokens,
-            ))
+                    view.page_motion =
+                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                    cx.notify();
+                }
+            },
+        ))
+        .child(slider)
     }
 }
 
@@ -1737,6 +2325,17 @@ fn sensor_size(bytes: u64) -> String {
 
 impl Render for SystemMenu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(pairing) = &mut self.pairing
+            && pairing
+                .prompt
+                .as_ref()
+                .is_some_and(|prompt| prompt.input.is_some())
+            && pairing.input.is_none()
+        {
+            let input = cx.new(|cx| InputState::new(window, cx).masked(true));
+            input.update(cx, |state, cx| state.focus(window, cx));
+            pairing.input = Some(input);
+        }
         // Opening a page removes the control that had focus. The menu takes
         // focus back, so Tab and Escape still reach it.
         if !self.focus.contains_focused(window, cx) {
@@ -1775,7 +2374,8 @@ impl Render for SystemMenu {
         } else {
             Vec::new()
         };
-        let sensor_panel = showing_sensors.then(|| Self::sensor_readings(&shell.sensors, &tokens));
+        let sensor_panel = showing_sensors
+            .then(|| Self::sensor_readings(&self.scrolls.sensors, &shell.sensors, &tokens));
         let showing_clipboard = self.clipboard.is_some();
         let content = div()
             .id("system-menu-dialog")
@@ -1816,54 +2416,82 @@ impl Render for SystemMenu {
                     .flex()
                     .gap_2()
                     .items_center()
-                    .child(icon(
-                        if showing_notifications {
-                            IconName::Bell
+                    .when(showing_subpage, |header| {
+                        let (symbol, title) = if showing_notifications {
+                            (IconName::Bell, "Notifications")
                         } else if showing_calendar {
-                            IconName::Calendar
+                            (IconName::Calendar, "Calendar")
+                        } else if showing_capture {
+                            (IconName::Camera, "Screen Capture")
+                        } else if showing_quick_controls {
+                            (self.device_page.icon(), self.device_page.title())
                         } else if showing_clipboard {
-                            IconName::Clipboard
+                            (IconName::Clipboard, "Clipboard history")
                         } else if showing_settings {
-                            IconName::Settings
+                            (IconName::Settings, "Settings")
                         } else if showing_information {
-                            IconName::Info
-                        } else if showing_sensors {
-                            IconName::Activity
+                            (IconName::Info, "Information")
                         } else {
-                            IconName::Clock
-                        },
-                        ink,
-                    ))
-                    .child(
-                        div()
-                            .id("system-menu-heading")
-                            .role(Role::Heading)
-                            .aria_level(1)
-                            .flex_1()
-                            .text_size(px(if showing_subpage { 17. } else { 22. }))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child(if showing_settings {
-                                "Settings".to_owned()
-                            } else if showing_calendar {
-                                "Calendar".to_owned()
-                            } else if showing_capture {
-                                "Screen Capture".to_owned()
-                            } else if showing_clipboard {
-                                "Clipboard history".to_owned()
-                            } else if showing_information {
-                                "Information".to_owned()
-                            } else if showing_quick_controls {
-                                "Connections & power".to_owned()
-                            } else if showing_sensors {
-                                "System sensors".to_owned()
-                            } else if showing_notifications {
-                                "Notifications".to_owned()
-                            } else {
-                                time
-                            }),
-                    )
+                            (IconName::Activity, "System sensors")
+                        };
+                        header.child(icon(symbol, ink)).child(
+                            div()
+                                .id("system-menu-heading")
+                                .role(Role::Heading)
+                                .aria_level(1)
+                                .flex_1()
+                                .text_size(px(17.))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                    })
+                    .when(!showing_subpage, |header| {
+                        let date = shell
+                            .date(crate::services::shell_config::DateDisplay::Long)
+                            .unwrap_or_else(|| "Calendar".to_owned());
+                        let clock = controls::projective_ghost(
+                            "show-calendar",
+                            &tokens,
+                            ControlState::Resting,
+                        )
+                        .w_full()
+                        .flex_col()
+                        .items_start()
+                        .px_1()
+                        .aria_label(format!("Open calendar, {time}, {date}"))
+                        .child(
+                            div()
+                                .id("system-menu-heading")
+                                .role(Role::Heading)
+                                .aria_level(1)
+                                .text_size(px(23.))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child(time),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .truncate()
+                                .text_size(px(13.))
+                                .text_color(secondary)
+                                .child(date),
+                        );
+                        header.child(div().flex_1().min_w(px(0.)).child(emerge::trigger(
+                            "show-calendar",
+                            clock,
+                            &tokens,
+                            cx,
+                            |view, bounds, _, cx| {
+                                view.page_motion = emerge::Emerge::new(Some(
+                                    view.motion.local_origin(bounds.center()),
+                                ));
+                                view.open_calendar(cx);
+                            },
+                        )))
+                    })
                     .child(emerge::trigger(
-                        controls::ghost(
+                        "toggle-system-notifications",
+                        controls::projective_ghost(
                             "toggle-system-notifications",
                             &tokens,
                             ControlState::Resting,
@@ -1874,15 +2502,22 @@ impl Render for SystemMenu {
                         } else {
                             format!("Notifications, {unread} unread")
                         })
-                        .child(icon(
-                            if showing_subpage {
-                                IconName::ArrowLeft
-                            } else {
-                                IconName::Bell
-                            },
-                            ink,
+                        .child(controls::press_content(
+                            icon(
+                                if showing_subpage {
+                                    IconName::ArrowLeft
+                                } else {
+                                    IconName::Bell
+                                },
+                                ink,
+                            ),
+                            &tokens,
                         ))
-                        .children((!showing_subpage && unread > 0).then(|| unread.to_string())),
+                        .children(
+                            (!showing_subpage && unread > 0)
+                                .then(|| controls::press_content(unread.to_string(), &tokens)),
+                        ),
+                        &tokens,
                         cx,
                         move |view, bounds, window, cx| {
                             let origin = view.motion.local_origin(bounds.center());
@@ -1895,12 +2530,41 @@ impl Render for SystemMenu {
                             cx.notify();
                         },
                     ))
-                    .child(
-                        controls::ghost("close-system-menu", &tokens, ControlState::Resting)
-                            .aria_label("Close system menu")
-                            .on_click(cx.listener(|view, _, _, cx| view.close(cx)))
-                            .child(controls::press_content(icon(IconName::X, ink), &tokens)),
-                    ),
+                    .when(!showing_subpage, |header| {
+                        header.child(emerge::trigger(
+                            "settings",
+                            controls::projective_ghost("settings", &tokens, ControlState::Resting)
+                                .aria_label("Settings")
+                                .tooltip({
+                                    let tokens = tokens.clone();
+                                    move |_, cx| tooltip::inline("Settings".into(), &tokens, cx)
+                                })
+                                .child(controls::press_content(
+                                    icon(IconName::Settings, ink),
+                                    &tokens,
+                                )),
+                            &tokens,
+                            cx,
+                            |view, bounds, window, cx| {
+                                view.open_settings(window, cx);
+                                view.page_motion = emerge::Emerge::new(Some(
+                                    view.motion.local_origin(bounds.center()),
+                                ));
+                                cx.notify();
+                            },
+                        ))
+                    })
+                    .child(controls::projective_press(
+                        controls::projective_ghost(
+                            "close-system-menu",
+                            &tokens,
+                            ControlState::Resting,
+                        )
+                        .aria_label("Close system menu")
+                        .on_click(cx.listener(|view, _, _, cx| view.close(cx)))
+                        .child(controls::press_content(icon(IconName::X, ink), &tokens)),
+                        &tokens,
+                    )),
             )
             .when_some(self.settings.clone(), |menu, settings| {
                 // Settings ends its pages in a droplet, whose two rings reach
@@ -1930,7 +2594,7 @@ impl Render for SystemMenu {
                 )
             })
             .when(showing_quick_controls, |menu| {
-                menu.child(self.quick_controls(&tokens, cx))
+                menu.child(self.quick_controls(window, &tokens, cx))
             })
             .children(sensor_panel)
             .when_some(self.calendar.as_ref(), |menu, calendar| {
@@ -1956,60 +2620,25 @@ impl Render for SystemMenu {
                     .gap_3();
                 let controls_page =
                     controls::ring_room(controls_page, controls::FocusShape::Rectangle, &tokens);
-                let controls_page = controls::reveal_focus(controls_page, &self.scrolls.home)
-                    .child(emerge::trigger(
-                        controls::ghost("show-calendar", &tokens, ControlState::Resting)
-                            .gap_2()
-                            .aria_label("Open calendar")
-                            .child(icon(IconName::Calendar, secondary))
-                            .child(controls::press_content(
-                                self.shell
-                                    .read(cx)
-                                    .date(crate::services::shell_config::DateDisplay::Long)
-                                    .unwrap_or_else(|| "Calendar".to_owned()),
-                                &tokens,
-                            )),
-                        cx,
-                        |view, bounds, _, cx| {
-                            view.page_motion = emerge::Emerge::new(Some(
-                                view.motion.local_origin(bounds.center()),
-                            ));
-                            view.open_calendar(cx);
-                        },
-                    ))
-                    .children(show_volume.then(|| self.row(Control::Volume, None, &tokens, cx)))
-                    .child(emerge::trigger(
-                        controls::ghost("show-capture-tools", &tokens, ControlState::Resting)
-                            .child(controls::press_content(
-                                if matches!(
-                                    self.shell.read(cx).screenshot_job,
-                                    Some(capture_tools::CaptureJob::Recording { .. })
-                                ) {
-                                    "Screen Recording"
-                                } else {
-                                    "Screen Capture"
-                                },
-                                &tokens,
-                            )),
-                        cx,
-                        |view, bounds, _, cx| {
-                            view.page_motion = emerge::Emerge::new(Some(
-                                view.motion.local_origin(bounds.center()),
-                            ));
-                            view.open_capture_tools(cx);
-                        },
-                    ))
-                    .children(
-                        outputs
-                            .iter()
-                            .map(|output| self.row(Control::Brightness, Some(output), &tokens, cx))
-                            .collect::<Vec<_>>(),
-                    )
-                    .children(self.system_status(&tokens, cx))
-                    .child(self.network_status(&tokens, cx))
-                    .child(self.shortcuts_and_tray(&tokens, cx));
-                menu.child(controls_page)
-                    .child(self.session_actions(&tokens, cx))
+                let controls_page =
+                    controls::reveal_focus(controls_page, &self.scrolls.home, &tokens)
+                        .children(show_volume.then(|| self.row(Control::Volume, None, &tokens, cx)))
+                        .children(
+                            outputs
+                                .iter()
+                                .map(|output| {
+                                    self.row(Control::Brightness, Some(output), &tokens, cx)
+                                })
+                                .collect::<Vec<_>>(),
+                        )
+                        .child(self.shortcuts_and_tray(&tokens, cx));
+                menu.child(controls_page).child(
+                    self.session_actions(&tokens, cx)
+                        .flex_shrink_0()
+                        .border_t_1()
+                        .border_color(materials::bar_edge(&tokens))
+                        .pt_2(),
+                )
             });
         let page_size = self.motion.content_size(window.viewport_size());
         let content = self.page_motion.page(window, &tokens, page_size, content);
@@ -2032,6 +2661,37 @@ mod tests {
 
     use super::*;
     use gpui_kit::point;
+
+    #[test]
+    fn test_ui_system_menu_pairing_drop_cancels_and_rejects_prompt() -> Result<()> {
+        // -- Setup & Fixtures
+        let (sender, prompts) = async_channel::bounded(1);
+        let receiver = prompts.clone();
+        let (answer, response) = async_channel::bounded(1);
+        let pairing = Pairing {
+            prompts,
+            name: "Headphones".into(),
+            prompt: Some(Prompt {
+                message: "Confirm pairing".into(),
+                input: None,
+                answer: Some(answer),
+            }),
+            input: None,
+            invalid: false,
+        };
+
+        // -- Exec
+        drop(pairing);
+
+        // -- Check
+        assert!(sender.is_closed());
+        assert!(receiver.is_closed());
+        assert!(matches!(
+            response.try_recv(),
+            Err(async_channel::TryRecvError::Closed)
+        ));
+        Ok(())
+    }
 
     #[test]
     fn test_ui_system_menu_sensor_indicators_omit_missing_readings() -> Result<()> {

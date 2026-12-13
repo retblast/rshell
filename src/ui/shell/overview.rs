@@ -126,7 +126,7 @@ impl ShellApp {
                     OverviewPanel {
                         shell: shell_entity.clone(),
                         focus_handle,
-                        scroll: gpui_kit::ScrollHandle::new(),
+                        scroll: Default::default(),
                         frame: None,
                         motion,
                         preview: preview.clone(),

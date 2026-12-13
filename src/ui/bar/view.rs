@@ -4,7 +4,7 @@
 //! status cluster. Meniscus assigns the material by attention. The bar chrome
 //! is ambient glass because it only frames the work. The workspace chips are
 //! utility glass because they are scanned and clicked. The focused workspace
-//! is paper because it carries the selection.
+//! keeps its translucent face while idle chips blend into the bar.
 //!
 //! Every surface keeps its hierarchy in every fallback. Reduced transparency,
 //! high contrast, and power saving change the fill and the edge, never the
@@ -24,7 +24,6 @@ use crate::services::state_sync::ConnectionStatus;
 use crate::theme::{Card, ControlState, MaterialType, Tokens, controls, materials};
 use crate::ui::shell::{BAR_NAMESPACE, ShellApp};
 use crate::ui::{emerge, system_menu};
-use system_menu::icon;
 
 /// Height of the bar in logical pixels.
 pub const BAR_HEIGHT: f32 = 36.0;
@@ -39,6 +38,36 @@ pub const CHIP_HEIGHT: f32 = 28.0;
 
 /// Body text size.
 pub const BODY_SIZE: f32 = 13.0;
+
+/// The desktop reference uses larger symbols on the bar than inside a menu.
+pub(in crate::ui) fn bar_icon(name: IconName, ink: gpui_kit::Rgba) -> gpui_kit::Svg {
+    system_menu::icon(name, ink).size(px(18.))
+}
+
+/// Keep the utility tint and its contrast-checked ink together. The selected
+/// chip and an open menu trigger share this face. High contrast keeps the
+/// selection outline and the idle edge.
+pub(in crate::ui) fn bar_face(
+    selected: bool,
+    tokens: &Tokens,
+) -> (gpui_kit::Rgba, gpui_kit::Rgba, gpui_kit::Rgba) {
+    let high_contrast = tokens.preferences().high_contrast;
+    let state = if high_contrast && selected {
+        ControlState::Selected
+    } else {
+        ControlState::Resting
+    };
+    let (fill, edge, ink) = materials::resolve_style(state, MaterialType::Utility, tokens);
+    if high_contrast {
+        return (fill, edge.unwrap_or(fill), ink);
+    }
+    let clear = gpui_kit::Rgba { a: 0., ..fill };
+    if selected {
+        (fill, clear, ink)
+    } else {
+        (clear, clear, materials::bar_inks(tokens).0)
+    }
+}
 
 /// One workspace chip in the strip.
 struct Chip {
@@ -232,18 +261,14 @@ fn render_workspaces(
 
 /// Render one workspace chip.
 fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl IntoElement {
-    let kind = if chip.focused {
-        MaterialType::Paper
-    } else {
-        MaterialType::Utility
-    };
-    let (bg, border, text) = materials::resolve_style(ControlState::Resting, kind, tokens);
+    let kind = MaterialType::Utility;
+    let (bg, border, text) = bar_face(chip.focused, tokens);
     let (hover_bg, _, _) = materials::resolve_style(ControlState::Hovered, kind, tokens);
     let (pressed_bg, _, _) = materials::resolve_style(ControlState::Pressed, kind, tokens);
     // A failed request marks the chip's edge in the danger tone. The OSD
     // pill carries the sentence, so the chip keeps its width.
     let border = if chip.failed {
-        Some(materials::to_rgba(tokens.colors.danger))
+        materials::to_rgba(tokens.colors.danger)
     } else {
         border
     };
@@ -265,6 +290,8 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .id(("workspace", id.value()))
         .relative()
         .h(px(CHIP_HEIGHT))
+        .min_w(px(CHIP_HEIGHT))
+        .justify_center()
         .px_2()
         .rounded(px(tokens.radii.chip))
         .flex()
@@ -279,21 +306,20 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         // The chip keeps its edge, drawn or not, so its ring stands the same
         // distance off it.
         .border_1()
-        .border_color(border.unwrap_or(bg));
-    let element = controls::control_face(
+        .border_color(border);
+    let element = controls::control_face_projective(
         element,
         tokens.radii.chip,
         tokens,
         [bg, hover_bg, pressed_bg],
     )
-    .cursor_pointer()
     .on_click(on_click)
     .on_key_down(on_key)
     .when_some(chip.gaming, |chip, number| {
         chip.role(gpui_kit::Role::Button)
             .aria_label(format!("Gaming over workspace {number}"))
             .child(controls::press_content(
-                icon(IconName::Joystick, text).size(px(BODY_SIZE)),
+                bar_icon(IconName::Joystick, text),
                 tokens,
             ))
     })
@@ -302,7 +328,10 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
     });
     // Keyboard focus is the ring that stands off the chip, never a change
     // of its border.
-    controls::focus_ring(element, tokens.radii.chip, tokens)
+    controls::projective_press(
+        controls::focus_ring(element, tokens.radii.chip, tokens),
+        tokens,
+    )
 }
 
 /// Render the focused window title.
@@ -359,12 +388,15 @@ fn render_launcher_button(
 ) -> impl IntoElement {
     emerge::bar_trigger(
         "launcher-button-fade",
-        materials::control("launcher-button", tokens, ControlState::Resting)
+        materials::projective_control("launcher-button", tokens, ControlState::Resting)
             .aria_label("Apps")
             .when(!shell.launcher_visible(), |button| {
                 crate::ui::tooltip::attach(button, "apps", "Apps".into(), cx)
             })
-            .child(icon(IconName::Grid2x2, materials::bar_inks(tokens).0)),
+            .child(controls::press_content(
+                bar_icon(IconName::Grid2x2, materials::bar_inks(tokens).0),
+                tokens,
+            )),
         shell.launcher_visible(),
         tokens,
         cx,
@@ -494,6 +526,12 @@ fn render_status(
             shell.media_play_pause(player_name.clone());
             cx.notify();
         });
+        // The play and pause control is a button like the rest of the bar,
+        // so it carries the same face and the same press depth.
+        let kind = MaterialType::Utility;
+        let (bg, _, _) = bar_face(false, tokens);
+        let (hover_bg, _, _) = materials::resolve_style(ControlState::Hovered, kind, tokens);
+        let (pressed_bg, _, _) = materials::resolve_style(ControlState::Pressed, kind, tokens);
         cluster = cluster.child(
             div()
                 .id("media-control")
@@ -502,21 +540,33 @@ fn render_status(
                 .gap_1()
                 .text_color(secondary)
                 .text_size(px(BODY_SIZE))
-                .child(
-                    div()
-                        .id("media-playpause")
-                        .cursor_pointer()
-                        .on_click(on_click)
-                        .aria_label(action_label)
-                        .child(icon(
+                .child(controls::projective_press(
+                    controls::control_face_projective(
+                        div()
+                            .id("media-playpause")
+                            .size(px(CHIP_HEIGHT))
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .on_click(on_click)
+                            .aria_label(action_label),
+                        tokens.radii.chip,
+                        tokens,
+                        [bg, hover_bg, pressed_bg],
+                    )
+                    .child(controls::press_content(
+                        bar_icon(
                             if playing {
                                 IconName::Pause
                             } else {
                                 IconName::Play
                             },
                             ink,
-                        )),
-                )
+                        ),
+                        tokens,
+                    )),
+                    tokens,
+                ))
                 .child(render_media_label(label, tokens, window, cx)),
         );
     }
@@ -582,6 +632,36 @@ mod tests {
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     use super::*;
+
+    #[test]
+    fn test_ui_bar_face_selection_and_fallbacks() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut tokens = Tokens::default();
+
+        // -- Exec & Check
+        let (idle, _, _) = bar_face(false, &tokens);
+        let (active, edge, _) = bar_face(true, &tokens);
+        assert_eq!(idle.a, 0.);
+        assert!(active.a > 0. && active.a < 1.);
+        assert_eq!(edge.a, 0.);
+
+        let mut preferences = tokens.preferences();
+        preferences.reduced_transparency = true;
+        tokens.set_preferences(preferences);
+        assert_eq!(bar_face(true, &tokens).0.a, 1.);
+
+        preferences.high_contrast = true;
+        tokens.set_preferences(preferences);
+        assert_eq!(
+            bar_face(true, &tokens).1,
+            materials::to_rgba(tokens.accent_ink)
+        );
+        assert_eq!(
+            bar_face(false, &tokens).1,
+            materials::to_rgba(tokens.fallbacks.edge)
+        );
+        Ok(())
+    }
 
     #[test]
     fn test_ui_bar_live_status_distinguishes_feedback_urgency() -> Result<()> {

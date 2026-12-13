@@ -1,6 +1,6 @@
 //! Appearance preferences: the user's choices that change how tokens resolve.
 
-use crate::theme::color::Opacity;
+use crate::theme::color::{Color, Opacity};
 
 /// Runtime appearance preferences.
 ///
@@ -8,6 +8,9 @@ use crate::theme::color::Opacity;
 /// same layout and actions; only material solidity, edges, and corners change.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Preferences {
+    /// Manual accent when the wallpaper supplies none.
+    pub accent: Option<Color>,
+
     /// Replace translucent glass with solid tints.
     pub reduced_transparency: bool,
 

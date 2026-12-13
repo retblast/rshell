@@ -2,6 +2,8 @@
 
 This directory is the maintained source for verifying rshell's user-facing behavior. Read this index before driving the shell, then follow the matching feature file as the recipe.
 
+See [the full audit protocol](../AUDIT.md) for cross-surface coverage and paired screenshots.
+
 ## Baseline preconditions
 
 - Launch a fresh run with `.claude/skills/verify-rshell/bin/verify-rshell launch` and export the printed `RSV_RUN`.
@@ -10,7 +12,7 @@ This directory is the maintained source for verifying rshell's user-facing behav
 - The private session bus has no activatable services. rshell owns `org.freedesktop.Notifications` and `org.kde.StatusNotifierWatcher` on it. The system bus is blocked.
 - `verify-rshell doctor` prints no `FAIL`, and `hyprctl -j layers` lists exactly `rshell.wallpaper` and `rshell-bar`.
 - Never drive an instance that this run did not start.
-- Opacity and ink figures: since 0.13.7 a surface's tint rises only until the darkest ink reads, and lighter text takes a darker ink where it would not read. The backdrop log line reads `(assumed), glass 62%, frost 63%` over an unknown backdrop and `(wallpaper), glass 52%, frost 54%` over the teal fixture. Six `contrast` steps in `frost-depth.md`, `notifications.md`, and `wallpaper-backdrop.md` still pass `--ink 656769` or another lighter ink, and their ratios were measured before the change. Over a dark or unknown backdrop that text is now `#2E3436`, so pass `--ink 2E3436` there until those steps are measured again.
+- Opacity and ink figures: since 0.13.7 a surface's tint rises only until the darkest ink reads, and lighter text takes a darker ink where it would not read. The backdrop log line reads `(assumed), glass 65%, frost 63%` over an unknown backdrop and `(wallpaper), glass 52%, frost 54%` over the teal fixture. Six `contrast` steps in `frost-depth.md`, `notifications.md`, and `wallpaper-backdrop.md` still pass `--ink 656769` or another lighter ink, and their ratios were measured before the change. Over a dark or unknown backdrop that text is now `#2E3436`, so pass `--ink 2E3436` there until those steps are measured again.
 
 ## Driving conventions
 
@@ -52,7 +54,7 @@ Keep implementation details out of the map. Name only user paths, stable handles
 - [Command socket CLI](./command-socket.md) covers `rshell ping`, `rshell settings`, and `rshell launcher` against a running shell, the failure when no shell is running, and the socket's hand-over to a shell that started while the old one still ran.
 - [Top bar and wallpaper on outputs](./bar-and-outputs.md) covers the bar surface, the wallpaper surface on every output, and output hotplug.
 - [Wallpaper backdrop](./wallpaper-backdrop.md) covers how opaque the bar and a panel are drawn over a dark, a mid-tone, and a pale wallpaper, with a window under them, and with xray blur.
-- [Frost depth](./frost-depth.md) covers the shadow, the rims, and the nub of the system menu, the launcher, and the notification toast, the room each surface keeps for its shadow, a click in that room, and the shadow of a launcher opened from the dock.
+- [Frost depth](./frost-depth.md) covers the shadow and rims of the system menu, launcher and notification toast, the continuous menu edge and the anchored launcher nub, the room each surface keeps for its shadow, a click in that room, and the shadow of a launcher opened from the dock.
 - [Launcher](./launcher.md) covers opening and closing the application launcher, typing a query, moving the selection, Tab through the rows with the focus ring, Escape, the return of keyboard focus, pinning, and an entry whose `TryExec` program is not installed.
 - [Settings panel](./settings-panel.md) covers opening and closing Settings, switching pages, changing a control, flipping a toggle with the pointer and with the keyboard, the focus ring on a row, a text field, and an Apply button, the Night Light sentence, Apply with its saved file, a slideshow from a typed folder and from one that does not exist, and Browse with and without a desktop portal.
 - [Clipboard history](./clipboard-history.md) covers turning the history on, its page in the system menu and its panel under the bar, Tab through the entries and the `Clear history` button with the focus ring, copying an entry, and clearing the list.

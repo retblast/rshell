@@ -3,12 +3,14 @@
 use std::time::Duration;
 
 use gpui_kit::{App, Context, DisplayId};
-use log::warn;
+use log::{debug, warn};
 
 use crate::domain::{Action, ActionResult, ShellState, WindowId, WorkspaceId};
 use crate::services::hyprland::Event;
 use crate::services::session::SessionUpdate;
-use crate::services::state_sync::{ConnectionStatus, apply_event, apply_monitors, apply_snapshot};
+use crate::services::state_sync::{
+    ConnectionStatus, GamingClose, apply_event, apply_monitors, apply_snapshot,
+};
 use crate::ui::osd::Mishap;
 use crate::ui::shell::{ShellApp, display_for_output};
 
@@ -455,8 +457,12 @@ impl ShellApp {
                 if self.availability.is_live(session) {
                     match monitors {
                         Ok(monitors) => {
-                            if apply_monitors(self.coordinator.state_mut(), &monitors) {
+                            let gaming = apply_monitors(self.coordinator.state_mut(), &monitors);
+                            if gaming.opened {
                                 self.osd.show("Entered Gaming workspace");
+                            }
+                            if let Some(closed) = &gaming.closed {
+                                self.restore_gaming_output(session, closed);
                             }
                             self.sync_gaming_monitor_poll(cx);
                             if self.output_router.replace_monitors(&monitors) {
@@ -473,6 +479,21 @@ impl ShellApp {
                 }
                 cx.notify();
             }
+        }
+    }
+
+    /// Put the user back on the output that held Gaming.
+    ///
+    /// The compositor focuses the last window it had when a special workspace
+    /// closes. That window can sit on another output, which would move the
+    /// user away from the workspace Gaming covered.
+    fn restore_gaming_output(&mut self, session: u64, closed: &GamingClose) {
+        debug!(
+            "Gaming closed over workspace {} on {}, so the focus goes back there",
+            closed.workspace, closed.output
+        );
+        if let Err(error) = self.session.focus_monitor(session, closed.output.as_str()) {
+            warn!("could not queue the Gaming focus request: {error}");
         }
     }
 

@@ -51,6 +51,7 @@ impl ShellApp {
                 }
                 self.tokens.set_preferences(appearance.to_preferences());
                 self.sync_wallpaper_accent();
+                self.sync_backdrop_wallpaper(cx);
                 if !config.shell.show_weather {
                     self.weather = None;
                 }

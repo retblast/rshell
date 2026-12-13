@@ -8,7 +8,7 @@ use super::support::{
     assert_toast_hidden_and_history_kept, click_toast_body, connect_with_windows, create_shell,
     post_notification, remove_scenario_files, run_scenario, scenario_path,
 };
-use crate::domain::{Notification, NotificationId};
+use crate::domain::{Notification, NotificationAction, NotificationId};
 use crate::ui::{bar, toast};
 
 #[gpui_kit::test]
@@ -174,6 +174,89 @@ fn test_ui_toast_sync_notification_toast_long_body_is_clamped_to_two_lines_with_
         assert!(drawn.bottom() <= card.bottom());
         remove_scenario_files(&config_path);
 
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
+fn test_ui_toast_sync_notification_toast_reserves_actions_when_replaced(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("toast-action-body");
+        let shell = create_shell(cx, &config_path)?;
+        connect_with_windows(cx, &shell, &[]);
+        let message = Notification::new(
+            NotificationId::new("Messages", 9),
+            "Messages",
+            "Ana",
+            "The first line of this notification has enough text to wrap onto a second line and end with an ellipsis.",
+        );
+        let plain = post_notification(cx, &shell, message.clone())?;
+        let lines = gpui_kit::VisualTestContext::from_window(plain, cx)
+            .debug_bounds("notification-toast-body")
+            .ok_or("Should show the plain body")?;
+
+        // -- Exec & Check
+        let toast = post_notification(
+            cx,
+            &shell,
+            message.clone().with_actions(vec![
+                NotificationAction {
+                    key: "default".into(),
+                    label: "Open".into(),
+                },
+                NotificationAction {
+                    key: "read".into(),
+                    label: "Mark as read".into(),
+                },
+                NotificationAction {
+                    key: "reply".into(),
+                    label: "Reply".into(),
+                },
+            ]),
+        )?;
+        let card = cx
+            .update_window(toast, |view, _, cx| -> Result<_> {
+                let view = view
+                    .downcast::<toast::ToastView>()
+                    .map_err(|_| "Should hold the toast")?;
+                Ok(view.read(cx).card())
+            })??
+            .ok_or("Should place the action card")?;
+        let mut view = gpui_kit::VisualTestContext::from_window(toast, cx);
+        let body = view
+            .debug_bounds("notification-toast-body")
+            .ok_or("Should show the message")?;
+        let actions = view
+            .debug_bounds("notification-toast-actions")
+            .ok_or("Should show the actions")?;
+        assert_eq!(body.size.height, lines.size.height);
+        assert!(body.bottom() <= actions.top());
+        assert!(actions.bottom() <= card.bottom());
+        assert!(actions.size.height > px(0.));
+        assert!(card.size.height >= px(132.) + actions.size.height);
+        let plain = post_notification(
+            cx,
+            &shell,
+            message.with_actions(vec![NotificationAction {
+                key: "default".into(),
+                label: "Open".into(),
+            }]),
+        )?;
+        let restored = cx
+            .update_window(plain, |view, _, cx| -> Result<_> {
+                let view = view
+                    .downcast::<toast::ToastView>()
+                    .map_err(|_| "Should hold the toast")?;
+                Ok(view.read(cx).card())
+            })??
+            .ok_or("Should restore the plain card")?;
+        assert_eq!(restored.size.height, px(132.));
+        let mut plain = gpui_kit::VisualTestContext::from_window(plain, cx);
+        assert!(plain.debug_bounds("notification-toast-actions").is_none());
+        assert_eq!(plain.debug_bounds("notification-toast-body"), Some(lines));
+        remove_scenario_files(&config_path);
         Ok(())
     });
 }

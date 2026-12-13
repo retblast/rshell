@@ -5,6 +5,7 @@ Usage:
   wayland-input globals
   wayland-input pointer --layout X,Y,W,H move X Y
   wayland-input pointer --layout X,Y,W,H click X Y [left|right|middle]
+  wayland-input pointer --layout X,Y,W,H hold X Y MILLISECONDS [left|right|middle]
   wayland-input pointer --layout X,Y,W,H scroll X Y STEPS
   wayland-input key [MOD+...]NAME
   wayland-input type TEXT
@@ -208,6 +209,13 @@ class Pointer:
             self.frame()
             time.sleep(pause)
 
+    def hold(self, button, milliseconds):
+        self.client.send(self.id, 2, struct.pack("=III", now(), BUTTONS[button], 1))
+        self.frame()
+        time.sleep(milliseconds / 1000)
+        self.client.send(self.id, 2, struct.pack("=III", now(), BUTTONS[button], 0))
+        self.frame()
+
     def scroll(self, steps):
         direction = 1 if steps > 0 else -1
         for _ in range(abs(steps)):
@@ -301,11 +309,15 @@ def run_pointer(args):
         action, x, y, *rest = args[2:]
         x, y = int(x), int(y)
         steps = int(rest[0]) if action == "scroll" else 0
+        duration = int(rest[0]) if action == "hold" and rest else 0
     except (ValueError, IndexError):
-        fail("pointer takes move X Y, click X Y [BUTTON], or scroll X Y STEPS, with whole numbers")
-    button = rest[0] if action == "click" and rest else "left"
-    if len(layout) != 4 or action not in ("move", "click", "scroll") or len(rest) > 1:
-        fail("pointer takes move X Y, click X Y [BUTTON], or scroll X Y STEPS")
+        fail("pointer takes move X Y, click X Y [BUTTON], hold X Y MILLISECONDS [BUTTON], or scroll X Y STEPS")
+    button = rest[-1] if action in ("click", "hold") and rest and (action == "click" or len(rest) > 1) else "left"
+    valid_rest = (action == "move" and not rest) or (action == "scroll" and len(rest) == 1) or (
+        action == "click" and len(rest) <= 1
+    ) or (action == "hold" and len(rest) in (1, 2) and duration > 0)
+    if len(layout) != 4 or action not in ("move", "click", "hold", "scroll") or not valid_rest:
+        fail("pointer takes move X Y, click X Y [BUTTON], hold X Y MILLISECONDS [BUTTON], or scroll X Y STEPS")
     if button not in BUTTONS:
         fail(f"unknown button {button!r}; use {', '.join(BUTTONS)}")
     pointer = Pointer(Client(), layout)
@@ -313,6 +325,9 @@ def run_pointer(args):
     if action == "click":
         pointer.click(button)
         print(f"clicked {button} at {x},{y}")
+    elif action == "hold":
+        pointer.hold(button, duration)
+        print(f"held {button} at {x},{y} for {duration} ms")
     elif action == "scroll":
         pointer.scroll(steps)
         print(f"scrolled {steps} wheel steps at {x},{y}")

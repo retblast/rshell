@@ -58,7 +58,7 @@ Classify each element with the questions in §1.1 before you choose a colour. In
 
 Transparency never carries information. A surface's tint rises until the darkest ink, #2E3436, holds the contrast in 11.1 on it, and no further. Text keeps its designed ink where that reads. Where it does not, primary text takes the darkest ink and secondary text takes its surface's primary ink. A user's opacity setting never lowers the tint below that point.
 
-- **Why.** Wallpapers are arbitrary, and the material is the main signal. Holding every designed ink over any backdrop needs frost at 93% and glass at 99%, which hides the blur. Holding only the darkest ink needs 63% and 62%.
+- **Why.** Wallpapers are arbitrary, and the material is the main signal. Holding every designed ink over any backdrop needs frost at 93% and glass at 99%, which hides the blur. Holding only the darkest ink depends on the active tint and backdrop.
 - **Do.** Tell primary from secondary text by size and weight, so they still differ when both take one ink.
 - **Don't.** Raise a tint to carry a lighter ink, or read a lighter ink straight from the palette.
 - **Today.** `Tokens::text` (`src/theme/tokens.rs`) holds the ink of each text role, and `materials::bar_inks` and `materials::frost_palette` hand them to views. A failure written in the danger ink is the exception: its surface draws with `Tokens::for_failure`, whose frost rises until the red reads.
@@ -67,7 +67,7 @@ Transparency never carries information. A surface's tint rises until the darkest
 
 **Rule.** §2.2, §2.3, §5.3; D5.
 
-Frost draws the two-stage shadow (σ 16, y +12, black 20%, plus σ 3, y +2, black 16%), a white 80% inner rim, and a black 12% outer rim. Paper draws its edge and shadow from §2.2.
+For the desktop rim, blend both edges into the face as specified in Meniscus §7.2. Frost draws the two-stage shadow (σ 16, y +12, black 20%, plus σ 3, y +2, black 16%), a white 80% inner rim, and a black 12% outer rim. Paper draws its edge and shadow from §2.2.
 
 - **Why.** Without a shadow, the system menu almost vanishes over a bright wallpaper.
 - **Do.** Draw the shadow and both rims on every frost surface.
@@ -88,7 +88,7 @@ rshell draws tint, rims, and shadows, and it may ask the compositor to blur a re
 
 **Rule.** §3; D2, D4.
 
-An inner radius is the container's radius minus the padding between them, and never less than the minimum corner radius. The minimum is 6 unless the user changes it in Settings.
+Use the component radii in Meniscus §3 and §7.2. For other insets the inner radius is the container's radius minus the padding between them, and never less than the minimum corner radius. The minimum is 6 unless the user changes it in Settings.
 
 - **Why.** Concentric corners keep nested shapes parallel.
 - **Do.** A 14 container with 6 padding holds an 8 radius.
@@ -157,10 +157,10 @@ Titles are 15 px bold, body text and labels 13 px, captions 12 px, and micro cap
 
 **Rule.** §2.3, §6.1, §6.3, §7, §10; D5.
 
-A popover emerges from its trigger and returns into it (study 3). A popover anchored to the bar opens inward with a 22×9 nub that points at its trigger.
+A popover emerges from its trigger and returns into it (study 3). A popover anchored to the bar opens inward with a 22×9 nub that points at its trigger. The system menu and its pages use a continuous edge and keep the trigger highlighted instead (Meniscus §7.2).
 
 - **Why.** A thing that appears comes from somewhere (§6.1), and the nub ties a popover to its control (§2.3).
-- **Do.** Emerge from the clock, with the nub over it.
+- **Do.** Emerge from the clock and keep its selected face visible until the menu closes.
 - **Don't.** Float a card under the bar with nothing tying it to its trigger.
 - **Today.** `src/ui/emerge/view.rs` emerges from the trigger, and the settled popover carries the nub under the centre of its bar control, or over it when it opens upward from the dock. The nub stays on the straight part of the popover's edge, so it stops 25 px short of a corner. The emerge itself draws a neck in place of the nub, and its blob has no shadow or rims.
 
@@ -383,7 +383,7 @@ A notification is a frost card, not a pill. A body that does not fit ends in an 
 - **Why.** A body cut mid-word, such as "feels heav", reads as a rendering bug.
 - **Do.** Two lines and an ellipsis.
 - **Don't.** Clip the body at the edge of a fixed window.
-- **Today.** `open_notification_toast` (`src/ui/toast/view.rs`) opens a fixed 352×132 card. `ToastView` clamps the body to two lines and ends a longer one in an ellipsis. The app name and the summary keep to one line each, with an ellipsis.
+- **Today.** `open_notification_toast` (`src/ui/toast/view.rs`) opens a 352×132 card and adds one control height plus 8 px when visible actions are present (352×170 by default). `ToastView` clamps the body to two lines and ends a longer one in an ellipsis. The app name and the summary keep to one line each, with an ellipsis.
 
 ### 8.2 Let urgency decide what a notification does
 

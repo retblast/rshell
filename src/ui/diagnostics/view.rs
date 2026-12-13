@@ -11,6 +11,7 @@ use crate::ui::system_menu;
 /// Runtime information displayed inside the system menu.
 pub(in crate::ui) struct DiagnosticsView {
     shell: Entity<ShellApp>,
+    scroll: controls::PageScroll,
 }
 
 impl DiagnosticsView {
@@ -26,7 +27,10 @@ impl DiagnosticsView {
             }
         })
         .detach();
-        Self { shell }
+        Self {
+            shell,
+            scroll: Default::default(),
+        }
     }
 }
 
@@ -205,57 +209,76 @@ impl Render for DiagnosticsView {
                 report.connection.detail,
             ))
             .child(
-                div()
-                    .id("diagnostics-body")
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_y_scroll()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
-                    .child(drag_motion)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_color(secondary)
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .child("Outputs"),
-                            )
-                            .child(outputs),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_color(secondary)
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .child("Features"),
-                            )
-                            .child(features),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_color(secondary)
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .child("Recent failed actions"),
-                            )
-                            .child(failures),
-                    ),
+                controls::reveal_focus(
+                    div()
+                        .id("diagnostics-body")
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
+                        .gap_3(),
+                    &self.scroll,
+                    &tokens,
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(secondary)
+                                .text_size(px(13.0))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child("Outputs"),
+                        )
+                        .child(outputs),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .child(
+                            div()
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child("Animation tuning"),
+                        )
+                        .child(drag_motion),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(secondary)
+                                .text_size(px(13.0))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child("Features"),
+                        )
+                        .child(features),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_color(secondary)
+                                .text_size(px(13.0))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child("Recent failed actions"),
+                        )
+                        .child(failures),
+                ),
             )
             .child(
                 div()
