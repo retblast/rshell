@@ -5769,12 +5769,14 @@ dependencies = [
 
 [[package]]
 name = "rshell"
-version = "0.15.1"
+version = "0.16.0"
 dependencies = [
  "async-channel",
+ "async-process",
  "chrono",
  "derive_more",
  "env_logger",
+ "futures-lite",
  "gpui-kit",
  "gpui-pre",
  "gpui-pre-wgpu",
@@ -5785,6 +5787,7 @@ dependencies = [
  "serde_json",
  "toml 1.2.1+spec-1.1.0",
  "unicode-segmentation",
+ "url",
  "uuid",
  "wayland-backend",
  "wayland-client",

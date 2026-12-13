@@ -18,6 +18,9 @@ pub(in crate::ui) enum Mishap {
     Launch {
         name: String,
     },
+    OpenSearchResult {
+        name: String,
+    },
     Media,
     TrayItem,
     KeepAwake,
@@ -62,7 +65,9 @@ impl Mishap {
         let sentence = match self {
             Self::Volume => "Couldn't change the volume",
             Self::Brightness => "Couldn't change the brightness",
-            Self::Launch { name } => return format!("Couldn't open {name}"),
+            Self::Launch { name } | Self::OpenSearchResult { name } => {
+                return format!("Couldn't open {name}");
+            }
             Self::Media => "Couldn't control playback",
             Self::TrayItem => "The tray item didn't respond",
             Self::KeepAwake => "Couldn't turn on Keep Awake",
@@ -95,6 +100,7 @@ impl Mishap {
             Self::Volume => "Read or adjust volume",
             Self::Brightness => "Adjust screen brightness",
             Self::Launch { .. } => "Launch application",
+            Self::OpenSearchResult { .. } => "Open search result",
             Self::Media => "Control media playback",
             Self::TrayItem => "Activate system tray item",
             Self::KeepAwake => "Keep Awake",

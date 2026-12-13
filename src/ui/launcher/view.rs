@@ -1,20 +1,19 @@
-//! The application launcher.
+//! The launcher and its search results.
+
+use std::time::Duration;
 
 use gpui_kit::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, MouseButton, Role, Subscription,
-    Window, div, prelude::*, px,
+    Task, Window, div, prelude::*, px,
 };
 
+use crate::domain::WindowId;
+use crate::services::launcher_search::{self, FileMatch, Plugin};
 use crate::theme::{ControlState, MaterialType, controls, materials};
 use crate::ui::emerge;
 use crate::ui::shell::{LAUNCHER_NAMESPACE, ShellApp};
 
-/// Simple notifications history view.
-/// Application launcher window.
-///
-/// The launcher lists the XDG desktop entries that the shell can launch. The
-/// search field filters the list. Arrow keys move the selection, Enter starts
-/// the selected entry, and Escape closes the window.
+/// Application, file, calculator, and provider results in one window.
 pub struct LauncherView {
     shell: Entity<ShellApp>,
     pub(in crate::ui) motion: emerge::Emerge,
@@ -22,6 +21,12 @@ pub struct LauncherView {
     pub(in crate::ui) query: String,
     pub(in crate::ui) selected_id: Option<String>,
     scroll: gpui_kit::UniformListScrollHandle,
+    supplemental: Vec<LauncherItem>,
+    plugins: Vec<Plugin>,
+    searches: Vec<Task<()>>,
+    file_status: FileStatus,
+    activating: bool,
+    windows_only: bool,
 
     /// The focus handles of the listed rows.
     pub(in crate::ui) rows: RowFocus,
@@ -76,6 +81,25 @@ pub(in crate::ui) struct LauncherItem {
     pub(in crate::ui) id: String,
     name: String,
     icon_path: Option<std::path::PathBuf>,
+    detail: Option<String>,
+    action: LauncherAction,
+}
+
+#[derive(Clone, Debug)]
+enum LauncherAction {
+    App(String),
+    Window(WindowId),
+    Copy(String),
+    File(String),
+    Plugin(Plugin, String),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FileStatus {
+    Idle,
+    Searching,
+    Finished,
+    Unavailable,
 }
 
 /// Keyboard actions owned by the launcher window.
@@ -137,10 +161,16 @@ impl LauncherView {
         window: &mut gpui_kit::Window,
         cx: &mut Context<Self>,
         motion: emerge::Emerge,
+        windows_only: bool,
     ) -> Self {
         let search = cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx));
         search.update(cx, |state, cx| {
-            state.set_placeholder("Search applications", window, cx);
+            let placeholder = if windows_only {
+                "Search open windows"
+            } else {
+                "Search apps and files or calculate"
+            };
+            state.set_placeholder(placeholder, window, cx);
             state.focus(window, cx);
         });
         cx.subscribe(
@@ -151,6 +181,7 @@ impl LauncherView {
             },
         )
         .detach();
+        cx.observe(&shell, |_, _, cx| cx.notify()).detach();
 
         let key_subscription = {
             let weak_view = cx.weak_entity();
@@ -173,8 +204,14 @@ impl LauncherView {
             search,
             query: String::new(),
             selected_id: None,
+            windows_only,
             scroll: gpui_kit::UniformListScrollHandle::new(),
             rows: RowFocus::default(),
+            supplemental: Vec::new(),
+            plugins: Plugin::configured(),
+            searches: Vec::new(),
+            file_status: FileStatus::Idle,
+            activating: false,
             _key_subscription: key_subscription,
         }
     }
@@ -189,6 +226,7 @@ impl LauncherView {
         self.query = query;
         self.selected_id = None;
         self.scroll.scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+        self.start_searches(cx);
         cx.notify();
     }
 
@@ -212,16 +250,185 @@ impl LauncherView {
         query.dispatch_action(&gpui_kit::component::input::Backspace, window, cx);
     }
 
+    fn start_searches(&mut self, cx: &mut Context<Self>) {
+        self.searches.clear();
+        self.supplemental.clear();
+        self.file_status = FileStatus::Idle;
+
+        let query = self.query.trim();
+        if self.windows_only || query.starts_with("windows:") {
+            return;
+        }
+        let files_only = query.starts_with("files:");
+        let terms = query.strip_prefix("files:").unwrap_or(query).trim();
+        if terms.chars().count() < 2
+            || terms.len() > 512
+            || launcher_search::calculate(query).is_some()
+            || query.starts_with('=')
+        {
+            return;
+        }
+        if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
+            self.file_status = FileStatus::Unavailable;
+            return;
+        }
+        let terms = terms.to_owned();
+        self.file_status = FileStatus::Searching;
+        let executor = cx.background_executor().clone();
+        let file_terms = terms.clone();
+        self.searches.push(cx.spawn(async move |view, cx| {
+            executor.timer(Duration::from_millis(180)).await;
+            let timeout = executor.timer(Duration::from_secs(2));
+            let result = executor
+                .spawn(futures_lite::future::race(
+                    async move { launcher_search::search_files(&file_terms).await },
+                    async move {
+                        timeout.await;
+                        Err(crate::Error::custom("LocalSearch timed out"))
+                    },
+                ))
+                .await;
+            let _ = view.update(cx, |view, cx| match result {
+                Ok(files) => {
+                    view.file_status = FileStatus::Finished;
+                    view.add_results(files.into_iter().map(LauncherItem::from_file), cx);
+                }
+                Err(error) => {
+                    view.file_status = FileStatus::Unavailable;
+                    log::debug!("LocalSearch unavailable: {error}");
+                    cx.notify();
+                }
+            });
+        }));
+        if files_only {
+            return;
+        }
+
+        for plugin in self.plugins.clone() {
+            let terms = terms.clone();
+            let executor = cx.background_executor().clone();
+            self.searches.push(cx.spawn(async move |view, cx| {
+                executor.timer(Duration::from_millis(180)).await;
+                let timeout = executor.timer(Duration::from_secs(2));
+                let result = executor
+                    .spawn(futures_lite::future::race(
+                        async move {
+                            plugin
+                                .search(&terms.split_whitespace().collect::<Vec<_>>())
+                                .await
+                        },
+                        async move {
+                            timeout.await;
+                            Err(crate::Error::custom("Search provider timed out"))
+                        },
+                    ))
+                    .await;
+                let _ = view.update(cx, |view, cx| match result {
+                    Ok(hits) => view.add_results(
+                        hits.into_iter().map(|hit| LauncherItem {
+                            id: format!(
+                                "plugin:{}:{}:{}",
+                                hit.plugin.label(),
+                                hit.plugin.object_path(),
+                                hit.id
+                            ),
+                            name: hit.name,
+                            icon_path: None,
+                            detail: Some(hit.plugin.label().to_owned()),
+                            action: LauncherAction::Plugin(hit.plugin, hit.id),
+                        }),
+                        cx,
+                    ),
+                    Err(error) => log::debug!("Launcher search provider unavailable: {error}"),
+                });
+            }));
+        }
+    }
+
+    fn add_results(
+        &mut self,
+        items: impl IntoIterator<Item = LauncherItem>,
+        cx: &mut Context<Self>,
+    ) {
+        for item in items {
+            if !self
+                .supplemental
+                .iter()
+                .any(|existing| existing.id == item.id)
+            {
+                self.supplemental.push(item);
+            }
+        }
+        cx.notify();
+    }
+
     pub(in crate::ui) fn matching_items(&self, cx: &gpui_kit::App) -> Vec<LauncherItem> {
-        self.shell
-            .read(cx)
-            .app_catalog()
-            .search(&self.query)
-            .into_iter()
-            .map(|entry| LauncherItem {
-                id: entry.id.clone(),
-                name: entry.name.clone(),
-                icon_path: entry.icon_path.clone(),
+        let query = self.query.trim();
+        if self.windows_only || query.starts_with("windows:") {
+            return self.matching_windows(query.strip_prefix("windows:").unwrap_or(query), cx);
+        }
+        if let Some(value) = launcher_search::calculate(&self.query) {
+            return vec![LauncherItem {
+                id: "calculator".to_owned(),
+                name: value.clone(),
+                icon_path: None,
+                detail: Some("Calculator · Copy result".to_owned()),
+                action: LauncherAction::Copy(value),
+            }];
+        }
+        if self.query.trim_start().starts_with('=') {
+            return Vec::new();
+        }
+        let apps = if self.query.trim_start().starts_with("files:") {
+            Vec::new()
+        } else {
+            self.shell
+                .read(cx)
+                .app_catalog()
+                .search(&self.query)
+                .into_iter()
+                .map(|entry| LauncherItem {
+                    id: entry.id.clone(),
+                    name: entry.name.clone(),
+                    icon_path: entry.icon_path.clone(),
+                    detail: None,
+                    action: LauncherAction::App(entry.id.clone()),
+                })
+                .collect()
+        };
+        apps.into_iter()
+            .chain(self.supplemental.iter().cloned())
+            .collect()
+    }
+
+    fn matching_windows(&self, query: &str, cx: &App) -> Vec<LauncherItem> {
+        let shell = self.shell.read(cx);
+        let state = shell.state();
+        let focused = state.focused_window();
+        let terms = query.to_lowercase();
+        state
+            .windows_by_recent_focus()
+            .filter(|window| Some(window.id()) != focused)
+            .chain(focused.and_then(|id| state.window(id)))
+            .filter_map(|window| {
+                let app = window.app_id().unwrap_or("Window");
+                let title = window.title();
+                let workspace = window
+                    .workspace()
+                    .and_then(|id| state.workspace(id))
+                    .map(|workspace| format!("Workspace {}", workspace.number()));
+                let detail = workspace.map_or_else(|| app.to_owned(), |ws| format!("{app} · {ws}"));
+                let searchable = format!("{title} {detail}").to_lowercase();
+                terms
+                    .split_whitespace()
+                    .all(|term| searchable.contains(term))
+                    .then(|| LauncherItem {
+                        id: format!("window:{}", window.id().as_str()),
+                        name: if title.is_empty() { app } else { title }.to_owned(),
+                        icon_path: None,
+                        detail: Some(detail),
+                        action: LauncherAction::Window(window.id().clone()),
+                    })
             })
             .collect()
     }
@@ -283,9 +490,82 @@ impl LauncherView {
     fn launch_selected(&mut self, cx: &mut Context<Self>) {
         let items = self.matching_items(cx);
         if let Some(item) = items.get(self.selected_position(&items)) {
-            self.shell.update(cx, |shell, _cx| {
-                shell.launch_desktop_entry(item.id.clone(), true);
-            });
+            self.activate(item.action.clone(), item.name.clone(), cx);
+        }
+    }
+
+    fn activate(&mut self, action: LauncherAction, name: String, cx: &mut Context<Self>) {
+        match action {
+            LauncherAction::App(id) => {
+                self.shell
+                    .update(cx, |shell, _| shell.launch_desktop_entry(id, true));
+            }
+            LauncherAction::Window(id) => {
+                let shell = self.shell.clone();
+                cx.defer(move |cx| {
+                    shell.update(cx, |shell, cx| {
+                        shell.close_launcher(cx);
+                        shell.request_window_after_layer(id, LAUNCHER_NAMESPACE);
+                        cx.notify();
+                    });
+                });
+            }
+            LauncherAction::Copy(value) => {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(value));
+                self.shell.update(cx, |shell, cx| {
+                    shell.osd.show("Result copied");
+                    cx.notify();
+                });
+                self.request_close(cx);
+            }
+            action if !self.activating => {
+                self.activating = true;
+                let query = self.query.clone();
+                let executor = cx.background_executor().clone();
+                cx.spawn(async move |view, cx| {
+                    let timeout = executor.timer(Duration::from_secs(4));
+                    let result = executor
+                        .spawn(futures_lite::future::race(
+                            async move {
+                                match action {
+                                    LauncherAction::File(uri) => {
+                                        launcher_search::open_file(&uri).await
+                                    }
+                                    LauncherAction::Plugin(plugin, id) => {
+                                        plugin
+                                            .activate(
+                                                &id,
+                                                &query.split_whitespace().collect::<Vec<_>>(),
+                                            )
+                                            .await
+                                    }
+                                    _ => Ok(()),
+                                }
+                            },
+                            async move {
+                                timeout.await;
+                                Err(crate::Error::custom("Search result activation timed out"))
+                            },
+                        ))
+                        .await;
+                    let _ = view.update(cx, |view, cx| {
+                        view.activating = false;
+                        match result {
+                            Ok(()) => view.request_close(cx),
+                            Err(error) => view.shell.update(cx, |shell, cx| {
+                                shell.osd.fail(
+                                    crate::ui::osd::Mishap::OpenSearchResult { name },
+                                    error,
+                                    &mut shell.failure_history,
+                                );
+                                cx.notify();
+                            }),
+                        }
+                    });
+                })
+                .detach();
+            }
+            _ => {}
         }
     }
 
@@ -358,6 +638,7 @@ impl gpui_kit::Render for LauncherView {
         let row_tokens = tokens.clone();
         let selection = self.selected_position(&items);
         let shell = self.shell.clone();
+        let launcher = cx.weak_entity();
         let pins = self.shell.read(cx).shell_config.shell.dock_pins.clone();
         let list = gpui_kit::uniform_list("launcher-list", total, move |range, _, _| {
             range
@@ -383,15 +664,19 @@ impl gpui_kit::Render for LauncherView {
                         MaterialType::Utility,
                         tokens,
                     );
-                    let shell_entity = shell.clone();
-                    let entry_id = item.id.clone();
-                    let pin_id = item.id.clone();
+                    let activate = launcher.clone();
+                    let action = item.action.clone();
+                    let name = item.name.clone();
+                    let pin_id = match &action {
+                        LauncherAction::App(id) => Some(id.clone()),
+                        _ => None,
+                    };
                     let pin_shell = shell.clone();
-                    let pinned = pins.contains(&item.id);
+                    let pinned = pin_id.as_ref().is_some_and(|id| pins.contains(id));
                     let on_launch =
                         move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
-                            shell_entity.update(cx, |shell, _cx| {
-                                shell.launch_desktop_entry(entry_id.clone(), true)
+                            let _ = activate.update(cx, |view, cx| {
+                                view.activate(action.clone(), name.clone(), cx)
                             });
                         };
 
@@ -441,7 +726,10 @@ impl gpui_kit::Render for LauncherView {
                         .debug_selector(move || format!("launcher-row-{index}"))
                         .track_focus(&row_focus[index])
                         .role(Role::ListBoxOption)
-                        .aria_label(item.name.clone())
+                        .aria_label(item.detail.as_ref().map_or_else(
+                            || item.name.clone(),
+                            |detail| format!("{}, {detail}", item.name),
+                        ))
                         .aria_selected(selected)
                         .w_full()
                         .px_2()
@@ -462,12 +750,21 @@ impl gpui_kit::Render for LauncherView {
                         .when(selected, |row| row.font_weight(gpui_kit::FontWeight::BOLD))
                         .cursor_pointer()
                         .on_click(on_launch)
-                        .on_mouse_down(MouseButton::Right, move |_, window, cx| {
-                            // Pinning leaves the keyboard in the query.
-                            window.prevent_default();
-                            search_focus.focus(window, cx);
-                            pin_shell.update(cx, |shell, cx| shell.toggle_dock_pin(&pin_id, cx));
-                        })
+                        .when_some(pin_id, |row, pin_id| {
+                            row.on_mouse_down(MouseButton::Right, move |_, window, cx| {
+                                // Pinning leaves the keyboard in the query.
+                                window.prevent_default();
+                                search_focus.focus(window, cx);
+                                pin_shell
+                                    .update(cx, |shell, cx| shell.toggle_dock_pin(&pin_id, cx));
+                            })
+                        });
+                    let faces = if selected {
+                        [background; 3]
+                    } else {
+                        [resting, hover_background, pressed_background]
+                    };
+                    let row = controls::control_face(row, radius, tokens, faces)
                         .child(icon)
                         .child(
                             div()
@@ -476,6 +773,16 @@ impl gpui_kit::Render for LauncherView {
                                 .truncate()
                                 .child(item.name.clone()),
                         )
+                        .when_some(item.detail.clone(), |row, detail| {
+                            row.child(
+                                div()
+                                    .max_w(px(190.))
+                                    .truncate()
+                                    .text_size(px(11.))
+                                    .text_color(secondary)
+                                    .child(detail),
+                            )
+                        })
                         .when(pinned, |row| {
                             row.child(
                                 div()
@@ -484,12 +791,6 @@ impl gpui_kit::Render for LauncherView {
                                     .child("Pinned"),
                             )
                         });
-                    let faces = if selected {
-                        [background; 3]
-                    } else {
-                        [resting, hover_background, pressed_background]
-                    };
-                    let row = controls::control_face(row, radius, tokens, faces);
                     controls::focus_ring(row, radius, tokens)
                 })
                 .collect::<Vec<_>>()
@@ -500,6 +801,20 @@ impl gpui_kit::Render for LauncherView {
         .min_h(px(0.))
         .p(px(room));
 
+        let empty_hint = if self.windows_only || self.query.trim_start().starts_with("windows:") {
+            "No matching windows"
+        } else if self.query.trim_start().starts_with('=') {
+            "Enter an arithmetic expression"
+        } else if self.query.trim_start().starts_with("files:") {
+            match self.file_status {
+                FileStatus::Unavailable => "File search is unavailable",
+                FileStatus::Idle => "Type at least two characters",
+                FileStatus::Searching => "",
+                FileStatus::Finished => "No matching files",
+            }
+        } else {
+            "No matching results"
+        };
         let field_id = gpui_kit::ElementId::View(self.search.entity_id());
         let content = div()
             .size_full()
@@ -530,7 +845,7 @@ impl gpui_kit::Render for LauncherView {
                         .flex_1()
                         .text_color(secondary)
                         .text_size(px(12.))
-                        .child("No matching application"),
+                        .child(empty_hint),
                 )
             })
             .when(total != 0, |panel| {
@@ -551,17 +866,30 @@ impl gpui_kit::Render for LauncherView {
                         .child(list),
                 )
             })
-            .child(
-                div()
-                    .text_color(secondary)
-                    .text_size(px(11.0))
-                    .child("Enter launch · Right-click pin · Escape close"),
-            );
+            .child(div().text_color(secondary).text_size(px(11.0)).child(
+                if self.file_status == FileStatus::Unavailable {
+                    "File search unavailable"
+                } else {
+                    "Enter select · Escape close"
+                },
+            ));
         let backdrop = self
             .shell
             .read(cx)
             .refraction_backdrop(LAUNCHER_NAMESPACE, &tokens);
         self.motion.panel(window, &tokens, content, backdrop, cx)
+    }
+}
+
+impl LauncherItem {
+    fn from_file(file: FileMatch) -> Self {
+        Self {
+            id: file.uri.clone(),
+            name: file.name,
+            icon_path: None,
+            detail: Some(file.location),
+            action: LauncherAction::File(file.uri),
+        }
     }
 }
 

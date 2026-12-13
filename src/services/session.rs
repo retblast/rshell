@@ -197,6 +197,7 @@ enum Command {
         action: ActionId,
         address: String,
         toggle_dock: bool,
+        after_layer: Option<&'static str>,
     },
     RefreshMonitors {
         session: u64,
@@ -499,12 +500,14 @@ impl Session {
         action: ActionId,
         address: String,
         toggle_dock: bool,
+        after_layer: Option<&'static str>,
     ) -> Result<(), CommandQueueError> {
         self.try_send(Command::ActivateWindow {
             session,
             action,
             address,
             toggle_dock,
+            after_layer,
         })
     }
 
@@ -909,6 +912,7 @@ fn command_worker(
                 action,
                 address,
                 toggle_dock,
+                after_layer,
             } => {
                 let result: crate::Result<()> = if live != session {
                     Err(format!(
@@ -917,7 +921,25 @@ fn command_worker(
                     .into())
                 } else {
                     match config.paths.as_ref() {
-                        Some(paths) => {
+                        Some(paths) => (|| {
+                            if let Some(namespace) = after_layer {
+                                let deadline =
+                                    std::time::Instant::now() + Duration::from_millis(500);
+                                while hyprland::layer_is_mapped(paths, namespace)? {
+                                    if std::time::Instant::now() >= deadline {
+                                        return Err(
+                                            "The popup did not release keyboard focus".into()
+                                        );
+                                    }
+                                    thread::sleep(Duration::from_millis(10));
+                                }
+                                if current_session.load(Ordering::Acquire) != session {
+                                    return Err(
+                                        "The compositor disconnected while closing the popup"
+                                            .into(),
+                                    );
+                                }
+                            }
                             let syntax = resolve_dispatch_syntax(paths, &dispatch_syntax);
                             if toggle_dock {
                                 hyprland::toggle_dock_window(paths, &address, syntax)
@@ -927,7 +949,7 @@ fn command_worker(
                                 )
                             }
                             .map_err(Error::from)
-                        }
+                        })(),
                         None => Err("HYPRLAND_INSTANCE_SIGNATURE is not set".into()),
                     }
                 };
@@ -1625,12 +1647,20 @@ pub(crate) mod tests {
         // -- Exec
         assert!(
             session
-                .activate_window(session_id, ActionId::new(11), address.to_owned(), false)
+                .activate_window(
+                    session_id,
+                    ActionId::new(11),
+                    address.to_owned(),
+                    false,
+                    Some("rshell-launcher")
+                )
                 .is_ok()
         );
 
         // -- Check
         assert_eq!(fixture.next_request()?, "j/devices");
+        assert_eq!(fixture.next_request()?, "j/layers");
+        assert_eq!(fixture.next_request()?, "j/layers");
         assert_eq!(fixture.next_request()?, "j/version");
         assert_eq!(
             fixture.next_request()?,
@@ -1930,7 +1960,13 @@ pub(crate) mod tests {
         // -- Exec
         assert!(
             session
-                .activate_window(session_id, ActionId::new(12), address.to_owned(), false)
+                .activate_window(
+                    session_id,
+                    ActionId::new(12),
+                    address.to_owned(),
+                    false,
+                    None
+                )
                 .is_ok()
         );
 
@@ -1989,7 +2025,8 @@ pub(crate) mod tests {
                     session_id,
                     ActionId::new(13),
                     "0xdeadbeef".to_owned(),
-                    false
+                    false,
+                    None
                 )
                 .is_ok()
         );
@@ -2039,6 +2076,7 @@ pub(crate) mod tests {
             action: ActionId::new(14),
             address: "0x55d1c3f0a2a0".to_owned(),
             toggle_dock: false,
+            after_layer: None,
         })?;
 
         // -- Check
@@ -2131,6 +2169,7 @@ pub(crate) mod tests {
                 thread::Builder::new().spawn(move || {
                     let mut switched = false;
                     let mut minimized = false;
+                    let mut launcher_mapped = true;
                     for connection in command_listener.incoming() {
                         if stop.load(Ordering::Acquire) {
                             return;
@@ -2197,6 +2236,10 @@ pub(crate) mod tests {
                                 minimized = request.contains("special:rshell-minimized");
                                 "ok".to_owned()
                             }
+                            "j/layers" if std::mem::take(&mut launcher_mapped) => {
+                                r#"{"WAYLAND-1":{"levels":{"3":[{"namespace":"rshell-launcher"}]}}}"#.to_owned()
+                            }
+                            "j/layers" => "{}".to_owned(),
                             "j/version" => format!("{{\"version\": \"{version}\"}}"),
                             request if request.starts_with("dispatch workspace ") => {
                                 if reject_commands {

@@ -201,6 +201,80 @@ fn test_ui_launcher_typing_after_opening_filters_without_a_click(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn test_ui_launcher_window_mode_filters_and_skips_the_current_window(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        use crate::domain::{Window, WindowId};
+
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("launcher-windows");
+        let shell = create_shell(cx, &config_path)?;
+        let editor = WindowId::new("editor");
+        let browser = WindowId::new("browser");
+        let second_editor = WindowId::new("second-editor");
+        cx.update(|cx| {
+            shell.update(cx, |shell, cx| {
+                let state = shell.coordinator.state_mut();
+                for (id, title, app) in [
+                    (&editor, "Draft", "org.example.Editor"),
+                    (&browser, "Manual", "org.example.Browser"),
+                    (&second_editor, "Notes", "org.example.Editor"),
+                ] {
+                    state.add_window(Window::new(id.clone(), title, None, None).with_app_id(app));
+                    assert!(state.focus_window(id));
+                }
+                let (reply, _) = std::sync::mpsc::channel();
+                shell.dispatch_command_request("windows", reply, cx);
+            });
+        });
+        cx.run_until_parked();
+        let (window, view) = cx.read(|cx| {
+            let shell = shell.read(cx);
+            (shell.launcher_window, shell.launcher_entity.clone())
+        });
+        let window = window.ok_or("Should open the window switcher")?;
+        let view = view.ok_or("Should create the launcher view")?;
+        let mut launcher = gpui_kit::VisualTestContext::from_window(window, cx);
+        let listed = |cx: &mut gpui_kit::VisualTestContext| {
+            cx.read(|cx| {
+                view.read(cx)
+                    .matching_items(cx)
+                    .into_iter()
+                    .map(|item| item.id)
+                    .collect::<Vec<_>>()
+            })
+        };
+
+        // -- Check
+        assert_eq!(
+            listed(&mut launcher),
+            ["window:browser", "window:editor", "window:second-editor"]
+        );
+        press_key(&mut launcher, "up");
+        assert_eq!(
+            launcher
+                .read(|cx| view.read(cx).selected_id.clone())
+                .as_deref(),
+            Some("window:second-editor")
+        );
+
+        // -- Exec
+        launcher.simulate_input("org.example.editor");
+        launcher.run_until_parked();
+
+        // -- Check
+        assert_eq!(
+            listed(&mut launcher),
+            ["window:editor", "window:second-editor"]
+        );
+        cx.update(|cx| shell.update(cx, |shell, cx| shell.close_launcher(cx)));
+        remove_scenario_files(&config_path);
+
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
 fn test_ui_launcher_shrinking_list_passes_the_keyboard_on_and_every_key_still_works(
     cx: &mut TestAppContext,
 ) {

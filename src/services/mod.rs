@@ -21,6 +21,7 @@ pub mod file_chooser;
 pub mod greetd;
 pub mod hyprland;
 pub mod keep_awake;
+pub mod launcher_search;
 pub mod lock_keys;
 pub mod mpris;
 pub mod mpris_worker;

@@ -25,7 +25,7 @@ pub(super) struct Args {
     pub capture_target_app_id: Option<String>,
     pub greeter: Option<greeter::Config>,
 
-    /// `ping`, `settings`, or `launcher`, when it is the whole command line.
+    /// A socket command, when it is the whole command line.
     pub command: Option<String>,
 }
 
@@ -38,8 +38,8 @@ impl Args {
     /// - A flag given twice takes its last value, and a `-seconds` flag is
     ///   read even when its mode is not chosen.
     /// - `--greeter` takes every argument after it.
-    /// - `ping`, `settings`, and `launcher` are commands only as the whole
-    ///   command line: `rshell ping extra` starts the shell.
+    /// - A socket command must be the whole command line.
+    ///   For example, `rshell ping extra` starts the shell.
     ///
     /// # Errors
     ///
@@ -81,7 +81,9 @@ impl Args {
                 "--capture-app-id" => {
                     capture_target_app_id = Some(required("--capture-app-id", args.next())?);
                 }
-                "ping" | "settings" | "launcher" if is_first => command = Some(argument),
+                "ping" | "settings" | "launcher" | "windows" | "overview" if is_first => {
+                    command = Some(argument);
+                }
                 _ => {}
             }
             is_first = false;

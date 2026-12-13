@@ -175,6 +175,17 @@ pub fn apply_snapshot(state: &mut ShellState, snapshot: &Snapshot) {
         state.add_window(window);
     }
 
+    let mut ranked_windows: Vec<_> = snapshot
+        .clients
+        .iter()
+        .filter_map(|client| {
+            let rank = client.focus_history_id?;
+            Some((rank, WindowId::new(client.address.clone())))
+        })
+        .collect();
+    ranked_windows.sort_unstable();
+    state.set_window_focus_order(ranked_windows.into_iter().map(|(_, id)| id).collect());
+
     let active_workspace = snapshot
         .active_workspace
         .and_then(workspace_id)
@@ -522,6 +533,38 @@ mod tests {
         assert_eq!(state.focused_window(), None);
         assert_eq!(state.workspace_count(), 1);
         assert_eq!(state.active_workspace(), Some(WorkspaceId::new(1)));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_snapshot_restores_window_focus_history() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut snapshot = snapshot();
+        let mut previous = snapshot.clients[0].clone();
+        previous.address = "0xbbb".to_owned();
+        previous.focus_history_id = Some(1);
+        let mut older = previous.clone();
+        older.address = "0xccc".to_owned();
+        older.focus_history_id = Some(2);
+        let mut unranked = older.clone();
+        unranked.address = "0xaaa".to_owned();
+        unranked.focus_history_id = None;
+        snapshot.clients.extend([older, unranked, previous]);
+        let mut state = ShellState::default();
+
+        // -- Exec
+        apply_snapshot(&mut state, &snapshot);
+
+        // -- Check
+        assert_eq!(
+            state
+                .windows_by_recent_focus()
+                .map(|window| window.id().as_str())
+                .collect::<Vec<_>>(),
+            ["0xabc123", "0xbbb", "0xccc", "0xaaa"]
+        );
+        assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
 
         Ok(())
     }
@@ -969,6 +1012,7 @@ mod tests {
                 class: "foot".to_owned(),
                 workspace: Some(2),
                 monitor: Some(0),
+                focus_history_id: Some(0),
             }],
             active_workspace: Some(2),
             focused_window: Some("0xabc123".to_owned()),

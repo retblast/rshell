@@ -50,6 +50,19 @@ impl ShellApp {
     }
 
     pub(super) fn request_window_action(&mut self, id: WindowId, toggle_dock: bool) -> bool {
+        self.request_window_when_ready(id, toggle_dock, None)
+    }
+
+    pub(in crate::ui) fn request_window_after_layer(&mut self, id: WindowId, layer: &'static str) {
+        self.request_window_when_ready(id, false, Some(layer));
+    }
+
+    fn request_window_when_ready(
+        &mut self,
+        id: WindowId,
+        toggle_dock: bool,
+        after_layer: Option<&'static str>,
+    ) -> bool {
         let Some(runtime_session) = self.availability.command_session() else {
             self.coordinator.record_failure(
                 Action::ActivateWindow(id.clone()),
@@ -75,6 +88,7 @@ impl ShellApp {
             request.id,
             id.as_str().to_owned(),
             toggle_dock,
+            after_layer,
         ) {
             Ok(()) => true,
             Err(error) => {

@@ -1,5 +1,4 @@
-//! The command socket client behind `rshell ping`, `rshell settings`, and
-//! `rshell launcher`.
+//! The client for the running shell's command socket.
 //!
 //! It blocks the main thread on the socket, before GPUI starts.
 

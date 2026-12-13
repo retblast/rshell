@@ -341,6 +341,7 @@ pub struct ShellState {
     windows: BTreeMap<WindowId, Window>,
     active_workspace: Option<WorkspaceId>,
     focused_window: Option<WindowId>,
+    window_focus_order: Vec<WindowId>,
     float_mode: FloatMode,
 
     /// Gaming visibility in the last confirmed monitor snapshot.
@@ -356,6 +357,7 @@ impl Default for ShellState {
             windows: BTreeMap::new(),
             active_workspace: None,
             focused_window: None,
+            window_focus_order: Vec::new(),
             float_mode: FloatMode::default(),
             gaming_open: false,
         }
@@ -487,6 +489,23 @@ impl ShellState {
         self.windows.values()
     }
 
+    /// Confirmed focus order, followed by windows with no focus history.
+    pub fn windows_by_recent_focus(&self) -> impl Iterator<Item = &Window> {
+        self.window_focus_order
+            .iter()
+            .filter_map(|id| self.windows.get(id))
+            .chain(
+                self.windows
+                    .values()
+                    .filter(|window| !self.window_focus_order.contains(window.id())),
+            )
+    }
+
+    /// Set the focus history supplied by a new compositor snapshot.
+    pub fn set_window_focus_order(&mut self, order: Vec<WindowId>) {
+        self.window_focus_order = order;
+    }
+
     #[cfg(test)]
     pub fn window_count(&self) -> usize {
         self.windows.len()
@@ -519,6 +538,7 @@ impl ShellState {
         if self.windows.remove(id).is_none() {
             return false;
         }
+        self.window_focus_order.retain(|focused| focused != id);
         if self.focused_window.as_ref() == Some(id) {
             self.focused_window = None;
         }
@@ -576,6 +596,10 @@ impl ShellState {
             return false;
         };
         let workspace = window.workspace;
+        if self.window_focus_order.first() != Some(id) {
+            self.window_focus_order.retain(|focused| focused != id);
+            self.window_focus_order.insert(0, id.clone());
+        }
         self.focused_window = Some(id.clone());
         if let Some(workspace) = workspace {
             self.active_workspace = Some(workspace);
@@ -630,11 +654,14 @@ impl ShellState {
         self.windows.clear();
         self.active_workspace = None;
         self.focused_window = None;
+        self.window_focus_order.clear();
         self.float_mode.clear();
         self.gaming_open = false;
     }
 
     fn clear_focus_if_window_gone(&mut self) {
+        self.window_focus_order
+            .retain(|id| self.windows.contains_key(id));
         let focused_removed = self
             .focused_window
             .as_ref()
@@ -711,6 +738,54 @@ mod tests {
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     use super::*;
+
+    #[test]
+    fn test_domain_windows_by_recent_focus_keeps_confirmed_order() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        let first = WindowId::new("first");
+        let second = WindowId::new("second");
+        let third = WindowId::new("third");
+        for id in [&first, &second, &third] {
+            state.add_window(Window::new(id.clone(), id.as_str(), None, None));
+        }
+
+        // -- Exec
+        assert!(state.focus_window(&first));
+        assert!(state.focus_window(&third));
+        assert!(state.focus_window(&third));
+        assert!(state.set_focused_window(None));
+
+        // -- Check
+        assert_eq!(
+            state
+                .windows_by_recent_focus()
+                .map(Window::id)
+                .collect::<Vec<_>>(),
+            [&third, &first, &second]
+        );
+
+        // -- Exec
+        assert!(state.remove_window(&first));
+        assert!(state.remove_window(&third));
+        state.add_window(Window::new(first.clone(), "Reused address", None, None));
+        let unseen = WindowId::new("another");
+        state.add_window(Window::new(unseen.clone(), "Never focused", None, None));
+        assert!(state.focus_window(&second));
+
+        // -- Check
+        assert_eq!(
+            state
+                .windows_by_recent_focus()
+                .map(Window::id)
+                .collect::<Vec<_>>(),
+            [&second, &unseen, &first]
+        );
+        state.reset_for_new_session();
+        assert!(state.windows_by_recent_focus().next().is_none());
+
+        Ok(())
+    }
 
     #[test]
     fn test_domain_remove_output_removes_its_windows_without_new_session() -> Result<()> {
