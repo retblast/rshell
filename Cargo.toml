@@ -12,6 +12,7 @@ zbus = { version = "5.19", features = ["blocking-api"] }
 async-channel = "=2.5.0"
 async-fs = "=2.2.0"
 async-io = "=2.6.0"
+async-lock = "=3.5.0"
 async-process = "=2.5.0"
 futures-lite = "=2.6.1"
 url = "=2.5.8"

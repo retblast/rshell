@@ -5772,6 +5772,7 @@ dependencies = [
  "async-channel",
  "async-fs",
  "async-io",
+ "async-lock",
  "async-process",
  "chrono",
  "derive_more",

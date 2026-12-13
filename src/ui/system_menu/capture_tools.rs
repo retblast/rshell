@@ -287,6 +287,7 @@ impl SystemMenu {
         }
         if tools.grim {
             list = list.child(self.screenshot_target(
+                "capture-screen".to_owned(),
                 "All displays".to_owned(),
                 || Target::Screen,
                 tokens,
@@ -294,6 +295,7 @@ impl SystemMenu {
             ));
             for name in shell.output_names() {
                 list = list.child(self.screenshot_target(
+                    format!("capture-output-{name}"),
                     format!("Display {name}"),
                     move || Target::Output(name.clone()),
                     tokens,
@@ -302,6 +304,7 @@ impl SystemMenu {
             }
             if tools.slurp {
                 list = list.child(self.screenshot_target(
+                    "capture-region".to_owned(),
                     "Select region".to_owned(),
                     || Target::Region,
                     tokens,
@@ -321,7 +324,7 @@ impl SystemMenu {
                     .child("Screen capture requires grim"),
             );
         }
-        for window in shell.state().windows() {
+        for (index, window) in shell.state().windows().enumerate() {
             let address = window
                 .id()
                 .as_str()
@@ -334,9 +337,10 @@ impl SystemMenu {
                 } else {
                     window.title()
                 };
-                let label = format!("Window {title}");
+                let label = format!("Window {} · {title}", index + 1);
                 let window = window.clone();
                 list = list.child(self.screenshot_target(
+                    format!("capture-window-{address:x}"),
                     label,
                     move || Target::Window {
                         address,
@@ -428,13 +432,15 @@ impl SystemMenu {
 
     fn screenshot_target(
         &self,
+        id: String,
         label: String,
         target: impl Fn() -> Target + 'static,
         tokens: &Tokens,
         cx: &Context<Self>,
     ) -> impl gpui_kit::IntoElement {
         controls::projective_press(
-            controls::projective_ghost(label.clone(), tokens, ControlState::Resting)
+            controls::projective_ghost(id, tokens, ControlState::Resting)
+                .aria_label(label.clone())
                 .child(controls::press_content(
                     div().min_w(px(0.)).truncate().child(label),
                     tokens,

@@ -146,6 +146,7 @@ pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) -> GamingCha
         state.remove_output(&id);
     }
 
+    let open = monitors.iter().any(|monitor| monitor.gaming_open);
     let mut change = GamingChange::default();
     for monitor in monitors {
         let identity = OutputIdentity::new(monitor.name.clone());
@@ -157,14 +158,13 @@ pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) -> GamingCha
             .output(&identity)
             .and_then(|output| output.gaming_slot());
         state.add_output(Output::new(identity.clone()).with_gaming_slot(slot));
-        if let Some(workspace) = covered.filter(|_| slot.is_none()) {
+        if let Some(workspace) = covered.filter(|_| !open) {
             change.closed = Some(GamingClose {
                 output: identity,
                 workspace,
             });
         }
     }
-    let open = monitors.iter().any(|monitor| monitor.gaming_open);
     change.opened = open && !state.gaming_open();
     state.set_gaming_open(open);
     change
@@ -946,6 +946,27 @@ mod tests {
         assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
         assert_eq!(state.workspace_count(), 2);
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_monitors_gaming_transfer_keeps_focus() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        let mut snapshot = gaming_snapshot();
+        snapshot.monitors[1].gaming_open = true;
+        apply_snapshot(&mut state, &snapshot);
+
+        // -- Exec & Check
+        for destination in [0, 1] {
+            snapshot.monitors[0].gaming_open = destination == 0;
+            snapshot.monitors[1].gaming_open = destination == 1;
+            let change = apply_monitors(&mut state, &snapshot.monitors);
+            assert_eq!(change, GamingChange::default());
+            assert!(state.gaming_open());
+            assert_eq!(state.gaming_over(WorkspaceId::new(2)), destination == 0);
+            assert_eq!(state.gaming_over(WorkspaceId::new(1)), destination == 1);
+        }
         Ok(())
     }
 

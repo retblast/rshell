@@ -35,11 +35,17 @@ pub enum NotificationCommand {
 pub struct NotificationServer {
     conn: Connection,
     coordinator: Arc<Mutex<crate::services::notification_state::NotificationCoordinator>>,
+
+    /// Serialize bus mutations with action delivery without blocking UI reads.
+    delivery: Arc<async_lock::Mutex<()>>,
 }
 
 /// D-Bus interface state. It does not own the connection.
 struct NotificationInterface {
     coordinator: Arc<Mutex<crate::services::notification_state::NotificationCoordinator>>,
+
+    /// Serialize bus mutations with action delivery without blocking UI reads.
+    delivery: Arc<async_lock::Mutex<()>>,
 }
 
 #[interface(name = "org.freedesktop.Notifications")]
@@ -54,7 +60,7 @@ impl NotificationInterface {
         reason = "org.freedesktop.Notifications defines Notify with eight arguments"
     )]
     #[expect(clippy::disallowed_methods, reason = "legacy: lane 10")]
-    fn notify(
+    async fn notify(
         &self,
         app_name: &str,
         replaces_id: u32,
@@ -67,6 +73,7 @@ impl NotificationInterface {
     ) -> u32 {
         use crate::domain::Notification;
 
+        let _delivery = self.delivery.lock().await;
         let deadline = (expire_timeout > 0)
             .then(|| Instant::now() + Duration::from_millis(expire_timeout as u64));
         let mut coord = self
@@ -106,6 +113,7 @@ impl NotificationInterface {
         id: u32,
     ) {
         let closed = {
+            let _delivery = self.delivery.lock().await;
             let mut coord = self
                 .coordinator
                 .lock()
@@ -161,12 +169,18 @@ impl NotificationServer {
         coordinator: Arc<Mutex<crate::services::notification_state::NotificationCoordinator>>,
     ) -> zbus::Result<Self> {
         let conn = Connection::session()?;
+        let delivery = Arc::new(async_lock::Mutex::new(()));
         let interface = NotificationInterface {
+            delivery: delivery.clone(),
             coordinator: coordinator.clone(),
         };
         conn.object_server().at(NOTIFICATION_PATH, interface)?;
         bus_name::claim(&conn, NOTIFICATION_BUS_NAME)?;
-        Ok(Self { conn, coordinator })
+        Ok(Self {
+            conn,
+            coordinator,
+            delivery,
+        })
     }
 
     /// Whether the server owns its bus name, or still waits for it.
@@ -252,16 +266,17 @@ impl NotificationServer {
                     break;
                 }
                 Ok(NotificationCommand::Invoke { id, version, key }) if claim == Claim::Owned => {
-                    // Keep replacement and expiry from changing this version
-                    // between validation and delivery.
-                    let coord = server
+                    // Expiry runs on this scheduler. Hold only the bus gate
+                    // during I/O so replacements cannot overtake this action.
+                    let _delivery = zbus::block_on(server.delivery.lock());
+                    let valid = server
                         .coordinator
                         .lock()
-                        .unwrap_or_else(PoisonError::into_inner);
-                    if coord
+                        .unwrap_or_else(PoisonError::into_inner)
                         .state()
                         .tracked(&id)
-                        .is_some_and(|tracked| tracked.can_invoke(version, &key, Instant::now()))
+                        .is_some_and(|tracked| tracked.can_invoke(version, &key, Instant::now()));
+                    if valid
                         && let Err(error) =
                             SignalEmitter::new(server.conn.inner(), NOTIFICATION_PATH).and_then(
                                 |emitter| {

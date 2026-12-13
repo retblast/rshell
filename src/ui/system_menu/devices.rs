@@ -391,7 +391,10 @@ impl SystemMenu {
                         div().flex_1().min_w(px(0.)).truncate().child(name),
                         tokens,
                     ))
-                    .child(controls::press_content(strength, tokens))
+                    .child(controls::press_content(
+                        format!("{security} · {strength}"),
+                        tokens,
+                    ))
                     .when(enabled, |button| {
                         button.on_click(cx.listener(move |view, _, _, cx| {
                             view.request_wifi(
