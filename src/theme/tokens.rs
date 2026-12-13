@@ -253,6 +253,22 @@ impl ControlState {
 // region:    --- Tokens
 
 impl Tokens {
+    /// Session colour before per-surface contrast adjustments.
+    pub(crate) fn session_accent(&self) -> (u32, &'static str) {
+        let source = if self.wallpaper_accent.is_some() {
+            "wallpaper"
+        } else if self.preferences.accent.is_some() {
+            "manual"
+        } else {
+            "theme"
+        };
+        let color = self.accent;
+        (
+            u32::from_be_bytes([0, color.red, color.green, color.blue]),
+            source,
+        )
+    }
+
     /// Resolve a token set under preferences, with the built-in accent.
     pub fn new(meniscus: Meniscus, preferences: Preferences) -> Self {
         Self::resolve(meniscus, preferences, None, meniscus.contrast.backdrop())

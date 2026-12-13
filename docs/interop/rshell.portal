@@ -1,0 +1,3 @@
+[portal]
+DBusName=org.rshell.Appearance1
+Interfaces=org.freedesktop.impl.portal.Settings;
