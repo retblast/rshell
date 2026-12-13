@@ -17,6 +17,30 @@ mod tests_projective_renderer {
 
     #[test]
     #[ignore = "requires a usable headless WGPU adapter"]
+    fn test_tests_projective_renderer_radial_light_tracks_center_and_radii() -> TestResult<()> {
+        // -- Setup & Fixtures
+        let mut renderer = WgpuHeadlessRenderer::new()?;
+        let mut scene = Scene::default();
+        scene.insert_primitive(solid_quad(0., 0., 64., 64., gpui::blue()));
+        let mut light = solid_quad(0., 0., 64., 64., gpui::red());
+        light.background = gpui::Background::radial_light(gpui::red(), [0.25, 0.5], [0.5, 0.25]);
+        scene.insert_primitive(light);
+        scene.finish();
+
+        // -- Exec
+        let image = renderer.render_scene_to_image(&scene, device_size(64, 64))?;
+
+        // -- Check
+        let red = |x, y| image.get_pixel(x, y).0[0];
+        assert!(red(16, 32) > red(32, 32));
+        assert!(red(32, 32) > red(16, 48));
+        assert_pixel(&image, 16, 48, BLUE);
+        assert_pixel(&image, 50, 32, BLUE);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a usable headless WGPU adapter"]
     fn test_tests_projective_renderer_retained_scene_group_preserves_paint_order() -> TestResult<()>
     {
         // -- Setup & Fixtures

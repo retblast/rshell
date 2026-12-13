@@ -148,7 +148,7 @@ pub struct ShellApp {
     pub(in crate::ui) device_state: crate::services::device_state::DeviceServiceState,
     pub(in crate::ui) network_status: crate::services::network::NetworkStatus,
     pub(in crate::ui) weather: Option<crate::services::weather::Reading>,
-    pub(in crate::ui) sensors: crate::services::sensors::Sample,
+    pub(in crate::ui) sensors: Entity<crate::services::sensors::Sample>,
     pub(in crate::ui) lock_keys: [bool; 2],
     pub(in crate::ui) keep_awake: Option<zbus::zvariant::OwnedFd>,
     pub(in crate::ui) keep_awake_pending: bool,
@@ -220,7 +220,7 @@ pub struct ShellApp {
         std::sync::Arc<std::sync::Mutex<crate::services::diagnostics::RuntimeStatus>>,
 
     /// The last volume service error.
-    pub(in crate::ui) volume_error: Option<crate::Error>,
+    pub(in crate::ui) volume_error: Option<crate::Failure>,
 
     /// Whether the battery service confirmed that no battery is available.
     pub(in crate::ui) battery_unavailable: bool,
@@ -449,10 +449,13 @@ impl ShellApp {
                     while let Ok(sample) = sensor_updates.recv().await {
                         if weak
                             .update(cx, |shell, cx| {
-                                if shell.sensors != sample {
-                                    shell.sensors = sample;
-                                    cx.notify();
-                                }
+                                // Only windows that read sensors need a frame.
+                                shell.sensors.update(cx, |current, cx| {
+                                    if *current != sample {
+                                        *current = sample;
+                                        cx.notify();
+                                    }
+                                });
                             })
                             .is_err()
                         {
@@ -933,28 +936,23 @@ impl ShellApp {
                         while let Ok(result) = worker.result_rx.try_recv() {
                             match result {
                                 crate::services::mpris_worker::MediaResult::Players(infos) => {
-                                    shell.device_state.clear_media_players();
-                                    for info in infos {
-                                        shell.device_state.set_media_player(
-                                            crate::services::device_state::MediaPlayerState {
-                                                player: info.player,
-                                                status: match info.status {
-                                                    crate::services::mpris::MediaStatus::Playing => {
-                                                        crate::services::device_state::PlaybackStatus::Playing
-                                                    }
-                                                    crate::services::mpris::MediaStatus::Paused => {
-                                                        crate::services::device_state::PlaybackStatus::Paused
-                                                    }
-                                                    crate::services::mpris::MediaStatus::Stopped => {
-                                                        crate::services::device_state::PlaybackStatus::Stopped
-                                                    }
-                                                },
-                                                title: info.title,
-                                                artist: info.artist,
+                                    let players = infos.into_iter().map(|info| {
+                                        use crate::services::device_state::{MediaPlayerState, PlaybackStatus};
+                                        use crate::services::mpris::MediaStatus;
+                                        MediaPlayerState {
+                                            player: info.player,
+                                            status: match info.status {
+                                                MediaStatus::Playing => PlaybackStatus::Playing,
+                                                MediaStatus::Paused => PlaybackStatus::Paused,
+                                                MediaStatus::Stopped => PlaybackStatus::Stopped,
                                             },
-                                        );
+                                            title: info.title,
+                                            artist: info.artist,
+                                        }
+                                    });
+                                    if shell.device_state.replace_media_players(players) {
+                                        cx.notify();
                                     }
-                                    cx.notify();
                                 }
                                 crate::services::mpris_worker::MediaResult::ActionConfirmed => {
                                     cx.notify();
@@ -973,17 +971,22 @@ impl ShellApp {
                         while let Ok(result) = worker.result_rx.try_recv() {
                             match result {
                                 crate::services::battery_worker::BatteryResult::Reading(r) => {
-                                    shell.device_state.set_battery(
-                                        crate::services::device_state::BatteryState {
+                                    let battery = crate::services::device_state::BatteryState {
                                             percentage: r.percentage,
                                             charging: r.charging,
                                             discharging: r.discharging,
-                                        },
-                                    );
+                                        };
+                                    if shell.device_state.battery() == Some(&battery) && !shell.battery_unavailable {
+                                        continue;
+                                    }
+                                    shell.device_state.set_battery(battery);
                                     shell.battery_unavailable = false;
                                     cx.notify();
                                 }
                                 crate::services::battery_worker::BatteryResult::Unavailable => {
+                                    if shell.battery_unavailable {
+                                        continue;
+                                    }
                                     shell.device_state.remove_battery();
                                     shell.battery_unavailable = true;
                                     cx.notify();
@@ -997,6 +1000,11 @@ impl ShellApp {
                             match result {
                                 crate::services::backlight_worker::BacklightResult::Reading(d) => {
                                     let pct = d.percentage();
+                                    if shell.brightness_level == Some(pct)
+                                        && shell.brightness_request.is_none_or(|pending| pending == pct)
+                                    {
+                                        continue;
+                                    }
                                     // A plain reading that differs from the
                                     // slider's request means the level changed
                                     // elsewhere, so the request is no longer a
@@ -1028,6 +1036,9 @@ impl ShellApp {
                                     cx.notify();
                                 }
                                 crate::services::backlight_worker::BacklightResult::Unavailable => {
+                                    if shell.brightness_level.is_none() && shell.brightness_request.is_none() {
+                                        continue;
+                                    }
                                     shell.brightness_level = None;
                                     shell.brightness_request = None;
                                     cx.notify();
@@ -1041,6 +1052,10 @@ impl ShellApp {
                                     name, value, adjusted,
                                 } => {
                                     if shell.output_router.outputs().any(|output| output.name() == name) {
+                                        if !adjusted && let Ok(reading) = &value
+                                            && shell.display_brightness.get(&name).and_then(|v| v.as_ref().ok()) == Some(reading) {
+                                            continue;
+                                        }
                                         if value.is_err() {
                                             shell.display_brightness_request.remove(&name);
                                         }
@@ -1220,7 +1235,7 @@ impl ShellApp {
             device_state: crate::services::device_state::DeviceServiceState::default(),
             network_status: crate::services::network::NetworkStatus::default(),
             weather: None,
-            sensors: Default::default(),
+            sensors: cx.new(|_| Default::default()),
             lock_keys: [false; 2],
             keep_awake: None,
             keep_awake_pending: false,

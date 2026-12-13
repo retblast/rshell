@@ -11,6 +11,7 @@
 //! [`lock_for_bind`].
 
 use log::{info, warn};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{FlockOperation, Mode, OFlags, flock, open};
 use rustix::io::Errno;
 use rustix::net::{AddressFamily, SocketAddrUnix, SocketFlags, SocketType, connect, socket_with};
@@ -19,7 +20,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -36,8 +37,9 @@ pub const SOCKET_TIMEOUT: Duration = Duration::from_secs(5);
 /// quarter of a second, and one connection attempt in that time costs nothing.
 const BIND_RETRY_INTERVAL: Duration = Duration::from_millis(250);
 
-/// How long an idle server waits before it polls the listener again.
-const IDLE_POLL: Duration = Duration::from_millis(1);
+/// The longest wait for listener readiness. It also bounds how long an idle
+/// server takes to notice a shutdown request.
+const SHUTDOWN_RECHECK_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The wait after the first transient accept error. Each further error in a
 /// row doubles it, up to `ACCEPT_RETRY_MAX`.
@@ -437,6 +439,9 @@ impl CommandServer {
     /// Serves connections until `shutdown` receives a message or its sender
     /// is dropped.
     ///
+    /// While idle, it waits for listener readiness and rechecks shutdown
+    /// within 100 ms.
+    ///
     /// A transient accept error, such as running out of file descriptors,
     /// does not stop the server. It logs a warning at most once every
     /// `ACCEPT_WARNING_INTERVAL` and accepts again after a wait that doubles
@@ -452,12 +457,32 @@ impl CommandServer {
         tx: &async_channel::Sender<DispatchRequest>,
         shutdown: Receiver<()>,
     ) -> io::Result<()> {
+        let timeout = Timespec {
+            tv_sec: 0,
+            tv_nsec: SHUTDOWN_RECHECK_INTERVAL.subsec_nanos().into(),
+        };
         serve_connections(
             || self.listener.accept().map(|(stream, _)| stream),
             |stream| {
                 let _ = self.handle_stream(stream, tx);
             },
-            |timeout| shutdown_requested(&shutdown, timeout),
+            |request| match request {
+                WaitRequest::Immediate => Ok(shutdown_pending(&shutdown)),
+                WaitRequest::Retry(delay) => Ok(shutdown_requested(&shutdown, delay)),
+                WaitRequest::Listener => loop {
+                    if shutdown_pending(&shutdown) {
+                        return Ok(true);
+                    }
+                    let mut fds = [PollFd::new(&self.listener, PollFlags::IN)];
+                    match poll(&mut fds, Some(&timeout)) {
+                        Ok(0) | Err(Errno::INTR) => continue,
+                        // Readiness includes hangup and error. Let accept
+                        // classify the socket error through the usual path.
+                        Ok(_) => return Ok(shutdown_pending(&shutdown)),
+                        Err(error) => return Err(error.into()),
+                    }
+                },
+            },
         )
     }
 }
@@ -518,34 +543,47 @@ fn retry_bind(
     }
 }
 
+/// What the accept loop asks the worker to wait for before its next accept.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum WaitRequest {
+    /// Check for shutdown, then accept without waiting.
+    Immediate,
+
+    /// Wait until the listener has a connection or the worker must stop.
+    Listener,
+
+    /// Wait for a transient accept error's retry delay.
+    Retry(Duration),
+}
+
 /// Runs the accept loop behind [`CommandServer::serve`].
 ///
-/// It hands each accepted stream to `handle`. Before every accept it calls
-/// `wait` with how long to wait first, zero to only check, and stops with
-/// `Ok(())` when `wait` returns true.
+/// It hands each accepted stream to `handle`. Before every accept it asks the
+/// worker whether to wait for listener readiness, retry at once, or wait for a
+/// transient error delay. A true result requests shutdown.
 fn serve_connections(
     mut accept: impl FnMut() -> io::Result<UnixStream>,
     mut handle: impl FnMut(UnixStream),
-    mut wait: impl FnMut(Duration) -> bool,
+    mut wait: impl FnMut(WaitRequest) -> io::Result<bool>,
 ) -> io::Result<()> {
     let mut retry = AcceptRetry::default();
-    let mut delay = Duration::ZERO;
+    let mut request = WaitRequest::Listener;
     loop {
-        if wait(delay) {
+        if wait(request)? {
             return Ok(());
         }
-        delay = match accept() {
+        request = match accept() {
             Ok(stream) => {
                 retry.reset();
                 handle(stream);
-                Duration::ZERO
+                WaitRequest::Listener
             }
             Err(error) => match AcceptFailure::from(&error) {
                 AcceptFailure::Idle => {
                     retry.reset();
-                    IDLE_POLL
+                    WaitRequest::Listener
                 }
-                AcceptFailure::Retry => Duration::ZERO,
+                AcceptFailure::Retry => WaitRequest::Immediate,
                 AcceptFailure::Transient => {
                     if let Some(unlogged) = retry.warning(Instant::now()) {
                         if unlogged == 0 {
@@ -558,12 +596,17 @@ fn serve_connections(
                             );
                         }
                     }
-                    retry.next_delay()
+                    WaitRequest::Retry(retry.next_delay())
                 }
                 AcceptFailure::Unusable => return Err(error),
             },
         };
     }
+}
+
+/// Checks for a shutdown message without waiting.
+fn shutdown_pending(shutdown: &Receiver<()>) -> bool {
+    !matches!(shutdown.try_recv(), Err(TryRecvError::Empty))
 }
 
 /// Waits up to `timeout` for a shutdown message. Returns true when one
@@ -922,14 +965,19 @@ mod tests {
         let server = CommandServer::bind_at(sock.clone())?;
         let (tx, _) = async_channel::bounded::<DispatchRequest>(1);
         let (shutdown_tx, shutdown_rx) = std::sync::mpsc::channel::<()>();
+        let (result_tx, result_rx) = std::sync::mpsc::channel();
 
         // -- Exec
-        let handle = std::thread::Builder::new().spawn(move || server.serve(&tx, shutdown_rx))?;
+        let handle = std::thread::Builder::new().spawn(move || {
+            let _ = result_tx.send(server.serve(&tx, shutdown_rx));
+        })?;
         std::thread::sleep(std::time::Duration::from_millis(20));
         shutdown_tx.send(())?;
-        handle
-            .join()
-            .map_err(|_| "Should join the serve thread")??;
+        let result = result_rx
+            .recv_timeout(Duration::from_secs(1))
+            .map_err(|_| "Should stop serving within one second")?;
+        handle.join().map_err(|_| "Should join the serve thread")?;
+        result?;
 
         // -- Check
         assert!(!sock.exists(), "socket should be removed after serve exits");
@@ -1062,10 +1110,9 @@ mod tests {
                     .unwrap_or_else(|| Err(io::ErrorKind::WouldBlock.into()))
             },
             |_| handled += 1,
-            |delay| {
-                waits.push(delay);
-                // Stop a loop that ignores the scripted EBADF.
-                waits.len() > 50
+            |request| {
+                waits.push(request);
+                Ok(false)
             },
         );
 
@@ -1074,14 +1121,28 @@ mod tests {
         assert_eq!(Errno::from_io_error(&error), Some(Errno::BADF));
         assert_eq!(handled, 1);
         // Ten EMFILE errors double the wait from 5 ms up to the 1 s cap. An
-        // idle poll and an accepted connection each reset it to 5 ms, and
-        // EINTR and ECONNABORTED retry at once.
-        let expected: Vec<Duration> = [
-            0, 5, 10, 20, 40, 80, 160, 320, 640, 1000, 1000, 1, 5, 0, 5, 0, 0,
-        ]
-        .into_iter()
-        .map(Duration::from_millis)
-        .collect();
+        // idle listener and an accepted connection wait for listener
+        // readiness, and reset the transient delay to 5 ms. EINTR and
+        // ECONNABORTED retry at once.
+        let expected = [
+            WaitRequest::Listener,
+            WaitRequest::Retry(Duration::from_millis(5)),
+            WaitRequest::Retry(Duration::from_millis(10)),
+            WaitRequest::Retry(Duration::from_millis(20)),
+            WaitRequest::Retry(Duration::from_millis(40)),
+            WaitRequest::Retry(Duration::from_millis(80)),
+            WaitRequest::Retry(Duration::from_millis(160)),
+            WaitRequest::Retry(Duration::from_millis(320)),
+            WaitRequest::Retry(Duration::from_millis(640)),
+            WaitRequest::Retry(Duration::from_millis(1_000)),
+            WaitRequest::Retry(Duration::from_millis(1_000)),
+            WaitRequest::Listener,
+            WaitRequest::Retry(Duration::from_millis(5)),
+            WaitRequest::Listener,
+            WaitRequest::Retry(Duration::from_millis(5)),
+            WaitRequest::Immediate,
+            WaitRequest::Immediate,
+        ];
         assert_eq!(waits, expected);
 
         Ok(())

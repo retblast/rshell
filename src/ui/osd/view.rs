@@ -535,7 +535,7 @@ impl Render for Pill {
             .image(backdrop, card, surface, pill_tokens, window, cx);
         let depth = self
             .depth
-            .element(card, surface, pill_tokens, window, None, refraction);
+            .element((card, surface), pill_tokens, window, None, refraction, cx);
         let content = match &self.notice {
             Notice::Level { label, percent } => div()
                 .flex()

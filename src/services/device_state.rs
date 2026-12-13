@@ -128,14 +128,19 @@ impl DeviceServiceState {
         self.media.get(player)
     }
 
-    pub fn set_media_player(&mut self, player: MediaPlayerState) {
-        let name = player.player.clone();
-        self.media.insert(name, player);
-    }
-
-    /// Remove every media player. Used when a refresh finds no player.
-    pub fn clear_media_players(&mut self) {
-        self.media.clear();
+    /// Replace one complete poll. Player order does not affect the display.
+    pub fn replace_media_players(
+        &mut self,
+        players: impl Iterator<Item = MediaPlayerState>,
+    ) -> bool {
+        let next = players
+            .map(|player| (player.player.clone(), player))
+            .collect::<BTreeMap<_, _>>();
+        if self.media == next {
+            return false;
+        }
+        self.media = next;
+        true
     }
 }
 
@@ -176,7 +181,7 @@ mod tests {
     }
 
     #[test]
-    fn test_services_device_state_set_media_player_updates_status() -> Result<()> {
+    fn test_services_device_state_replace_media_players_skips_duplicate_samples() -> Result<()> {
         // -- Setup & Fixtures
         let mut state = DeviceServiceState::default();
         let mut player = MediaPlayerState::new("spotify");
@@ -184,7 +189,8 @@ mod tests {
         player.title = "Song".to_owned();
 
         // -- Exec
-        state.set_media_player(player);
+        assert!(state.replace_media_players([player.clone()].into_iter()));
+        assert!(!state.replace_media_players([player].into_iter()));
 
         // -- Check
         assert_eq!(
@@ -194,6 +200,8 @@ mod tests {
                 .status,
             PlaybackStatus::Playing
         );
+        assert!(state.replace_media_players(std::iter::empty()));
+        assert!(!state.replace_media_players(std::iter::empty()));
 
         Ok(())
     }

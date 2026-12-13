@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Sample one surface inside verify-rshell. See docs/performance.md."""
+
+import argparse
+import math
+import os
+from pathlib import Path
+import runpy
+import struct
+import time
+
+
+def ticks(path):
+    # The comm field can have spaces and parentheses. Fields 14 and 15
+    # count the user and system ticks after the final closing parenthesis.
+    fields = (path / "stat").read_text().rsplit(") ", 1)[1].split()
+    return int(fields[11]) + int(fields[12])
+
+
+def render_ns(proc):
+    # A process can have several descriptors for one DRM client.
+    clients = {}
+    for fd in (proc / "fdinfo").iterdir():
+        try:
+            lines = fd.read_text().splitlines()
+        except FileNotFoundError:
+            continue
+        info = dict(line.split(":", 1) for line in lines if ":" in line)
+        value = info.get("drm-engine-render", "")
+        if "drm-client-id" in info and value.endswith(" ns"):
+            clients[info["drm-client-id"]] = int(value.split()[0])
+    return clients
+
+
+def command_switches(proc):
+    for thread in (proc / "task").iterdir():
+        try:
+            if (thread / "comm").read_text().startswith("rshell-command-"):
+                for line in (thread / "status").read_text().splitlines():
+                    if line.startswith("voluntary_ctxt_switches:"):
+                        return int(line.split()[1])
+        except FileNotFoundError:
+            continue
+    return None
+
+
+def snapshot(proc):
+    return (time.monotonic(), ticks(proc), ticks(proc / "task" / proc.name),
+            render_ns(proc), command_switches(proc))
+
+
+def measure(proc, label, seconds, motion):
+    start, cpu, ui, gpu, switches = snapshot(proc)
+    if motion:
+        drag(seconds)
+    else:
+        time.sleep(seconds)
+    end, cpu2, ui2, gpu2, switches2 = snapshot(proc)
+    elapsed = end - start
+    factor = 100 / os.sysconf("SC_CLK_TCK") / elapsed
+    render = commands = "n/a"
+    if gpu and gpu.keys() == gpu2.keys():
+        render = f"{(sum(gpu2.values()) - sum(gpu.values())) / elapsed / 1e7:.2f}"
+    if switches is not None and switches2 is not None:
+        commands = f"{(switches2 - switches) / elapsed:.1f}"
+    print(f"{label} cpu_pct={(cpu2 - cpu) * factor:.2f} ui_pct={(ui2 - ui) * factor:.2f} "
+          f"render_pct={render} command_switches_per_s={commands}")
+
+
+def drag(seconds):
+    # Use the fixture's virtual pointer. Start in unused panel space.
+    helper = Path(__file__).resolve().parents[1] / ".claude/skills/verify-rshell/bin/wayland-input"
+    api = runpy.run_path(str(helper))
+    client = api["Client"]()
+    pointer = api["Pointer"](client, (0, 0, 1280, 720))
+    pointer.move(1190, 428)
+
+    def button(state):
+        client.send(pointer.id, 2, struct.pack("=III", api["now"](), api["BUTTONS"]["left"], state))
+        pointer.frame()
+
+    button(1)
+    try:
+        start = time.monotonic()
+        for i in range(round(seconds * 120)):
+            t = time.monotonic() - start
+            x = 1070 + int(135 * math.sin(5 * t))
+            y = 250 - int(168 * math.cos(5 * t))
+            client.send(pointer.id, 1, struct.pack(
+                "=IIIII", api["now"](), 2 * x + 1, 2 * y + 1, 2560, 1440))
+            pointer.frame()
+            time.sleep(max(0, start + (i + 1) / 120 - time.monotonic()))
+    finally:
+        button(0)
+        pointer.destroy()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("label")
+    parser.add_argument("--seconds", type=int, default=4, choices=range(1, 61))
+    parser.add_argument("--drag", action="store_true", help="requires open system menu at 1280x720")
+    args = parser.parse_args()
+    run = os.getenv("RSHELL_VERIFY_RUN")
+    runtime = os.getenv("XDG_RUNTIME_DIR", "")
+    if not run or not runtime.startswith("/tmp/rsv."):
+        parser.error("use verify-rshell run")
+    pid = int((Path(os.environ["RSV_EVIDENCE"]).parent / "logs/rshell.exit.pid").read_text())
+    proc = Path("/proc") / str(pid)
+    if f"RSHELL_VERIFY_RUN={run}".encode() not in (proc / "environ").read_bytes().split(b"\0"):
+        parser.error("the shell does not belong to this run")
+    measure(proc, args.label, args.seconds, args.drag)

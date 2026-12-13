@@ -4,7 +4,6 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     os::unix::net::UnixStream,
-    sync::{Arc, Mutex, PoisonError},
 };
 
 use gpui_kit::{Pixels, Point};
@@ -42,7 +41,6 @@ pub struct Placement {
 }
 
 type Rectangle = (i32, i32, i32, i32);
-type PendingMask = Arc<Mutex<Option<Mask>>>;
 
 /// The part of the blur surface the compositor blurs: nothing, or the inside
 /// of an outline in the surface's px.
@@ -63,7 +61,7 @@ impl Mask {
 
 pub struct PopupBlur {
     control: UnixStream,
-    pending: PendingMask,
+    pending: async_channel::Sender<Mask>,
 }
 
 /// The blur behind one card whose layer surface is larger than the card,
@@ -121,8 +119,7 @@ impl PopupBlur {
     pub fn start(display: DisplaySocket, placement: Placement) -> std::io::Result<Self> {
         let (control, worker) = UnixStream::pair()?;
         control.set_nonblocking(true)?;
-        let pending = PendingMask::default();
-        let worker_pending = pending.clone();
+        let (pending, worker_pending) = async_channel::bounded(1);
         std::thread::Builder::new()
             .name(crate::services::thread_name::POPUP_BLUR.to_owned())
             .spawn(move || {
@@ -133,11 +130,16 @@ impl PopupBlur {
         Ok(Self { control, pending })
     }
 
-    #[expect(clippy::disallowed_methods, reason = "legacy: lane 13")]
     pub fn set_mask(&self, mask: Mask) {
-        // Keep the latest mask if the compositor falls behind the animation.
-        *self.pending.lock().unwrap_or_else(PoisonError::into_inner) = Some(mask);
-        let _ = (&self.control).write(&[1]);
+        // A queued mask already has a wake byte. Replace it without waking
+        // the worker again when the compositor falls behind the pointer.
+        if let Ok(None) = self.pending.force_send(mask) {
+            while let Err(error) = (&self.control).write(&[1]) {
+                if error.kind() != std::io::ErrorKind::Interrupted {
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -162,7 +164,7 @@ fn run(
     control: UnixStream,
     display: &DisplaySocket,
     placement: Placement,
-    pending: PendingMask,
+    pending: async_channel::Receiver<Mask>,
 ) -> crate::Result<()> {
     let connection = display_socket::connect_to(Some(display))?;
     let (globals, mut queue) = registry_queue_init::<Blur>(&connection)?;
@@ -221,11 +223,7 @@ fn run(
         if !matches!(control.read(&mut signals), Ok(count) if count > 0) {
             return false;
         }
-        let mask = pending
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        if let Some(mask) = mask
+        if let Ok(mask) = pending.try_recv()
             && surface.is_alive()
         {
             let rectangles = mask.rectangles(placement);
@@ -377,6 +375,34 @@ mod tests {
         width: 320,
         height: 200,
     };
+
+    #[test]
+    fn test_services_popup_blur_set_mask_replaces_pending_frame() -> Result<()> {
+        // -- Setup & Fixtures
+        let (control, worker) = UnixStream::pair()?;
+        control.set_nonblocking(true)?;
+        let (pending, masks) = async_channel::bounded(1);
+        let blur = PopupBlur { control, pending };
+
+        // -- Exec
+        blur.set_mask(Mask::Empty);
+        blur.set_mask(Mask::Outline(vec![Point::default()]));
+
+        // -- Check
+        let mut bytes = [0; 4];
+        assert_eq!(
+            rustix::net::recv(&worker, &mut bytes, rustix::net::RecvFlags::DONTWAIT)?.1,
+            1
+        );
+        assert!(matches!(masks.try_recv()?, Mask::Outline(_)));
+        blur.set_mask(Mask::Empty);
+        assert_eq!(
+            rustix::net::recv(&worker, &mut bytes, rustix::net::RecvFlags::DONTWAIT)?.1,
+            1
+        );
+        assert!(matches!(masks.try_recv()?, Mask::Empty));
+        Ok(())
+    }
 
     #[test]
     fn test_services_popup_blur_card_blur_sync_without_a_display_starts_no_blur() -> Result<()> {

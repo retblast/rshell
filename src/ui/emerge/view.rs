@@ -897,9 +897,14 @@ impl Emerge {
             window,
             cx,
         );
-        let depth = self
-            .depth
-            .element(shape, surface, tokens, window, press.clone(), refraction);
+        let depth = self.depth.element(
+            (shape, surface),
+            tokens,
+            window,
+            press.clone(),
+            refraction,
+            cx,
+        );
         let content = content.when(!self.output_light, |content| {
             self.depth.light.track(content, card, tokens)
         });
