@@ -16,7 +16,7 @@ pub(crate) const FRAME_QUEUE_CAPACITY: usize = 1;
 /// Options for the isolated capture test.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CaptureOptions {
-    /// Select a toplevel by its exact Wayland app ID.
+    /// Require the toplevel's exact Wayland app ID when one is supplied.
     pub target_app_id: Option<String>,
 
     /// Require a compositor-issued mapping to this window address.

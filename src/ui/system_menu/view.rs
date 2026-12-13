@@ -24,6 +24,8 @@ use super::devices;
 
 use super::power;
 
+use super::{calendar, capture_tools};
+
 /// The layer-shell namespace of the system menu and the panels it shows.
 pub(in crate::ui) const NAMESPACE: &str = "rshell-system-menu";
 
@@ -595,6 +597,8 @@ pub(in crate::ui) struct SystemMenu {
     information: Option<Entity<DiagnosticsView>>,
     clipboard: Option<Entity<ClipboardHistoryView>>,
     showing_sensors: bool,
+    pub(super) calendar: Option<calendar::Calendar>,
+    pub(super) capture_page: Option<capture_tools::CapturePage>,
     quick_controls: Option<quick_controls::State>,
     quick_request: u64,
     quick_pending: bool,
@@ -645,6 +649,8 @@ impl SystemMenu {
             information: None,
             clipboard: None,
             showing_sensors: entry == MenuEntry::Sensors,
+            calendar: None,
+            capture_page: None,
             quick_controls: None,
             quick_request: 0,
             quick_pending: false,
@@ -733,6 +739,8 @@ impl SystemMenu {
         self.confirm_logout = false;
         self.power_actions.clear();
         self.showing_sensors = false;
+        self.calendar = None;
+        self.capture_page = None;
         self.showing_notifications = false;
         self.focus.focus(window, cx);
         cx.notify();
@@ -1667,10 +1675,14 @@ impl Render for SystemMenu {
         let (_, ink, secondary) = materials::frost_palette(&tokens);
         let showing_notifications = self.showing_notifications;
         let showing_sensors = self.showing_sensors;
+        let showing_calendar = self.calendar.is_some();
+        let showing_capture = self.capture_page.is_some();
         let showing_quick_controls = self.quick_controls.is_some();
         let showing_settings = self.settings.is_some();
         let showing_information = self.information.is_some();
         let showing_subpage = showing_notifications
+            || showing_calendar
+            || showing_capture
             || showing_sensors
             || showing_quick_controls
             || showing_settings
@@ -1708,6 +1720,15 @@ impl Render for SystemMenu {
                         } else {
                             window.focus_next(cx);
                         }
+                    } else if view.calendar.is_some() {
+                        let months = match key.to_ascii_lowercase().as_str() {
+                            "pageup" => -1,
+                            "pagedown" => 1,
+                            "home" => 0,
+                            _ => return,
+                        };
+                        view.move_calendar_month(months, cx);
+                        cx.stop_propagation();
                     }
                 }),
             )
@@ -1719,6 +1740,8 @@ impl Render for SystemMenu {
                     .child(icon(
                         if showing_notifications {
                             IconName::Bell
+                        } else if showing_calendar {
+                            IconName::Calendar
                         } else if showing_clipboard {
                             IconName::Clipboard
                         } else if showing_settings {
@@ -1739,6 +1762,10 @@ impl Render for SystemMenu {
                             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                             .child(if showing_settings {
                                 "Settings".to_owned()
+                            } else if showing_calendar {
+                                "Calendar".to_owned()
+                            } else if showing_capture {
+                                "Screen Capture".to_owned()
                             } else if showing_clipboard {
                                 "Clipboard history".to_owned()
                             } else if showing_information {
@@ -1824,6 +1851,12 @@ impl Render for SystemMenu {
                 menu.child(self.quick_controls(&tokens, cx))
             })
             .children(sensor_panel)
+            .when_some(self.calendar.as_ref(), |menu, calendar| {
+                menu.child(self.calendar_page(calendar, &tokens, cx))
+            })
+            .when_some(self.capture_page.as_ref(), |menu, capture| {
+                menu.child(self.capture_tools(capture, &tokens, cx))
+            })
             .when(showing_notifications, |menu| {
                 menu.child(self.notifications(&tokens, cx))
             })
@@ -1842,20 +1875,48 @@ impl Render for SystemMenu {
                 let controls_page =
                     controls::ring_room(controls_page, controls::FocusShape::Rectangle, &tokens);
                 let controls_page = controls::reveal_focus(controls_page, &self.scrolls.home)
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
+                    .child(emerge::trigger(
+                        controls::ghost("show-calendar", &tokens, ControlState::Resting)
                             .gap_2()
-                            .text_color(secondary)
+                            .aria_label("Open calendar")
                             .child(icon(IconName::Calendar, secondary))
-                            .children(
+                            .child(controls::press_content(
                                 self.shell
                                     .read(cx)
-                                    .date(crate::services::shell_config::DateDisplay::Long),
-                            ),
-                    )
+                                    .date(crate::services::shell_config::DateDisplay::Long)
+                                    .unwrap_or_else(|| "Calendar".to_owned()),
+                                &tokens,
+                            )),
+                        cx,
+                        |view, bounds, _, cx| {
+                            view.page_motion = emerge::Emerge::new(Some(
+                                view.motion.local_origin(bounds.center()),
+                            ));
+                            view.open_calendar(cx);
+                        },
+                    ))
                     .children(show_volume.then(|| self.row(Control::Volume, None, &tokens, cx)))
+                    .child(emerge::trigger(
+                        controls::ghost("show-capture-tools", &tokens, ControlState::Resting)
+                            .child(controls::press_content(
+                                if matches!(
+                                    self.shell.read(cx).screenshot_job,
+                                    Some(capture_tools::CaptureJob::Recording { .. })
+                                ) {
+                                    "Screen Recording"
+                                } else {
+                                    "Screen Capture"
+                                },
+                                &tokens,
+                            )),
+                        cx,
+                        |view, bounds, _, cx| {
+                            view.page_motion = emerge::Emerge::new(Some(
+                                view.motion.local_origin(bounds.center()),
+                            ));
+                            view.open_capture_tools(cx);
+                        },
+                    ))
                     .children(
                         outputs
                             .iter()

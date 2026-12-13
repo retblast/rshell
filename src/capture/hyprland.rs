@@ -322,7 +322,11 @@ impl CaptureState {
 
     fn select_target(&self, toplevel: &Toplevel) -> bool {
         if let Some(address) = self.target_address {
-            return toplevel.address == Some(address);
+            return toplevel.address == Some(address)
+                && self
+                    .target_app_id
+                    .as_deref()
+                    .is_none_or(|target| toplevel.app_id.as_deref() == Some(target));
         }
         // `app_id` is only a fallback filter because two windows of the same
         // app share an app ID. The window address above is exact.
