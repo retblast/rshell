@@ -3,6 +3,7 @@
 use gpui_kit::Context;
 
 use crate::ui::shell::ShellApp;
+use crate::ui::system_menu::MenuEntry;
 
 impl ShellApp {
     /// Dispatch one local command request and send its bounded reply.
@@ -19,6 +20,19 @@ impl ShellApp {
             }
             "overview" => {
                 self.toggle_overview_with_reply(cx, Some(reply_tx));
+                return;
+            }
+            "menu" | "notifications" => {
+                let entry = if command == "menu" {
+                    MenuEntry::Controls
+                } else {
+                    MenuEntry::Notifications
+                };
+                self.toggle_keyboard_menu(entry, reply_tx, cx);
+                return;
+            }
+            "clipboard" => {
+                self.toggle_clipboard_command(reply_tx, cx);
                 return;
             }
             "settings" => self.toggle_settings(cx),

@@ -415,7 +415,8 @@ impl CommandServer {
         let cmd = String::from_utf8_lossy(&msg.payload).to_string();
         let response = match cmd.as_str() {
             "ping" => CommandMessage::new(1, b"pong"),
-            "settings" | "launcher" | "windows" | "overview" => {
+            "settings" | "launcher" | "windows" | "overview" | "menu" | "notifications"
+            | "clipboard" => {
                 let (reply_tx, reply_rx) = std::sync::mpsc::channel::<String>();
                 if tx.try_send((cmd, reply_tx)).is_err() {
                     CommandMessage::new(1, b"error: dispatch failed")

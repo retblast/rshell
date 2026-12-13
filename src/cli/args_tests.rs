@@ -90,7 +90,16 @@ fn test_cli_args_parse_invalid_seconds_is_a_usage_error() -> Result<()> {
 #[test]
 fn test_cli_args_parse_command_is_the_whole_command_line() -> Result<()> {
     // -- Exec & Check
-    for command in ["ping", "settings", "launcher", "windows", "overview"] {
+    for command in [
+        "ping",
+        "settings",
+        "launcher",
+        "windows",
+        "overview",
+        "menu",
+        "notifications",
+        "clipboard",
+    ] {
         let alone = Args::parse(arguments(&[command]))?;
         assert_eq!(alone.command.as_deref(), Some(command));
         assert_eq!(alone.mode, RunMode::Normal);

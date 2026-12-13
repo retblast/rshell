@@ -946,12 +946,18 @@ pub(crate) fn ranged_slider(
     let style = droplet_style(Tone::Neutral, ControlState::Resting, tokens);
     let thumb = div()
         .id(ElementId::from(format!("{id}-thumb")))
+        .accessibility_id(id.clone())
         .role(Role::Slider)
         .aria_label(label)
+        .aria_orientation(gpui_kit::Orientation::Horizontal)
+        .aria_numeric_value_step(1.)
         .aria_min_numeric_value(f64::from(min))
         .aria_max_numeric_value(f64::from(max))
         .when_some(value, |thumb, value| {
             thumb.aria_numeric_value(f64::from(value))
+        })
+        .when(value.is_none(), |thumb| {
+            thumb.aria_description("Unavailable")
         })
         .absolute()
         .left(relative(fraction.unwrap_or(0.)))
@@ -964,10 +970,37 @@ pub(crate) fn ranged_slider(
     let thumb = droplet_glint(thumb, style, tokens, true);
 
     let thumb = thumb.when(value.is_some(), |thumb| {
+        let increase = on_key.clone();
+        let decrease = on_key.clone();
         thumb
             .focusable()
             .tab_index(0)
             .on_key_down(move |event, window, cx| on_key(&event.keystroke.key, window, cx))
+            .on_a11y_action(
+                gpui_kit::AccessibleAction::Increment,
+                move |_, window, cx| {
+                    increase("right", window, cx);
+                },
+            )
+            .on_a11y_action(
+                gpui_kit::AccessibleAction::Decrement,
+                move |_, window, cx| {
+                    decrease("left", window, cx);
+                },
+            )
+            .on_a11y_action(
+                gpui_kit::AccessibleAction::SetValue,
+                move |data, window, cx| {
+                    if let Some(accesskit::ActionData::NumericValue(requested)) = data
+                        && requested.is_finite()
+                    {
+                        let next = requested.round().clamp(f64::from(min), f64::from(max)) as u8;
+                        if value != Some(next) {
+                            on_change(next, window, cx);
+                        }
+                    }
+                },
+            )
     });
     let thumb = droplet_focus(thumb, radius(MaterialType::Droplet, tokens), tokens);
 

@@ -1,12 +1,13 @@
 [package]
 name = "rshell"
-version = "0.20.0"
+version = "0.21.0"
 edition = "2024"
 rust-version = "1.92"
 description = "A personal GPUI desktop shell for Hyprland"
 publish = false
 
 [dependencies]
+accesskit = "=0.24.1"
 zbus = { version = "5.19", features = ["blocking-api"] }
 async-channel = "=2.5.0"
 async-fs = "=2.2.0"

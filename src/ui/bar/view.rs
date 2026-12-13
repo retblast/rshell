@@ -80,6 +80,11 @@ pub fn render(
     let chips = workspace_chips(shell);
     let (title, app_name) = focused_window(shell);
     let status = shell.status().clone();
+    let notice = shell
+        .osd
+        .notice()
+        .map(|notice| (notice.text(), notice.failure().is_some()));
+    let notification = shell.notification_announcement();
     let media = shell
         .device_state()
         .media_players()
@@ -111,6 +116,16 @@ pub fn render(
     let bar = shell.bar_light.track(
         div()
             .id("bar-light-input")
+            .role(gpui_kit::Role::Toolbar)
+            .aria_label("Top bar")
+            .a11y_synthetic_children(move |tree| {
+                let (text, urgent) = notice.unwrap_or_default();
+                let osd = live_status(text, urgent);
+                let id = tree.synthetic_node_id("shell-feedback");
+                tree.push_child(id, osd);
+                let id = tree.synthetic_node_id("desktop-notification");
+                tree.push_child(id, live_status(notification.unwrap_or_default(), false));
+            })
             .relative()
             .h(px(BAR_HEIGHT))
             .w_full()
@@ -144,6 +159,17 @@ pub fn render(
         &tokens,
     );
     div().size_full().font(materials::ui_font(cx)).child(bar)
+}
+
+fn live_status(text: String, urgent: bool) -> accesskit::Node {
+    let mut node = accesskit::Node::new(accesskit::Role::Status);
+    node.set_label(text);
+    node.set_live(if urgent {
+        accesskit::Live::Assertive
+    } else {
+        accesskit::Live::Polite
+    });
+    node
 }
 
 /// Build the workspace chips from the confirmed state.
@@ -556,6 +582,20 @@ mod tests {
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     use super::*;
+
+    #[test]
+    fn test_ui_bar_live_status_distinguishes_feedback_urgency() -> Result<()> {
+        // -- Exec
+        let volume = live_status("Volume 50%".to_owned(), false);
+        let failure = live_status("Couldn't change the volume".to_owned(), true);
+
+        // -- Check
+        assert_eq!(volume.role(), accesskit::Role::Status);
+        assert_eq!(volume.label(), Some("Volume 50%"));
+        assert_eq!(volume.live(), Some(accesskit::Live::Polite));
+        assert_eq!(failure.live(), Some(accesskit::Live::Assertive));
+        Ok(())
+    }
 
     #[test]
     fn test_ui_bar_media_prefix_end_counts_visible_characters() -> Result<()> {

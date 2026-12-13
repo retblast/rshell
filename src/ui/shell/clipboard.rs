@@ -89,6 +89,30 @@ impl ShellApp {
         anchor: Option<emerge::OverlayAnchor>,
         cx: &mut Context<Self>,
     ) {
+        self.show_clipboard_history_with_reply(anchor, None, cx);
+    }
+
+    pub(super) fn toggle_clipboard_command(
+        &mut self,
+        reply: std::sync::mpsc::Sender<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.clipboard_window.is_some() || self.clipboard_window_request.is_some() {
+            self.close_clipboard_history(cx);
+            let _ = reply.send("closed".to_owned());
+        } else if self.clipboard_history_enabled() {
+            self.show_clipboard_history_with_reply(None, Some(reply), cx);
+        } else {
+            let _ = reply.send("error: clipboard history is disabled".to_owned());
+        }
+    }
+
+    fn show_clipboard_history_with_reply(
+        &mut self,
+        anchor: Option<emerge::OverlayAnchor>,
+        reply: Option<std::sync::mpsc::Sender<String>>,
+        cx: &mut Context<Self>,
+    ) {
         if self.availability.command_session().is_some() {
             if self.overview_visible() || self.overview_window_request.is_some() {
                 self.hide_overview(cx);
@@ -124,6 +148,7 @@ impl ShellApp {
             Rc::new(RefCell::new(None));
         let captured_for_open = captured.clone();
         let captured_for_result = captured.clone();
+        let failure_reply = reply.clone();
         defer_window_open(
             cx,
             request,
@@ -140,14 +165,20 @@ impl ShellApp {
                 shell.clipboard_window = Some(handle);
                 shell.clipboard_entity = captured_for_result.borrow().clone();
                 shell.clipboard_window_request = None;
+                if let Some(reply) = reply {
+                    let _ = reply.send("opened".to_owned());
+                }
             },
-            |shell| {
+            move |shell| {
                 shell.clipboard_window_request = None;
                 shell.osd.fail(
                     Mishap::Open(mishap::Surface::ClipboardHistory),
                     crate::Error::custom("could not open the layer surface"),
                     &mut shell.failure_history,
                 );
+                if let Some(reply) = failure_reply {
+                    let _ = reply.send("error: failed to open clipboard history".to_owned());
+                }
             },
         );
     }

@@ -16,6 +16,48 @@ use crate::ui::shell::ShellApp;
 use crate::ui::{emerge, system_menu};
 
 #[gpui_kit::test]
+fn test_ui_system_menu_keyboard_commands_switch_pages_in_the_same_window(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let config_path = scenario_path("keyboard-menu");
+        let shell = create_shell(cx, &config_path)?;
+
+        // -- Exec
+        let command = |cx: &mut TestAppContext, name| -> Result<String> {
+            let (sender, replies) = std::sync::mpsc::channel();
+            cx.update(|cx| {
+                shell.update(cx, |shell, cx| {
+                    shell.dispatch_command_request(name, sender, cx)
+                });
+            });
+            cx.run_until_parked();
+            Ok(replies.try_recv()?)
+        };
+        assert_eq!(command(cx, "menu")?, "opened");
+        let window = cx.read(|cx| shell.read(cx).system_menu_window);
+        assert!(window.is_some());
+
+        // -- Check
+        assert_eq!(command(cx, "notifications")?, "opened");
+        cx.read(|cx| {
+            let shell = shell.read(cx);
+            assert_eq!(shell.system_menu_window, window);
+            assert!(shell.system_menu_entry == Some(system_menu::MenuEntry::Notifications));
+        });
+        assert_eq!(command(cx, "notifications")?, "closed");
+        cx.read(|cx| assert!(shell.read(cx).system_menu_window.is_none()));
+        assert_eq!(
+            command(cx, "clipboard")?,
+            "error: clipboard history is disabled"
+        );
+        remove_scenario_files(&config_path);
+
+        Ok(())
+    });
+}
+
+#[gpui_kit::test]
 fn test_ui_system_menu_toggle_system_menu_settings_and_information_share_menu_and_survive_reopening(
     cx: &mut TestAppContext,
 ) {

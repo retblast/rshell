@@ -46,6 +46,11 @@ impl ShellApp {
         cx.notify();
     }
 
+    pub(in crate::ui) fn notification_announcement(&self) -> Option<String> {
+        let notice = &self.notification_toast.as_ref()?.notice;
+        Some(format!("{}: {}", notice.app_name(), notice.summary()))
+    }
+
     #[expect(clippy::disallowed_methods, reason = "legacy: lane 10")]
     pub(in crate::ui) fn sync_notification_toast(&mut self, revision: u64, cx: &mut Context<Self>) {
         let now = Instant::now();

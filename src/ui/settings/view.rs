@@ -182,6 +182,13 @@ impl SettingsPanel {
         cx.notify();
     }
 
+    /// Open the appearance controls used for accessibility.
+    pub(in crate::ui) fn open_appearance(&mut self, cx: &mut Context<Self>) {
+        self.page = SettingsPage::Appearance;
+        self.status = None;
+        cx.notify();
+    }
+
     /// Take in what the Night Light worker reports.
     pub(in crate::ui) fn apply_night_light(
         &mut self,
