@@ -35,8 +35,8 @@ use gpui_kit::{
 
 use crate::theme::color::Opacity;
 use crate::theme::materials::{
-    SurfaceLight, bar_edge, blend_toward, light_angle, lit_edge, paint_soft_light, radius,
-    resolve_style, to_rgba,
+    SurfaceLight, THUMB_REST, ThumbLight, bar_edge, blend_toward, light_angle, lit_edge,
+    paint_soft_light, radius, resolve_style, to_rgba,
 };
 use crate::theme::meniscus::{
     DropletFocus, FocusRing, InputFocus, Segmented, ShadowLayer, Slider, Toggle,
@@ -1139,6 +1139,29 @@ pub fn droplet_button(
     droplet_focus(control, radius, tokens)
 }
 
+/// Keep the icon and label together on the projected face.
+pub(crate) fn droplet_button_with_icon(
+    id: impl Into<SharedString>,
+    label: &'static str,
+    icon: gpui_kit::assets::IconName,
+    tone: Tone,
+    tokens: &Tokens,
+) -> Stateful<Div> {
+    let ink = droplet_style(tone, ControlState::Resting, tokens).ink;
+    let content = div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(
+            gpui_kit::svg()
+                .path(icon.path())
+                .size(px(LABEL))
+                .text_color(ink),
+        )
+        .child(label);
+    droplet_button(id, content, tone, tokens).aria_label(label)
+}
+
 /// A slider: a pill track and a droplet thumb. §3, §7
 ///
 /// `value` is the value from 0 to 100, or `None` when the control cannot be
@@ -1262,9 +1285,17 @@ pub(crate) fn ranged_slider(
         .absolute()
         .inset_0()
         .child(pressure.thumb(thumb_size, style, tokens));
-    let face = droplet_glint(face, style, tokens, Some(&pressure));
-    let shadow = tokens.meniscus().droplet.shadow.contact;
-    let margin = px(2. * shadow.sigma + shadow.y.abs()).max(px(1.));
+    let light = ThumbLight::default();
+    let face = face.when(value.is_some(), |face| {
+        droplet_glint(face, style, tokens, Some((&pressure, light.clone())))
+    });
+    let margin = [
+        tokens.meniscus().droplet.shadow.contact,
+        tokens.controls.slider.pressed_thumb_shadow,
+    ]
+    .into_iter()
+    .map(shadow_reach)
+    .fold(px(1.), Pixels::max);
     let thumb = thumb.child(projected_content(face, pressure.projection(tokens, margin)));
 
     let thumb = thumb.when(value.is_some(), |thumb| {
@@ -1320,7 +1351,7 @@ pub(crate) fn ranged_slider(
         .items_center()
         .when(value.is_some(), |slider| {
             pressure
-                .track(slider)
+                .track(light.track(slider, tokens))
                 .on_mouse_down(MouseButton::Left, on_down)
                 .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                 .on_drag_move(on_drag)
@@ -1596,13 +1627,63 @@ struct PressureState {
     bounds: Bounds<Pixels>,
     fade: HoverFade,
     position: Point<Pixels>,
+    pointer: Point<Pixels>,
+    contact: Option<ContactMotion>,
     pressed_at: Option<Instant>,
+}
+
+/// Interpolate the contact in face coordinates. A slider thumb can move
+/// under the pointer without adding any lag to the actual slider value.
+#[derive(Clone, Copy)]
+struct ContactMotion {
+    from: [f32; 2],
+    to: [f32; 2],
+    started: Instant,
 }
 
 impl PressureState {
     fn begin(&mut self, position: Point<Pixels>, now: Instant) {
         self.position = position;
+        self.pointer = position;
+        self.contact = None;
         self.pressed_at = Some(now);
+    }
+
+    fn follow_contact(&mut self, now: Instant, duration: Duration, ease: CubicBezier) -> bool {
+        if self.fade.target == 0. {
+            return false;
+        }
+        if duration.is_zero() {
+            self.position = self.pointer;
+            self.contact = None;
+            return false;
+        }
+        let target = press_position(self.bounds, self.pointer);
+        let motion = self.contact.get_or_insert(ContactMotion {
+            from: target,
+            to: target,
+            started: now,
+        });
+        let elapsed = now.duration_since(motion.started);
+        let current = if elapsed >= duration || motion.from == motion.to {
+            motion.to
+        } else {
+            let progress = ease.ease(elapsed.as_secs_f32() / duration.as_secs_f32());
+            std::array::from_fn(|axis| {
+                motion.from[axis] + (motion.to[axis] - motion.from[axis]) * progress
+            })
+        };
+        if motion.to != target {
+            motion.from = current;
+            motion.to = target;
+            motion.started = now;
+        }
+        self.position = self.bounds.origin
+            + point(
+                self.bounds.size.width * current[0],
+                self.bounds.size.height * current[1],
+            );
+        current != target
     }
 
     fn target(&mut self, target: f32, duration: Duration, ease: CubicBezier) {
@@ -1714,8 +1795,8 @@ impl Pressure {
         let thumb = ThumbPaint {
             body: droplet_gradient(style),
             edge,
-            resting: shadow_layer(tokens.meniscus().droplet.shadow.contact),
-            down: shadow_layer(tokens.meniscus().droplet.pressed.shadow),
+            resting: level_shadow_layer(tokens.meniscus().droplet.shadow.contact),
+            down: level_shadow_layer(tokens.controls.slider.pressed_thumb_shadow),
         };
         self.shade(size / 2., tokens, None, Some(thumb))
     }
@@ -1759,13 +1840,17 @@ impl Pressure {
                                     started: Instant::now(),
                                 },
                                 position: Point::default(),
+                                pointer: Point::default(),
+                                contact: None,
                                 pressed_at: None,
                             }))
                         });
                         let mut pressed = state.get();
                         pressed.bounds = bounds;
+                        let now = Instant::now();
+                        let following = !reduced && pressed.follow_contact(now, duration, ease);
                         state.set(pressed);
-                        let amount = pressed.fade.eased(Instant::now(), duration, ease);
+                        let amount = pressed.fade.eased(now, duration, ease);
                         if let Some(visual) = &visual {
                             visual.set(PressVisual {
                                 amount,
@@ -1774,18 +1859,18 @@ impl Pressure {
                             });
                         }
                         link.replace(Some(state.clone()));
-                        ((state.clone(), amount), state)
+                        ((state.clone(), amount, following), state)
                     })
                 })
             },
-            move |bounds, (state, amount), window, _| {
+            move |bounds, (state, amount, following), window, _| {
                 let press = state.get();
                 if press.fade.target == 1. {
                     let moving = state.clone();
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, _| {
                         if phase == DispatchPhase::Capture {
                             let mut press = moving.get();
-                            press.position = event.position;
+                            press.pointer = event.position;
                             if event.pressed_button != Some(MouseButton::Left) {
                                 press.target(0., duration, ease);
                             }
@@ -1802,7 +1887,7 @@ impl Pressure {
                         }
                     });
                 }
-                if amount != press.fade.target {
+                if following || amount != press.fade.target {
                     window.request_animation_frame();
                 }
                 let frame = PressVisual {
@@ -1995,8 +2080,8 @@ pub(crate) fn projective_press(
     projected_content(tracked, pressure.projection(tokens, padding))
 }
 
-/// Keep a disabled control's press and hit behavior absent while sharing the
-/// same builder at call sites that may be interactive or unavailable.
+/// Disabled controls do not tilt, but their area still belongs to the
+/// control. Pressing one must not depress the panel beneath it.
 pub(crate) fn maybe_projective_press(
     control: Stateful<Div>,
     tokens: &Tokens,
@@ -2005,7 +2090,7 @@ pub(crate) fn maybe_projective_press(
     if enabled {
         projective_press(control, tokens).into_any_element()
     } else {
-        control.into_any_element()
+        block_panel_press(control).into_any_element()
     }
 }
 
@@ -2424,6 +2509,51 @@ fn vertical_gradient(bottom: Rgba, top: Rgba) -> Background {
     )
 }
 
+/// The renderer samples the Gaussian up to three standard deviations.
+fn shadow_reach(layer: ShadowLayer) -> Pixels {
+    px(3. * layer.sigma + layer.y.abs())
+}
+
+fn level_shadow_layer(layer: ShadowLayer) -> BoxShadow {
+    BoxShadow {
+        blur_radius: px(layer.sigma),
+        ..shadow_layer(layer)
+    }
+}
+
+/// Clip the shadow to the outside so that it cannot darken the translucent
+/// face or the unfilled part of a track.
+fn level_shadow(layer: ShadowLayer, radius: f32) -> impl IntoElement {
+    let shadow = level_shadow_layer(layer);
+    let reach = shadow_reach(layer);
+    canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            if reach <= px(0.) || bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+                return;
+            }
+            let corners =
+                Corners::all(px(radius).min(bounds.size.height.min(bounds.size.width) / 2.));
+            let outer = bounds.dilate(reach);
+            let horizontal = size(outer.size.width, reach);
+            let vertical = size(reach, bounds.size.height);
+            for strip in [
+                Bounds::new(outer.origin, horizontal),
+                Bounds::new(point(outer.left(), bounds.bottom()), horizontal),
+                Bounds::new(point(outer.left(), bounds.top()), vertical),
+                Bounds::new(point(bounds.right(), bounds.top()), vertical),
+            ] {
+                window.with_content_mask(Some(gpui_kit::ContentMask { bounds: strip }), |window| {
+                    window.paint_drop_shadows(bounds, corners, std::slice::from_ref(&shadow));
+                });
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
 /// The slider and OSD share the same track, including its fill and shadow.
 fn level_body(fraction: Option<f32>, tokens: &Tokens) -> Div {
     let fraction = fraction.unwrap_or(0.);
@@ -2438,7 +2568,7 @@ fn level_body(fraction: Option<f32>, tokens: &Tokens) -> Div {
         .rounded_full()
         .bg(to_rgba(off))
         .when(!high_contrast, |body| {
-            body.shadow(vec![shadow_layer(shadow)])
+            body.child(level_shadow(shadow, track / 2.))
         })
         .child(level_fill(fraction, tokens))
 }
@@ -2491,8 +2621,9 @@ fn droplet_glint(
     knob: Stateful<Div>,
     style: DropletStyle,
     tokens: &Tokens,
-    pressure: Option<&Pressure>,
+    thumb: Option<(&Pressure, ThumbLight)>,
 ) -> Stateful<Div> {
+    let (pressure, thumb_light) = thumb.unzip();
     let light = tokens.control_light();
     let press_motion = tokens.motion;
     let light_travel = f32::from(tokens.controls.lighting.press_light_travel.percent()) / 100.;
@@ -2506,8 +2637,13 @@ fn droplet_glint(
         knob,
         tokens,
         hover_only,
+        thumb_light,
         move |bounds, direction, opacity, window, cx| {
-            let [x, y] = direction.position(window);
+            let [x, y] = if hover_only {
+                direction.position_from(THUMB_REST, window)
+            } else {
+                direction.position(window)
+            };
             let visual = pressure
                 .as_ref()
                 .and_then(|(pressure, duration)| {
@@ -2538,15 +2674,20 @@ fn droplet_glint(
             } else {
                 aim
             };
-            paint_glint(
+            // Only constrain the incoming light. The reflected spot can
+            // travel to the edge, where the circular face clips the light.
+            let face = visual.recessed(bounds, if follow { depth } else { 0. });
+            let height = f32::from(face.size.height);
+            paint_soft_light(
                 window,
-                visual.recessed(bounds, if follow { depth } else { 0. }),
+                face,
+                height / 2.,
+                [x, y],
+                [height * 0.28; 2],
                 Rgba {
                     a: style.glint.a * light * opacity,
                     ..style.glint
                 },
-                x.clamp(0.28, 0.72),
-                y.clamp(0.28, 0.72),
             );
         },
     )
@@ -2599,54 +2740,24 @@ pub(crate) fn level_well(id: impl Into<ElementId>, tokens: &Tokens) -> Stateful<
         .button
         .max(tokens.inset_radius())
         .min(tokens.radii.container);
-    let well = div().id(id).relative().p_2().rounded(px(radius));
+    let slider = tokens.controls.slider;
+    let well = block_panel_press(div().id(id))
+        .relative()
+        .flex_shrink_0()
+        .px(px(slider.well_inset))
+        .pt(px(slider.well_top))
+        .text_size(px(slider.label_size))
+        .font_weight(FontWeight::SEMIBOLD)
+        .rounded(px(radius));
     if tokens.preferences().high_contrast {
         let (hovered, _, _) = ghost_style(ControlState::Hovered, tokens);
         well.hover(move |style| style.bg(hovered))
     } else {
-        crate::theme::materials::raised_rim(well, radius, tokens)
-    }
-}
-
-/// Paint the glint: concentric circles whose alpha falls off toward the
-/// droplet's edge, which is how a radial gradient is drawn without one.
-///
-/// Each circle is painted over the ones before it, so the alpha at a radius
-/// is the product of the ones that reach it. The circles' own alpha is set
-/// so that the result falls off evenly from the spot's middle to its edge.
-fn paint_glint(window: &mut Window, bounds: Bounds<Pixels>, color: Rgba, x: f32, y: f32) {
-    const RINGS: usize = 8;
-    let height = f32::from(bounds.size.height);
-    let width = f32::from(bounds.size.width);
-    let radius = height * 0.28;
-    let centre = point(
-        bounds.origin.x + px(width * x),
-        bounds.origin.y + px(height * y),
-    );
-    // The rings go from the spot's rim inward. Each is painted over the ones
-    // outside it, and its alpha is set so that the spot's own alpha falls off
-    // evenly from its middle to its rim.
-    let last = (RINGS - 1) as f32;
-    let mut clear = 1.0_f32;
-    for ring in (1..RINGS).rev() {
-        let share = ring as f32 / last;
-        let target = color.a * (1. - share);
-        let next = 1. - target;
-        let alpha = 1. - next / clear;
-        clear = next;
-        if alpha <= 0. {
-            continue;
-        }
-        let r = radius * share;
-        let spot = Bounds::new(centre - point(px(r), px(r)), size(px(r + r), px(r + r)));
-        window.paint_quad(quad(
-            spot,
-            Corners::all(px(r)),
-            Rgba { a: alpha, ..color },
-            px(0.),
-            transparent_black(),
-            BorderStyle::default(),
-        ));
+        crate::theme::materials::raised_rim(
+            well.child(level_shadow(slider.well_shadow, radius)),
+            radius,
+            tokens,
+        )
     }
 }
 
@@ -2846,6 +2957,29 @@ mod tests {
     }
 
     #[test]
+    fn test_theme_controls_level_shadow_layer_thumb_settles_on_press() -> Result<()> {
+        // -- Setup & Fixtures
+        let tokens = Tokens::default();
+        let contact = tokens.meniscus().droplet.shadow.contact;
+        let pressed = tokens.controls.slider.pressed_thumb_shadow;
+
+        // -- Exec
+        let resting = level_shadow_layer(contact);
+        let down = level_shadow_layer(pressed);
+
+        // -- Check
+        // CSS blur radii of 3 and 2 px correspond to half those values in sigma.
+        assert_eq!(resting.blur_radius, px(1.5));
+        assert_eq!(down.blur_radius, px(1.));
+        assert_eq!(resting.offset.y, px(1.));
+        assert_eq!(down.offset.y, px(0.5));
+        assert_eq!(resting.color, down.color);
+        assert_eq!(shadow_reach(contact), px(5.5));
+        assert_eq!(shadow_reach(pressed), px(3.5));
+        Ok(())
+    }
+
+    #[test]
     fn test_theme_controls_pressure_state_begin_keeps_the_anchor_when_the_thumb_moves() -> Result<()>
     {
         // -- Setup & Fixtures
@@ -2856,13 +2990,21 @@ mod tests {
             bounds,
             fade: HoverFade::new(0., 0., now),
             position: Point::default(),
+            pointer: Point::default(),
+            contact: None,
             pressed_at: None,
         };
 
         // -- Exec
         pressure.begin(click, now);
+        pressure.fade = HoverFade::new(1., 1., now);
+        let motion = Tokens::default().motion;
+        let duration = motion.durations.micro;
+        let ease = motion.ease_out;
+        assert!(!pressure.follow_contact(now, duration, ease));
         pressure.bounds.origin.x += px(100.);
-        pressure.position.x += px(100.);
+        pressure.pointer.x += px(100.);
+        assert!(!pressure.follow_contact(now, duration, ease));
 
         // -- Check
         assert_eq!(pressure.pressed_at, Some(now));
@@ -2871,6 +3013,63 @@ mod tests {
             [0.25, 0.75]
         );
         assert!(!pressure.bounds.contains(&click));
+
+        // Move across the thumb and reverse before the first tilt settles.
+        let initial = pressure.position;
+        pressure.pointer.x += px(10.);
+        assert!(pressure.follow_contact(now, duration, ease));
+        assert_eq!(pressure.position, initial);
+        let middle = now + duration / 2;
+        assert!(pressure.follow_contact(middle, duration, ease));
+        let visible = pressure.position;
+        assert!(visible.x > initial.x && visible.x < pressure.pointer.x);
+        pressure.pointer = initial;
+        assert!(pressure.follow_contact(middle, duration, ease));
+        assert_eq!(pressure.position, visible);
+        assert!(!pressure.follow_contact(middle + duration, duration, ease));
+        assert_eq!(pressure.position, initial);
+        pressure.pointer.y -= px(5.);
+        assert!(!pressure.follow_contact(middle + duration, Duration::ZERO, ease));
+        assert_eq!(pressure.position, pressure.pointer);
+        Ok(())
+    }
+
+    #[test]
+    fn test_theme_controls_light_matches_desktop_preview_drag() -> Result<()> {
+        // -- Setup & Fixtures
+        // Samples from desktop-preview.html updatePress, starting at 25%, 50%.
+        let lighting = Tokens::default().controls.lighting;
+        let travel = f32::from(lighting.press_light_travel.percent()) / 100.;
+        let panel = lighting.panel_press_offset / lighting.press_offset;
+        for (width, height, strength, left, right, down) in [
+            (100., 40., 1., 0.3598832, 0.1460261, 0.6681878),
+            (384., 463., panel, 0.3024144, 0.1982584, 0.54766655),
+            (18., 18., 1., 0.42189175, 0.09890806, 0.6681878),
+        ] {
+            let direction = SurfaceLight::default();
+            let bounds = Bounds::new(point(px(0.), px(0.)), size(px(width), px(height)));
+            let mut press = PressVisual {
+                amount: 1.,
+                position: point(px(width * 0.25), px(height * 0.5)),
+                pressed_at: Some(Instant::now()),
+            };
+
+            // -- Exec & Check
+            for (cursor, expected) in [
+                ([0.25, 0.5], [left, 0.5]),
+                ([0.5, 0.5], [0.25, 0.5]),
+                ([0.75, 0.25], [right, down]),
+            ] {
+                press.position = point(px(width * cursor[0]), px(height * cursor[1]));
+                let reflected = press.light(&direction, bounds, cursor, travel * strength);
+                for (actual, target) in reflected.into_iter().zip(expected) {
+                    assert!(
+                        (actual - target).abs() < 0.00001,
+                        "{width} px face at {cursor:?}"
+                    );
+                }
+            }
+        }
         Ok(())
     }
 

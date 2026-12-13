@@ -1227,7 +1227,6 @@ impl SettingsPanel {
                     .items_center()
                     .gap_2()
                     .text_color(ink)
-                    .text_size(px(12.0))
                     .child(div().flex_1().child(label))
                     .child(
                         div()
@@ -1577,7 +1576,6 @@ impl SettingsPanel {
                     .child(
                         div()
                             .text_color(ink)
-                            .text_size(px(12.0))
                             .child(format!("Dock items · {dock_max_items}")),
                     )
                     .child(controls::ranged_slider(

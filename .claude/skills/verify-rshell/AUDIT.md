@@ -41,6 +41,17 @@ The left image is HTML. The right image is native. Pairing checks the preview re
 5. Record timed frames for opening, closing, sliding and held motion. Compare identical pointer paths and report frame intervals, refresh rate and missed frames. Still shots and the nested compositor alone cannot establish physical display pacing. Keep hardware-only checks unverified until independently measured.
 6. Save doctor output after the run. Use `"$V" cleanup` only for your own run. Keep logs and evidence. Repeat with a fresh run after any stateful fixture or build change.
 
+## Compare movement and layout
+
+Use the right side of `docs/design/meniscus/modern-controls-preview.html` for interaction and `desktop-preview.html` for layout. Turn on the gradient and track shadow. Keep the pointer path relative to the face in both captures. For a slider, measure from the moving thumb.
+
+- Follow the held path in [Frost depth](features/frost-depth.md). Reverse midway through a tilt. Check that the new tilt starts at the visible position and that text and icons stay attached. Check that a thumb tracks the actual level immediately. Record the held frames as well as the settled result.
+- Enter the far end of the track without crossing its thumb. Check that only this thumb lights. Move over the thumb and press. Compare the shadow before contact, while held and after release. Leave the slider and check the fade. Repeat with a disabled slider and in high contrast. Check the other sliders in the same panel throughout.
+- Compare the empty track and well centre with the same background and level. Look for a dark rectangle beneath a translucent face. Check all four corners at fractional scale.
+- At 1280 × 720, check the single-output menu without scrolling. Record each shortcut width and the footer bounds. Add a second output and a populated tray. Scroll and verify that the header and footer stay put. Test independent level changes.
+- Launch by keyboard, bar and dock separately. Only the keyboard route uses the upper-centre position. Repeat on a small output and check the last result remains reachable.
+- Compare the same wallpaper crop with panel detail enabled and disabled. Move an overlapping window into and out of the sample. Verify that the wallpaper does not show over the window. Repeat in high contrast.
+
 ## Close the audit
 
-Fill the TSV columns with the exact case ID, status, evidence file path relative to the ledger or absolute, and a specific observation. Use pass, fail, missing or blocked. Explain missing fixtures and failures. A screenshot alone never proves a transition. Attach a trace or a report linking the sequence. Use `"$B/visual-audit" check "$A/review.tsv"` after every batch. It rejects missing, duplicate and unknown cases, empty evidence and any non-pass. It checks records, not the correctness of human judgements. Add a sub-feature to its recipe when adding new functionality. Never drop a case to make a run green.
+Fill the TSV columns with the exact case ID, status, evidence file path relative to the ledger or absolute, and a specific observation. Use pass, fail, missing or blocked. Explain missing fixtures and failures. A screenshot alone never proves a transition. Attach a trace or a report linking the sequence. Use `"$B/visual-audit" check "$A/review.tsv"` after every batch. It rejects missing, duplicate and unknown cases, empty evidence and any non-pass. It also rejects the ledger itself as evidence and lone still images for marked motion cases. It checks records, not the correctness of human judgements. Add a sub-feature to its recipe when adding new functionality. Never drop a case to make a run green.

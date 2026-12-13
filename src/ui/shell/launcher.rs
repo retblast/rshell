@@ -10,6 +10,24 @@ use crate::ui::launcher::LauncherView;
 use crate::ui::osd::{Mishap, mishap};
 use crate::ui::shell::{DeferredWindowRequest, LAUNCHER_NAMESPACE, ShellApp, defer_window_open};
 
+fn launcher_size() -> gpui_kit::Size<gpui_kit::Pixels> {
+    size(px(534.), px(440.))
+}
+
+/// Meniscus §7.2. Keep the keyboard launcher near the top of the focused
+/// output. A launcher opened from the bar still emerges from its control.
+pub(super) fn launcher_card(output: gpui_kit::Size<gpui_kit::Pixels>) -> Bounds<gpui_kit::Pixels> {
+    let desired = launcher_size();
+    let panel = size(
+        desired.width.min(output.width * 0.94),
+        desired.height.min(output.height * 0.80),
+    );
+    Bounds::new(
+        gpui_kit::point((output.width - panel.width) / 2., output.height * 0.12),
+        panel,
+    )
+}
+
 impl ShellApp {
     /// The desktop entries that the shell can launch.
     pub fn app_catalog(&self) -> &crate::services::app_launcher::AppCatalog {
@@ -101,7 +119,7 @@ impl ShellApp {
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 gpui_kit::point(px(240.), px(160.)),
-                size(px(520.), px(440.)),
+                launcher_size(),
             ))),
             titlebar: Some(gpui_kit::TitlebarOptions {
                 title: Some(if windows_only { "Windows" } else { "Apps" }.into()),
@@ -207,3 +225,36 @@ impl ShellApp {
         self.launcher_entity = None;
     }
 }
+
+// region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+    type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
+    use super::*;
+
+    #[test]
+    fn test_ui_shell_launcher_card_upper_centre() -> Result<()> {
+        // -- Exec
+        let card = launcher_card(size(px(1600.), px(1000.)));
+
+        // -- Check
+        assert_eq!(card.origin, gpui_kit::point(px(533.), px(120.)));
+        assert_eq!(card.size, size(px(534.), px(440.)));
+        Ok(())
+    }
+
+    #[test]
+    fn test_ui_shell_launcher_card_small_output() -> Result<()> {
+        // -- Exec
+        let card = launcher_card(size(px(500.), px(500.)));
+
+        // -- Check
+        assert_eq!(card.origin, gpui_kit::point(px(15.), px(60.)));
+        assert_eq!(card.size, size(px(470.), px(400.)));
+        Ok(())
+    }
+}
+
+// endregion: --- Tests

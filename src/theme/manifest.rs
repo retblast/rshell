@@ -620,6 +620,7 @@ impl Override for ControlLighting {
                 "level_well" => &mut self.level_well,
                 "press_light_travel" => &mut self.press_light_travel,
                 "button_glow_white" => &mut self.button_glow_white,
+                "panel_detail" => &mut self.panel_detail,
                 "refraction_opacity" => &mut self.refraction_opacity,
                 "refraction_width" => {
                     self.refraction_width = length(key, value)?;
@@ -742,6 +743,12 @@ impl Override for Slider {
                 "fill_shade" => self.fill_shade = opacity(key, value)?,
                 "fill_sheen" => self.fill_sheen = opacity(key, value)?,
                 "shadow" => self.shadow.apply(key, value)?,
+                "pressed_thumb_shadow" => self.pressed_thumb_shadow.apply(key, value)?,
+                "well_shadow" => self.well_shadow.apply(key, value)?,
+                "well_top" => self.well_top = length(key, value)?,
+                "well_inset" => self.well_inset = length(key, value)?,
+                "header_inset" => self.header_inset = length(key, value)?,
+                "label_size" => self.label_size = length(key, value)?,
                 "stretch" => self.stretch = length(key, value)?,
                 _ => return Err(Error::UnknownKey(key.to_owned())),
             }
@@ -1384,10 +1391,25 @@ fn validate_controls(controls: &Controls) -> Result<()> {
         ("controls.slider.thumb", slider.thumb),
         ("controls.target", target),
     ])?;
-    if slider.shadow.color.alpha == 255 {
+    for (key, shadow) in [
+        ("controls.slider.shadow.color", slider.shadow),
+        (
+            "controls.slider.pressed_thumb_shadow.color",
+            slider.pressed_thumb_shadow,
+        ),
+        ("controls.slider.well_shadow.color", slider.well_shadow),
+    ] {
+        if shadow.color.alpha == 255 {
+            return Err(Error::BrokenRule {
+                key,
+                rule: "a slider shadow must be translucent",
+            });
+        }
+    }
+    if slider.label_size == 0. {
         return Err(Error::BrokenRule {
-            key: "controls.slider.shadow.color",
-            rule: "the track shadow must be translucent",
+            key: "controls.slider.label_size",
+            rule: "the well label must be visible",
         });
     }
     // Keep validating the legacy stretch value in existing manifests.
@@ -2024,7 +2046,19 @@ mod tests {
             focus = { width = 3, gap = 2, opacity = 80 }
             toggle = { width = 40, height = 24, inset = 3, off = "#00000033" }
             segmented = { padding = 3, track = "#173E591F", chosen = "#F7F8FAEE", ink = "#233B4C" }
-            slider = { track = 8, thumb = 20, off = "#00000022", stretch = 1.2 }
+            [controls.lighting]
+            panel_detail = 17
+            [controls.slider]
+            track = 8
+            thumb = 20
+            off = "#00000022"
+            stretch = 1.2
+            pressed_thumb_shadow = { sigma = 0.75, y = 0.25, color = "#20364020" }
+            well_shadow = { sigma = 3, y = 1, color = "#233B4C1C" }
+            well_top = 6
+            well_inset = 12
+            header_inset = 4
+            label_size = 15
         "##;
 
         // -- Exec
@@ -2062,6 +2096,18 @@ mod tests {
             (8., 20., 1.2),
         );
         assert_eq!(controls.slider.off, Color::new(0, 0, 0, 0x22));
+        assert_eq!(controls.lighting.panel_detail.percent(), 17);
+        assert_eq!(controls.slider.pressed_thumb_shadow.sigma, 0.75);
+        assert_eq!(controls.slider.well_shadow.sigma, 3.);
+        assert_eq!(controls.slider.well_shadow.y, 1.);
+        assert_eq!(
+            controls.slider.well_shadow.color,
+            Color::new(0x23, 0x3B, 0x4C, 0x1C)
+        );
+        assert_eq!(controls.slider.well_top, 6.);
+        assert_eq!(controls.slider.well_inset, 12.);
+        assert_eq!(controls.slider.header_inset, 4.);
+        assert_eq!(controls.slider.label_size, 15.);
 
         Ok(())
     }
@@ -2176,6 +2222,18 @@ mod tests {
         // -- Exec & Check
         for (text, key) in [
             ("[controls]\ntarget = 24", "controls.target"),
+            (
+                "[controls.slider]\nlabel_size = 0",
+                "controls.slider.label_size",
+            ),
+            (
+                "[controls.slider.pressed_thumb_shadow]\ncolor = \"#203640\"",
+                "controls.slider.pressed_thumb_shadow.color",
+            ),
+            (
+                "[controls.slider.well_shadow]\ncolor = \"#203640\"",
+                "controls.slider.well_shadow.color",
+            ),
             ("[controls.focus]\ngap = 0", "controls.focus.gap"),
             ("[controls.focus]\nopacity = 0", "controls.focus.opacity"),
             (

@@ -236,13 +236,25 @@ impl ShellApp {
             return self.overlay_motion(options, namespace, display_id, false, None, cx);
         };
         self.configure_frost_overlay(options, namespace, display_id, false);
-        let motion = emerge::Emerge::centered(
-            options,
-            &*display,
-            self.display_socket.as_ref(),
-            self.logical_display_size(&*display),
-            &self.tokens,
-        );
+        let output = self.logical_display_size(&*display);
+        let motion = if namespace == super::LAUNCHER_NAMESPACE {
+            emerge::Emerge::placed(
+                options,
+                &*display,
+                self.display_socket.as_ref(),
+                output,
+                super::launcher::launcher_card(output),
+                &self.tokens,
+            )
+        } else {
+            emerge::Emerge::centered(
+                options,
+                &*display,
+                self.display_socket.as_ref(),
+                output,
+                &self.tokens,
+            )
+        };
         self.set_surface_card(namespace, &motion);
         motion
     }

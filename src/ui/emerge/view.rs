@@ -115,22 +115,10 @@ pub(in crate::ui) fn bar_trigger(
         &mut Context<crate::ui::shell::ShellApp>,
     ) + 'static,
 ) -> AnyElement {
-    use crate::theme::ControlState;
-    let (fill, edge, _) =
-        materials::resolve_style(ControlState::Selected, MaterialType::Utility, tokens);
-    let edge = edge.unwrap_or(fill);
+    let (fill, edge, _) = crate::ui::bar::bar_face(true, tokens);
+    let (rest_fill, rest_edge, _) = crate::ui::bar::bar_face(false, tokens);
     let reduced = tokens.preferences().reduced_motion;
     let spring = tokens.motion.popover.trigger_spring;
-    let (rest_fill, rest_edge) = if tokens.preferences().high_contrast {
-        let (fill, edge, _) =
-            materials::resolve_style(ControlState::Resting, MaterialType::Utility, tokens);
-        (fill, edge.unwrap_or(fill))
-    } else {
-        (
-            gpui_kit::Rgba { a: 0., ..fill },
-            gpui_kit::Rgba { a: 0., ..edge },
-        )
-    };
     let colors = move |control: Stateful<Div>, progress: f32| {
         let progress = progress.clamp(0.0, 1.0);
         control
@@ -342,11 +330,13 @@ pub(in crate::ui) struct Emerge {
     depth: FrostDepth,
     refraction: RefractionPaint,
     output_light: bool,
+    hide_pointer: bool,
 }
 
 #[derive(Default)]
 pub(in crate::ui) struct RefractionPaint {
     edge: Option<CachedRefraction>,
+    frost: bool,
 }
 
 struct CachedRefraction {
@@ -360,7 +350,7 @@ struct RefractionKey {
     card: Card,
     size: [u32; 2],
     scale: f32,
-    optics: [f32; 3],
+    optics: [f32; 4],
 }
 
 impl RefractionPaint {
@@ -400,6 +390,11 @@ impl RefractionPaint {
                     lighting.refraction_width,
                     lighting.refraction_shift,
                     f32::from(lighting.refraction_opacity.percent()) / 100.,
+                    if self.frost {
+                        f32::from(lighting.panel_detail.percent()) / 100.
+                    } else {
+                        0.
+                    },
                 ],
             });
         if let Some(cached) = &self.edge
@@ -587,8 +582,12 @@ impl Emerge {
             blur_origin: None,
             blur: None,
             depth: FrostDepth::default(),
-            refraction: RefractionPaint::default(),
+            refraction: RefractionPaint {
+                frost: true,
+                edge: None,
+            },
             output_light: false,
+            hide_pointer: false,
         }
     }
 
@@ -975,16 +974,25 @@ impl Emerge {
         )
     }
 
-    /// The card's shape at rest. A panel that opened from a control on an
-    /// edge carries the nub that points at it. §2.3
+    /// Keep the bar anchor for motion and placement but draw a continuous edge.
+    pub(in crate::ui) fn without_pointer(mut self) -> Self {
+        self.hide_pointer = true;
+        self
+    }
+
+    /// Anchored panels point to their control except for the system menu.
+    /// The same outline defines the tint, light, shadow and blur. §2.3, §7.2
     pub(in crate::ui) fn shape(&self, card: Bounds<Pixels>, tokens: &Tokens) -> Card {
-        let pointer = self.origin.filter(|_| self.anchored()).map(|origin| {
-            Pointer::new(
-                f32::from(origin.x),
-                tokens.meniscus().frost.nub,
-                self.opens_up,
-            )
-        });
+        let pointer = self
+            .origin
+            .filter(|_| self.anchored() && !self.hide_pointer)
+            .map(|origin| {
+                Pointer::new(
+                    f32::from(origin.x),
+                    tokens.meniscus().frost.nub,
+                    self.opens_up,
+                )
+            });
         Card {
             left: f32::from(card.left()),
             top: f32::from(card.top()),

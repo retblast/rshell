@@ -120,7 +120,11 @@ fn probe(cx: &mut TestAppContext) -> Result<(VisualTestContext, gpui_kit::Entity
 }
 
 /// Draw the controls again, so the scene shows the settled press.
-fn settle(cx: &mut TestAppContext, view: &gpui_kit::Entity<Probe>, window: &mut VisualTestContext) {
+fn settle<V: 'static>(
+    cx: &mut TestAppContext,
+    view: &gpui_kit::Entity<V>,
+    window: &mut VisualTestContext,
+) {
     cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
     cx.run_until_parked();
     window.run_until_parked();
@@ -258,4 +262,82 @@ fn place_projective(window: &mut VisualTestContext) -> Result<Point<Pixels>> {
         .debug_bounds("projective-press-label")
         .ok_or("Should place the projective button label")?;
     Ok(bounds.origin)
+}
+
+struct PanelProbe {
+    tokens: Tokens,
+    tilted: Rc<Cell<bool>>,
+}
+
+impl Render for PanelProbe {
+    fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let card = gpui_kit::Bounds::new(Point::default(), window.viewport_size());
+        let tokens = &self.tokens;
+        let content = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                controls::level_well("probe-well", tokens)
+                    .debug_selector(|| "probe-well".to_owned())
+                    .h(px(50.)),
+            )
+            .child(controls::maybe_projective_press(
+                controls::projective_ghost("probe-disabled", tokens, ControlState::Disabled)
+                    .child("Unavailable"),
+                tokens,
+                false,
+            ))
+            .child(controls::projective_press(
+                controls::projective_ghost("probe-button", tokens, ControlState::Resting)
+                    .child("Action"),
+                tokens,
+            ));
+        let (body, progress) = controls::press_panel(
+            div().id("probe-panel").size_full(),
+            content,
+            card,
+            tokens.radii.container,
+            tokens,
+        );
+        let tilted = self.tilted.clone();
+        controls::project_panel(body, progress, card, tokens, move |pose| {
+            tilted.set(pose.is_some())
+        })
+    }
+}
+
+#[gpui_kit::test]
+fn test_ui_controls_press_panel_only_responds_to_empty_space(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        let mut meniscus = Meniscus::default();
+        meniscus.motion.durations.micro = Duration::ZERO;
+        let tilted = Rc::new(Cell::new(false));
+        let handle = cx.open_window(size(px(400.), px(240.)), |_, _| PanelProbe {
+            tokens: Tokens::new(meniscus, Preferences::default()),
+            tilted: tilted.clone(),
+        });
+        let view = handle.root(cx).map_err(|_| "Should have a panel probe")?;
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.run_until_parked();
+
+        // -- Exec & Check
+        for id in ["probe-well", "probe-disabled", "probe-button"] {
+            let at = middle(&mut window, id)?;
+            window.simulate_mouse_down(at, MouseButton::Left, Modifiers::default());
+            settle(cx, &view, &mut window);
+            assert!(!tilted.get(), "Pressing {id} should leave the panel still");
+            window.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+            settle(cx, &view, &mut window);
+        }
+        let empty = point(px(200.), px(210.));
+        window.simulate_mouse_down(empty, MouseButton::Left, Modifiers::default());
+        settle(cx, &view, &mut window);
+        assert!(tilted.get(), "Empty panel space should respond to a press");
+        window.simulate_mouse_up(empty, MouseButton::Left, Modifiers::default());
+        settle(cx, &view, &mut window);
+        assert!(!tilted.get());
+        Ok(())
+    })
 }

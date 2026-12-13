@@ -245,7 +245,7 @@ fn test_ui_system_menu_toggle_system_menu_notification_history_survives_close_an
 }
 
 #[gpui_kit::test]
-fn test_ui_system_menu_toggle_system_menu_from_the_bar_is_a_card_with_a_nub_on_a_surface_with_shadow_room(
+fn test_ui_system_menu_toggle_system_menu_from_the_bar_keeps_a_continuous_edge_and_shadow_room(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
@@ -302,15 +302,39 @@ fn test_ui_system_menu_toggle_system_menu_from_the_bar_is_a_card_with_a_nub_on_a
             region,
             Some(Bounds::new(gpui_kit::point(px(32.), px(16.)), card))
         );
-        // The nub's tip is under the control's centre.
-        let tip = tip.ok_or("Should carry a nub")?;
-        assert_eq!(surface.left() + px(tip), button.center().x);
+        assert_eq!(tip, None, "The anchored menu keeps its continuous edge");
+
+        // Primary shortcuts share one row. The header and footer stay
+        // outside it and every primary action fits before scrolling.
+        let mut home = gpui_kit::VisualTestContext::from_window(handle, cx);
+        let mut bounds = |id: &'static str| {
+            home.debug_bounds(id)
+                .ok_or_else(|| format!("Should show {id}"))
+        };
+        let settings = bounds("settings")?;
+        let wifi = bounds("show-wifi")?;
+        let mut previous = wifi;
+        for id in ["show-bluetooth", "show-sound", "show-quick-controls"] {
+            let shortcut = bounds(id)?;
+            assert!((shortcut.size.width - wifi.size.width).abs() <= px(1.));
+            assert_eq!(shortcut.top(), wifi.top());
+            assert!(shortcut.left() >= previous.right());
+            previous = shortcut;
+        }
+        let capture = bounds("show-capture-tools")?;
+        let awake = bounds("keep-awake")?;
+        let lock = bounds("lock-session")?;
+        assert!(settings.bottom() <= wifi.top());
+        assert!(wifi.bottom() <= capture.top());
+        assert!(capture.bottom() <= awake.top());
+        assert!(awake.bottom() <= lock.top());
 
         // A page opens on the same surface, which keeps its size.
-        cx.update(|cx| menu.update(cx, |menu, window, cx| menu.open_settings(window, cx)))?;
+        super::support::click_control(&mut home, "settings")?;
+        assert!(home.debug_bounds("page-wallpaper").is_some());
         cx.run_until_parked();
         assert_eq!(cx.read(|cx| cx.windows().len()), surfaces);
-        assert_eq!(measure(cx)?, (surface, card, region, Some(tip)));
+        assert_eq!(measure(cx)?, (surface, card, region, None));
 
         // A press on the card keeps the menu open. A press in the room for
         // the shadow closes it, as a press outside the surface does.

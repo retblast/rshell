@@ -422,7 +422,7 @@ fn sound_level(
         Some(value) => format!("{value}%"),
         None => "Unavailable".to_owned(),
     };
-    controls::block_panel_press(controls::level_well(format!("{id}-well"), tokens))
+    controls::level_well(format!("{id}-well"), tokens)
         .flex()
         .flex_col()
         .gap_1()

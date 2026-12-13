@@ -601,6 +601,9 @@ pub struct ControlLighting {
     pub panel_press_shade: Opacity,
     pub panel_press_offset: f32,
     pub panel_wash: Opacity,
+
+    /// Share of visible wallpaper detail beneath the frost tint (§7.2).
+    pub panel_detail: Opacity,
     pub cursor_halo: Opacity,
     pub level_well: Opacity,
     pub cursor_halo_radius: f32,
@@ -715,6 +718,24 @@ pub struct Slider {
 
     /// The contact shadow under the entire level track. §7.1
     pub shadow: ShadowLayer,
+
+    /// The thumb settles closer to the track during a press. §7.1
+    pub pressed_thumb_shadow: ShadowLayer,
+
+    /// The well's outer shadow. The desktop reference uses a 5 px CSS blur. §7.2
+    pub well_shadow: ShadowLayer,
+
+    /// Space above the well header in px. §7.2
+    pub well_top: f32,
+
+    /// Distance from each well edge to the track and header, in px. §7.2
+    pub well_inset: f32,
+
+    /// Extra padding inside a clickable well header, in px. §7.2
+    pub header_inset: f32,
+
+    /// Size of the well's semibold label, in px. §7.2
+    pub label_size: f32,
 
     /// Accepted for existing token manifests.
     pub stretch: f32,
@@ -1074,6 +1095,7 @@ impl Default for Controls {
                 panel_press_shade: Opacity::from_percent(2),
                 panel_press_offset: 1.2,
                 panel_wash: Opacity::from_percent(12),
+                panel_detail: Opacity::from_percent(24),
                 cursor_halo: Opacity::from_percent(10),
                 level_well: Opacity::from_percent(24),
                 cursor_halo_radius: 85.,
@@ -1105,6 +1127,20 @@ impl Default for Slider {
                 y: 1.,
                 color: Color::new(0x20, 0x36, 0x40, 0x3A),
             },
+            pressed_thumb_shadow: ShadowLayer {
+                sigma: 1.,
+                y: 0.5,
+                color: black(13),
+            },
+            well_shadow: ShadowLayer {
+                sigma: 2.5,
+                y: 2.,
+                color: Color::new(0x25, 0x3B, 0x4B, 0x1C),
+            },
+            well_top: 7.,
+            well_inset: 10.,
+            header_inset: 3.,
+            label_size: 14.,
             stretch: 1.18,
         }
     }

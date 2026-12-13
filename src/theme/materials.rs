@@ -171,7 +171,7 @@ pub(crate) fn projective_control(
     let (hovered, _, _) = resolve_style(ControlState::Hovered, kind, tokens);
     let (pressed, _, _) = resolve_style(ControlState::Pressed, kind, tokens);
     let selected = state == ControlState::Selected;
-    let radius = if selected {
+    let radius = if selected || tokens.draws_on_bar() {
         tokens.radii.chip
     } else {
         radius(kind, tokens)
@@ -195,7 +195,7 @@ pub(crate) fn projective_control(
         .flex_shrink_0()
         .rounded(px(radius))
         .text_color(ink)
-        .text_size(px(12.))
+        .text_size(px(if tokens.draws_on_bar() { 13. } else { 12. }))
         .border_1()
         .border_color(edge.unwrap_or(background))
         .focusable()
@@ -574,23 +574,22 @@ pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
         .ambient
         .background
         .with_opacity(tokens.controls.lighting.level_well);
-    let row = row
-        .bg(to_rgba(well))
-        .shadow(controls::contact_shadow(tokens))
-        .child(surface_rim(
-            radius,
-            Rgba {
-                a: light.a * 0.3,
-                ..light
-            },
-            dark,
-        ));
+    let (dark, light_edge) = soften_rim((dark, light));
+    let row = row.bg(to_rgba(well)).child(surface_rim(
+        radius,
+        Rgba {
+            a: light_edge.a * 0.3,
+            ..light_edge
+        },
+        dark,
+    ));
     let lighting = tokens.controls.lighting;
     let gain = f32::from(lighting.nested_rim.percent()) / 100.;
     lit_edge(
         row,
         tokens,
         true,
+        None,
         move |bounds, direction, opacity, window, cx| {
             let position = direction.position(window);
             if opacity <= 0. {
@@ -615,17 +614,77 @@ pub(super) fn raised_rim(row: Stateful<Div>, radius: f32, tokens: &Tokens) -> St
     )
 }
 
+type LightTarget = Rc<RefCell<Option<(Bounds<Pixels>, SurfaceLight)>>>;
+
+/// A slider listens on its full hit area while the projected thumb paints
+/// the reflection. Each instance links only its own bounds and light.
+#[derive(Clone, Default)]
+pub(super) struct ThumbLight(LightTarget);
+
+impl ThumbLight {
+    pub(super) fn track(self, slider: Stateful<Div>, tokens: &Tokens) -> Stateful<Div> {
+        let reduced = tokens.preferences().reduced_motion;
+        let follow = tokens.motion.durations.micro;
+        let fade = if reduced {
+            tokens.motion.reduced
+        } else {
+            follow
+        };
+        let settle = tokens.motion.durations.hero;
+        let moving = self.clone();
+        slider
+            .when(!reduced, |slider| {
+                slider.on_mouse_move(move |event, window, _| {
+                    if let Some((bounds, light)) = moving.0.borrow().as_ref() {
+                        light.aim_from(
+                            THUMB_REST,
+                            thumb_aim(*bounds, event.position),
+                            follow,
+                            window,
+                        );
+                    }
+                })
+            })
+            .on_hover(move |over, window, _| {
+                if let Some((_, light)) = self.0.borrow().as_ref() {
+                    light.set_visible(*over, fade, window);
+                    if !*over && !reduced {
+                        light.aim_from(THUMB_REST, THUMB_REST, settle, window);
+                    }
+                }
+            })
+    }
+}
+
+pub(super) const THUMB_REST: [f32; 2] = [0.28; 2];
+
+fn thumb_aim(bounds: Bounds<Pixels>, pointer: Point<Pixels>) -> [f32; 2] {
+    let diameter = f32::from(bounds.size.width).max(1.);
+    let offset = pointer - bounds.center();
+    let dx = f32::from(offset.x) / diameter;
+    let dy = f32::from(offset.y) / diameter;
+    let influence = (1. - dx.abs()).max(0.);
+    // The reference moves the highlight four percentage points per px
+    // on the default 18 px thumb. Scale that travel with the thumb.
+    let target = [0.5 + dx * 0.72, 0.5 + dy];
+    std::array::from_fn(|axis| {
+        THUMB_REST[axis] + (target[axis].clamp(0.28, 0.72) - THUMB_REST[axis]) * influence
+    })
+}
+
 pub(super) fn lit_edge(
     element: Stateful<Div>,
     tokens: &Tokens,
     hover_only: bool,
+    thumb: Option<ThumbLight>,
     paint: impl Fn(Bounds<Pixels>, &SurfaceLight, f32, &mut Window, &mut gpui_kit::App) + 'static,
 ) -> Stateful<Div> {
     let preferences = tokens.preferences();
     if preferences.high_contrast {
         return element;
     }
-    let link = Rc::new(RefCell::new(None::<(Bounds<Pixels>, SurfaceLight)>));
+    let external = thumb.is_some();
+    let link = thumb.unwrap_or_default().0;
     let moving = link.clone();
     let leaving = link.clone();
     let follow = tokens.motion.durations.micro;
@@ -659,6 +718,9 @@ pub(super) fn lit_edge(
     )
     .absolute()
     .inset_0();
+    if external {
+        return element.child(edge);
+    }
     element.child(
         div()
             .id("reflection-target")
@@ -1062,6 +1124,8 @@ impl FrostDepth {
         let shadow = self.shadow(card, &outline, surface, &frost.shadow, window);
         let (tint, _, _) = frost_palette(tokens);
         let high_contrast = tokens.preferences().high_contrast;
+        let feather_edge =
+            !high_contrast && !tokens.preferences().reduced_transparency && tint.a < 1.;
         let band = tokens
             .meniscus()
             .droplet
@@ -1072,7 +1136,12 @@ impl FrostDepth {
         let light = to_rgba(frost.rim.light);
         let direction = self.light.clone();
         let gain = f32::from(tokens.controls.lighting.panel_rim.percent()) / 100.;
-        let wash = to_rgba(Color::white().with_opacity(tokens.controls.lighting.panel_wash));
+        let accent_mix = f32::from(tokens.meniscus().glass.accent_mix.percent()) / 100.;
+        let wash = to_rgba(
+            Color::white()
+                .mix(tokens.accent, accent_mix)
+                .with_opacity(tokens.controls.lighting.panel_wash),
+        );
         let halo = CursorHalo::from_tokens(tokens);
         let sink = if tokens.preferences().reduced_motion {
             0.
@@ -1097,7 +1166,13 @@ impl FrostDepth {
                 if let Some(image) = refraction {
                     paint_refraction(window, bounds, image);
                 }
-                paint_tint(window, bounds.origin, outline, tint, None);
+                paint_tint(
+                    window,
+                    bounds.origin,
+                    outline,
+                    tint,
+                    feather_edge.then_some(band),
+                );
                 if high_contrast {
                     if let Ok(path) = outline_path(
                         bounds.origin,
@@ -1241,6 +1316,30 @@ mod tests {
     use crate::theme::Backdrop;
     use crate::theme::Preferences;
     use crate::theme::color::MIN_TEXT_CONTRAST;
+
+    #[test]
+    fn test_theme_materials_thumb_aim_follows_the_moving_thumb() -> Result<()> {
+        // -- Setup & Fixtures
+        let center = point(px(110.), px(30.));
+        let bounds = Bounds::centered_at(center, gpui_kit::size(px(18.), px(18.)));
+
+        // -- Exec & Check
+        for (offset, expected) in [
+            (point(px(-18.), px(0.)), THUMB_REST),
+            (point(px(-4.5), px(-9.)), [0.31, 0.28]),
+            (point(px(0.), px(0.)), [0.5, 0.5]),
+            (point(px(4.5), px(9.)), [0.58, 0.61]),
+            (point(px(18.), px(0.)), THUMB_REST),
+        ] {
+            let actual = thumb_aim(bounds, center + offset);
+            for (value, target) in actual.into_iter().zip(expected) {
+                assert!((value - target).abs() < 0.00001, "Offset {offset:?}");
+            }
+        }
+        let moved = Bounds::centered_at(center + point(px(100.), px(0.)), bounds.size);
+        assert_eq!(thumb_aim(moved, center), THUMB_REST);
+        Ok(())
+    }
 
     #[test]
     fn test_theme_materials_frost_palette_secondary_ink_falls_back_where_it_would_not_read()

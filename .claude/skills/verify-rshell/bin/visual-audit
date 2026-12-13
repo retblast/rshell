@@ -30,6 +30,12 @@ SURFACES = {
     "materials": "light dark complex window-behind blur-off blue warm custom reset",
     "accessibility-settings": "high-contrast reduced-motion reduced-transparency large-text",
     "outputs": "small wide fractional multi hotplug",
+    "home": "single-output multi-output tray-overflow footer header shortcut-widths",
+    "well": "raised-face shadow empty-track gradient independent-drag",
+    "thumb": "track-hover hover-exit contact-shadow sibling-isolation disabled high-contrast",
+    "reflection": "button-path panel-path thumb-path reversal reduced-motion",
+    "frost-detail": "patterned disabled occluded window-move high-contrast",
+    "launcher-position": "keyboard bar dock small-output",
     "timing": "60hz high-refresh frame-pacing",
 }
 
@@ -53,6 +59,15 @@ def inventory():
                 yield f"visual/{surface}/{state}"
 
 
+def needs_sequence(case):
+    parts = case.split("/")
+    return len(parts) == 3 and parts[0] == "visual" and (
+        parts[1] in {"timing", "reflection"}
+        or parts[2] in {"drag", "release", "scroll", "independent-drag",
+                        "track-hover", "hover-exit", "contact-shadow", "sibling-isolation"}
+    )
+
+
 def ledger(path, create):
     cases = list(inventory())
     if len(set(cases)) != len(cases):
@@ -67,14 +82,25 @@ def ledger(path, create):
     remaining = set(cases)
     incomplete = set()
     with path.open(newline="") as stream:
-        for row in csv.DictReader(stream, delimiter="\t"):
+        rows = csv.DictReader(stream, delimiter="\t")
+        if rows.fieldnames != ["case", "status", "evidence", "observation"]:
+            raise SystemExit("Invalid review header")
+        for row in rows:
+            if None in row or None in row.values():
+                raise SystemExit(f"Malformed review row at line {rows.line_num}")
             case = row["case"]
             if case not in remaining:
                 raise SystemExit(f"Duplicate or unknown case: {case}")
             remaining.remove(case)
             evidence = path.parent / row["evidence"].strip()
+            if row["status"] == "pass" and needs_sequence(case) and evidence.suffix.lower() in {
+                ".png", ".jpg", ".jpeg", ".bmp", ".svg",
+            }:
+                print(case, "needs a trace or sequence report", file=sys.stderr)
+                incomplete.add(case)
+                continue
             if (row["status"] == "pass" and row["observation"].strip()
-                    and evidence.is_file() and evidence.stat().st_size):
+                    and evidence.is_file() and evidence.stat().st_size and not evidence.samefile(path)):
                 continue
             else:
                 print(case, row["status"], file=sys.stderr)

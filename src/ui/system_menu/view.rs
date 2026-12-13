@@ -75,17 +75,21 @@ fn network_indicator(status: &NetworkStatus) -> (IconName, String) {
     }
 }
 
+fn battery_icon(battery: &crate::services::device_state::BatteryState) -> IconName {
+    match (battery.charging, battery.percentage) {
+        (true, _) => IconName::BatteryCharging,
+        (false, 0..=25) => IconName::BatteryLow,
+        (false, 26..=70) => IconName::BatteryMedium,
+        (false, _) => IconName::BatteryFull,
+    }
+}
+
 pub(super) fn battery_indicator(
     id: &'static str,
     battery: &crate::services::device_state::BatteryState,
     ink: gpui_kit::Rgba,
 ) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let symbol = match (battery.charging, battery.percentage) {
-        (true, _) => IconName::BatteryCharging,
-        (false, 0..=25) => IconName::BatteryLow,
-        (false, 26..=70) => IconName::BatteryMedium,
-        (false, _) => IconName::BatteryFull,
-    };
+    let symbol = battery_icon(battery);
     let label = if battery.charging {
         format!("Battery {}% · Charging", battery.percentage)
     } else {
@@ -98,8 +102,8 @@ pub(super) fn battery_indicator(
         .flex()
         .items_center()
         .gap_1()
-        .aria_label(label.clone())
-        .child(icon(symbol, ink))
+        .aria_label(label)
+        .child(crate::ui::bar::bar_icon(symbol, ink))
 }
 
 #[derive(Clone, Copy)]
@@ -304,32 +308,28 @@ impl ShellApp {
         self.system_menu_request = Some(request.clone());
         self.system_menu_entry = Some(entry);
         let shell = cx.entity();
-        let show_keyboard = self.shell_config.shell.show_keyboard_layout;
-        let show_battery = self.shell_config.shell.show_battery;
-        let height = 214_f32
-            + 66.
-                * (usize::from(Control::Volume.enabled(self))
-                    + if Control::Brightness.enabled(self) {
-                        self.output_router.outputs().count()
-                    } else {
-                        0
-                    }) as f32
-            + if show_keyboard || show_battery {
-                48.
+        // Size for the home page. The overlay clamps this to the work area.
+        // The header and session buttons stay outside the scroll viewport.
+        let wells = usize::from(Control::Volume.enabled(self))
+            + if Control::Brightness.enabled(self) {
+                self.output_router.outputs().count()
             } else {
-                0.
+                0
             };
+        let trays = if self.shell_config.shell.show_tray {
+            self.tray_dock.trays().filter(|entry| entry.visible).count()
+        } else {
+            0
+        };
+        // Each well occupies 67 px and a 12 px gap. Tray buttons wrap.
+        let controls = self.backdrop_tokens(NAMESPACE, None).0.controls;
+        let well_height = controls.slider.well_top + 2. * controls.target;
+        let height =
+            (305. + (well_height + 12.) * wells as f32 + 38. * trays.div_ceil(10) as f32).max(400.);
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 gpui_kit::point(px(0.), px(0.)),
-                size(
-                    px(384.),
-                    px(height.max(if entry == MenuEntry::Sensors {
-                        306.
-                    } else {
-                        400.
-                    })),
-                ),
+                size(px(384.), px(height)),
             ))),
             focus: true,
             ..Default::default()
@@ -452,7 +452,7 @@ pub(in crate::ui) fn render_sensor_trigger(
             tooltip::attach(control, "sensors", "System sensors".into(), cx)
         })
         .child(controls::press_content(
-            icon(IconName::Activity, materials::bar_inks(tokens).0),
+            crate::ui::bar::bar_icon(IconName::Activity, materials::bar_inks(tokens).0),
             tokens,
         ))
         .children(
@@ -501,7 +501,7 @@ pub(in crate::ui) fn render_trigger(
             .on_scroll(cx.listener(move |shell, event: &ScrollEvent, _, _| {
                 shell.scroll_system_control(control, event);
             }))
-            .child(icon(symbol, ink))
+            .child(crate::ui::bar::bar_icon(symbol, ink))
     });
     let date = shell.date(shell.shell_config.shell.date_display);
     let (network_symbol, network_label) = network_indicator(&shell.network_status);
@@ -513,7 +513,7 @@ pub(in crate::ui) fn render_trigger(
                 div()
                     .id("network-status")
                     .aria_label(network_label.clone())
-                    .child(icon(network_symbol, ink)),
+                    .child(crate::ui::bar::bar_icon(network_symbol, ink)),
                 "network",
                 network_label,
                 cx,
@@ -560,7 +560,7 @@ pub(in crate::ui) fn render_trigger(
                             );
                         }),
                     )
-                    .child(icon(IconName::Clipboard, ink)),
+                    .child(crate::ui::bar::bar_icon(IconName::Clipboard, ink)),
                 tokens,
             )
         }))
@@ -607,6 +607,7 @@ pub(in crate::ui) fn render_trigger(
                 .flex()
                 .items_center()
                 .gap_1()
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .child(shell.time())
                 .children(date),
             tokens,
@@ -784,7 +785,7 @@ impl SystemMenu {
             devices: devices::Controls::default(),
             confirm_logout: false,
             power_actions: power::Controls::default(),
-            motion,
+            motion: motion.without_pointer(),
             page_motion: emerge::Emerge::settled(),
             scrolls: Scrolls::default(),
             _observe_shell: observe_shell,
@@ -1472,12 +1473,14 @@ impl SystemMenu {
         let mut actions = div().flex().flex_col().gap_2().child(
             div()
                 .flex()
+                .items_center()
                 .justify_between()
                 .gap_2()
                 .child(
-                    controls::droplet_button(
+                    controls::droplet_button_with_icon(
                         "lock-session",
                         "Lock",
+                        IconName::Lock,
                         controls::Tone::Accent,
                         tokens,
                     )
@@ -1493,6 +1496,9 @@ impl SystemMenu {
                         }))
                     }),
                 )
+                .when(self.quick_controls.is_none(), |row| {
+                    row.child(self.utilities(tokens, cx))
+                })
                 .child(
                     controls::droplet_button(
                         "logout-session",
@@ -1735,31 +1741,84 @@ impl SystemMenu {
     fn shortcuts_and_tray(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
         let (_, ink, _) = materials::frost_palette(tokens);
         let shell = self.shell.read(cx);
-        let mut devices = div().flex().flex_wrap().items_center().gap_1();
+        let mut devices = div().w_full().flex().items_center().gap_1();
         for (id, page) in [
             ("show-wifi", DevicePage::Wifi),
             ("show-bluetooth", DevicePage::Bluetooth),
             ("show-sound", DevicePage::Sound),
             ("show-quick-controls", DevicePage::Power),
         ] {
-            devices = devices.child(emerge::trigger(
+            let (symbol, description) = match page {
+                DevicePage::Wifi => network_indicator(&shell.network_status),
+                DevicePage::Power if shell.shell_config.shell.show_battery => shell
+                    .device_state()
+                    .battery()
+                    .map(|battery| {
+                        (
+                            battery_icon(battery),
+                            format!("Battery {}%", battery.percentage),
+                        )
+                    })
+                    .unwrap_or_else(|| (page.icon(), page.title().to_owned())),
+                DevicePage::Sound if Control::Volume.enabled(shell) => {
+                    let (symbol, level, muted) = Control::Volume.reading(shell);
+                    let description = match (muted, level) {
+                        (true, _) => "Muted".to_owned(),
+                        (_, Some(value)) => format!("Volume {value}%"),
+                        _ => page.title().to_owned(),
+                    };
+                    (symbol, description)
+                }
+                _ => (page.icon(), page.title().to_owned()),
+            };
+            let label = if description == page.title() {
+                description
+            } else {
+                format!("{} · {description}", page.title())
+            };
+            let button = controls::projective_ghost(id, tokens, ControlState::Resting)
+                .w_full()
+                .min_h(px(54.))
+                .flex_col()
+                .justify_center()
+                .gap_1()
+                .px_1()
+                .text_size(px(12.))
+                .aria_label(label.clone())
+                .tooltip({
+                    let tokens = tokens.clone();
+                    move |_, cx| tooltip::inline(label.clone(), &tokens, cx)
+                })
+                .child(controls::press_content(
+                    icon(symbol, ink).size(px(20.)),
+                    tokens,
+                ))
+                .child(controls::press_content(page.title(), tokens));
+            devices = devices.child(div().flex_1().min_w(px(0.)).child(emerge::trigger(
                 id,
-                controls::projective_ghost(id, tokens, ControlState::Resting)
-                    .child(controls::press_content(page.title(), tokens)),
+                button,
                 tokens,
                 cx,
                 move |view, bounds, _, cx| view.open_quick_controls(page, bounds, cx),
-            ));
+            )));
         }
         let tools = div()
             .flex()
             .flex_wrap()
+            .justify_between()
             .items_center()
             .gap_1()
             .child(emerge::trigger(
                 "show-system-sensors",
                 controls::projective_ghost("show-system-sensors", tokens, ControlState::Resting)
+                    .px_1()
+                    .text_size(px(13.))
+                    .gap_1()
                     .aria_label("System sensors")
+                    .child(controls::press_content(
+                        icon(IconName::Activity, ink),
+                        tokens,
+                    ))
                     .child(controls::press_content("Sensors", tokens)),
                 tokens,
                 cx,
@@ -1768,14 +1827,18 @@ impl SystemMenu {
             .child(emerge::trigger(
                 "show-capture-tools",
                 controls::projective_ghost("show-capture-tools", tokens, ControlState::Resting)
+                    .px_1()
+                    .text_size(px(13.))
+                    .gap_1()
+                    .child(controls::press_content(icon(IconName::Camera, ink), tokens))
                     .child(controls::press_content(
                         if matches!(
                             shell.screenshot_job,
                             Some(capture_tools::CaptureJob::Recording { .. })
                         ) {
-                            "Screen Recording"
+                            "Recording"
                         } else {
-                            "Screen Capture"
+                            "Capture"
                         },
                         tokens,
                     )),
@@ -1790,6 +1853,18 @@ impl SystemMenu {
             .child(emerge::trigger(
                 "show-accessibility",
                 controls::projective_ghost("show-accessibility", tokens, ControlState::Resting)
+                    .px_1()
+                    .text_size(px(13.))
+                    .aria_label("Accessibility")
+                    .tooltip({
+                        let tokens = tokens.clone();
+                        move |_, cx| tooltip::inline("Accessibility".into(), &tokens, cx)
+                    })
+                    .gap_1()
+                    .child(controls::press_content(
+                        icon(IconName::Accessibility, ink),
+                        tokens,
+                    ))
                     .child(controls::press_content("Accessibility", tokens)),
                 tokens,
                 cx,
@@ -1804,7 +1879,7 @@ impl SystemMenu {
                 },
             ));
 
-        let row = div().flex().flex_wrap().items_center().gap_1();
+        let row = div().flex().justify_between().items_center().gap_1();
         let awake = shell.keep_awake.is_some();
         let pending = shell.keep_awake_pending;
         let awake_row = row.child(controls::projective_press(
@@ -1839,54 +1914,38 @@ impl SystemMenu {
             tokens,
         ));
 
-        let mut row = div().flex().flex_wrap().items_center().gap_1();
-        for (id, label, symbol) in [
-            ("settings", "Settings", IconName::Settings),
-            ("information", "Information", IconName::Info),
-            ("overview", "Overview", IconName::LayoutDashboard),
-            ("clipboard", "Clipboard history", IconName::Clipboard),
-        ] {
-            if id == "clipboard" && !shell.clipboard_history_enabled() {
-                continue;
-            }
-            row = row.child(emerge::trigger(
-                id,
-                controls::projective_ghost(id, tokens, ControlState::Resting)
-                    .aria_label(label)
-                    .tooltip({
-                        let tokens = tokens.clone();
-                        move |_, cx| tooltip::inline(label.into(), &tokens, cx)
-                    })
-                    .child(controls::press_content(icon(symbol, ink), tokens)),
+        let layout = shell
+            .keyboard_layout()
+            .filter(|layout| shell.shell_config.shell.show_keyboard_layout && !layout.is_empty());
+        let awake_row = awake_row.when_some(layout, |row, layout| {
+            row.child(controls::projective_press(
+                controls::projective_ghost("system-keyboard-layout", tokens, ControlState::Resting)
+                    .gap_1()
+                    .max_w(px(154.))
+                    .aria_label(format!("Switch keyboard layout, current layout {layout}"))
+                    .on_click(cx.listener(|view, _, _, cx| {
+                        view.shell.update(cx, |shell, cx| {
+                            shell.next_keyboard_layout();
+                            cx.notify();
+                        })
+                    }))
+                    .child(controls::press_content(
+                        icon(IconName::Keyboard, ink),
+                        tokens,
+                    ))
+                    .child(div().min_w(px(0.)).truncate().child(layout.to_owned())),
                 tokens,
-                cx,
-                move |view, bounds, window, cx| {
-                    match id {
-                        "settings" => view.open_settings(window, cx),
-                        "information" => view.open_information(cx),
-                        "clipboard" => view.open_clipboard(window, cx),
-                        _ => {
-                            let shell = view.shell.clone();
-                            cx.defer(move |cx| {
-                                shell.update(cx, |shell, cx| shell.toggle_overview(cx))
-                            });
-                            return;
-                        }
-                    }
-                    view.page_motion =
-                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
-                    cx.notify();
-                },
-            ));
-        }
+            ))
+        });
         let mut groups = div()
             .flex()
+            .flex_shrink_0()
             .flex_col()
             .gap_2()
             .child(devices)
+            .child(div().h(px(1.)).bg(materials::bar_edge(tokens)))
             .child(tools)
-            .child(awake_row)
-            .child(row);
+            .child(awake_row);
         if shell.shell_config.shell.show_tray && shell.tray_dock.trays().any(|entry| entry.visible)
         {
             let mut row = div().flex().flex_wrap().items_center().gap_1();
@@ -2044,69 +2103,51 @@ impl SystemMenu {
         div().flex_1().min_h(px(0.)).flex().flex_col().child(list)
     }
 
-    fn system_status(&self, tokens: &Tokens, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+    fn utilities(&self, tokens: &Tokens, cx: &Context<Self>) -> gpui_kit::Div {
         let shell = self.shell.read(cx);
-        let config = &shell.shell_config.shell;
-        let (_, ink, secondary) = materials::frost_palette(tokens);
-        let battery = shell
-            .device_state()
-            .battery()
-            .filter(|_| config.show_battery)
-            .cloned();
-        let layout = config
-            .show_keyboard_layout
-            .then(|| shell.keyboard_layout().unwrap_or("Unavailable").to_owned());
-        if layout.is_none() && battery.is_none() {
-            return None;
+        let (_, ink, _) = materials::frost_palette(tokens);
+        let mut row = div().flex().items_center().gap_1();
+        for (id, label, symbol) in [
+            ("information", "Information", IconName::Info),
+            ("overview", "Overview", IconName::LayoutDashboard),
+            ("clipboard", "Clipboard history", IconName::Clipboard),
+        ] {
+            if id == "clipboard" && !shell.clipboard_history_enabled() {
+                continue;
+            }
+            row = row.child(emerge::trigger(
+                id,
+                controls::projective_ghost(id, tokens, ControlState::Resting)
+                    .px_1()
+                    .min_w(px(tokens.controls.target))
+                    .justify_center()
+                    .aria_label(label)
+                    .tooltip({
+                        let tokens = tokens.clone();
+                        move |_, cx| tooltip::inline(label.into(), &tokens, cx)
+                    })
+                    .child(controls::press_content(icon(symbol, ink), tokens)),
+                tokens,
+                cx,
+                move |view, bounds, window, cx| {
+                    match id {
+                        "information" => view.open_information(cx),
+                        "clipboard" => view.open_clipboard(window, cx),
+                        _ => {
+                            let shell = view.shell.clone();
+                            cx.defer(move |cx| {
+                                shell.update(cx, |shell, cx| shell.toggle_overview(cx))
+                            });
+                            return;
+                        }
+                    }
+                    view.page_motion =
+                        emerge::Emerge::new(Some(view.motion.local_origin(bounds.center())));
+                    cx.notify();
+                },
+            ));
         }
-        let app = self.shell.clone();
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_2()
-                .children(
-                    battery
-                        .as_ref()
-                        .map(|battery| battery_indicator("menu-battery", battery, secondary)),
-                )
-                .children(layout.map(|layout| {
-                    controls::projective_press(
-                        controls::projective_ghost(
-                            "system-keyboard-layout",
-                            tokens,
-                            ControlState::Resting,
-                        )
-                        .gap_1()
-                        .aria_label(format!("Switch keyboard layout, current layout {layout}"))
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            app.update(cx, |shell, cx| {
-                                shell.next_keyboard_layout();
-                                cx.notify();
-                            })
-                        }))
-                        .child(controls::press_content(
-                            icon(IconName::Keyboard, ink),
-                            tokens,
-                        ))
-                        .child(controls::press_content(layout, tokens)),
-                        tokens,
-                    )
-                })),
-        )
-    }
-
-    fn network_status(&self, tokens: &Tokens, cx: &App) -> gpui_kit::Div {
-        let (symbol, label) = network_indicator(&self.shell.read(cx).network_status);
-        let secondary = materials::frost_palette(tokens).2;
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .text_color(secondary)
-            .child(icon(symbol, secondary))
-            .child(div().min_w(px(0.)).truncate().child(label))
+        row
     }
 
     fn row(
@@ -2119,37 +2160,52 @@ impl SystemMenu {
         let shell_state = self.shell.read(cx);
         let (symbol, mut value, muted) = control.reading(shell_state);
         let mut name = control.label().to_owned();
-        let mut software = false;
-        let mut unavailable = None;
+        let mut checking = false;
+        let mut title = name.clone();
         if let Some(output) = output {
+            // Keep the connector in the control ID so focus and drag state
+            // follow the same display when the set of outputs changes.
             name = format!("Brightness · {output}");
             let reading = shell_state.display_brightness.get(output);
+            checking = reading.is_none();
             value = reading
                 .and_then(|reading| reading.as_ref().ok())
-                .map(|reading| {
-                    software = reading.software;
-                    reading.percent
-                });
-            unavailable = reading
-                .and_then(|reading| reading.as_ref().err())
-                .map(ToString::to_string);
+                .map(|reading| reading.percent);
+            if shell_state.output_router.outputs().count() > 1 {
+                let kind = |connector: &str| match connector.split('-').next() {
+                    Some("eDP" | "LVDS" | "DSI") => "Built-in display",
+                    Some("HDMI") => "HDMI display",
+                    Some("DP") => "DisplayPort display",
+                    _ => "Display",
+                };
+                let family = kind(output);
+                let mut matches = shell_state
+                    .output_router
+                    .outputs()
+                    .filter(|route| kind(route.name()) == family)
+                    .peekable();
+                let ordinal = matches
+                    .position(|route| route.name() == output)
+                    .unwrap_or_default()
+                    + 1;
+                title = if ordinal > 1 || matches.peek().is_some() {
+                    format!("{family} {ordinal}")
+                } else {
+                    family.to_owned()
+                };
+            }
         }
         let (_, ink, secondary) = materials::frost_palette(tokens);
         let label = match (value, muted) {
             (_, true) => "Muted".to_owned(),
             (Some(value), false) => format!("{value}%"),
-            (None, false) if output.is_some() && unavailable.is_none() => "Checking…".to_owned(),
+            (None, false) if checking => "Checking…".to_owned(),
             (None, false) => "Unavailable".to_owned(),
         };
-        let accessible_name = if software {
-            format!("Software {name}")
+        let accessible_name = if output.is_some() && title != control.label() {
+            format!("Brightness · {title}")
         } else {
-            name.clone()
-        };
-        let title = if software {
-            format!("Software · {}", output.unwrap_or_default())
-        } else {
-            name.clone()
+            title.clone()
         };
         let scroll_output = output.map(str::to_owned);
         let change_output = output.map(str::to_owned);
@@ -2211,18 +2267,27 @@ impl SystemMenu {
                     }))
             });
         let page_label = match control {
-            Control::Volume => "Open sound settings",
-            Control::Brightness => "Open display settings",
+            Control::Volume => "Open sound settings".to_owned(),
+            Control::Brightness => format!("Open display settings for {title}"),
         };
-        let well = controls::block_panel_press(controls::level_well(name.clone(), tokens));
+        let well = controls::level_well(name.clone(), tokens);
         let header =
             controls::projective_ghost(format!("{name}-settings"), tokens, ControlState::Resting)
                 .aria_label(page_label)
                 .w_full()
+                .px(px(tokens.controls.slider.header_inset))
+                .text_size(px(tokens.controls.slider.label_size))
+                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                 .gap_2()
                 .child(div().flex_shrink_0().child(icon(symbol, ink)))
                 .child(div().flex_1().min_w(px(0.)).truncate().child(title))
-                .child(div().flex_shrink_0().text_color(secondary).child(label))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(secondary)
+                        .child(label),
+                )
                 .child(icon(IconName::ChevronRight, secondary));
         well.child(emerge::trigger(
             &format!("{name}-details"),
@@ -2242,13 +2307,6 @@ impl SystemMenu {
                 }
             },
         ))
-        .children(unavailable.map(|error| {
-            div()
-                .text_size(px(11.))
-                .text_color(secondary)
-                .truncate()
-                .child(error)
-        }))
         .child(slider)
     }
 }
@@ -2358,56 +2416,79 @@ impl Render for SystemMenu {
                     .flex()
                     .gap_2()
                     .items_center()
-                    .child(icon(
-                        if showing_notifications {
-                            IconName::Bell
+                    .when(showing_subpage, |header| {
+                        let (symbol, title) = if showing_notifications {
+                            (IconName::Bell, "Notifications")
                         } else if showing_calendar {
-                            IconName::Calendar
+                            (IconName::Calendar, "Calendar")
                         } else if showing_capture {
-                            IconName::Camera
+                            (IconName::Camera, "Screen Capture")
                         } else if showing_quick_controls {
-                            self.device_page.icon()
+                            (self.device_page.icon(), self.device_page.title())
                         } else if showing_clipboard {
-                            IconName::Clipboard
+                            (IconName::Clipboard, "Clipboard history")
                         } else if showing_settings {
-                            IconName::Settings
+                            (IconName::Settings, "Settings")
                         } else if showing_information {
-                            IconName::Info
-                        } else if showing_sensors {
-                            IconName::Activity
+                            (IconName::Info, "Information")
                         } else {
-                            IconName::Clock
-                        },
-                        ink,
-                    ))
-                    .child(
-                        div()
-                            .id("system-menu-heading")
-                            .role(Role::Heading)
-                            .aria_level(1)
-                            .flex_1()
-                            .text_size(px(if showing_subpage { 17. } else { 22. }))
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                            .child(if showing_settings {
-                                "Settings".to_owned()
-                            } else if showing_calendar {
-                                "Calendar".to_owned()
-                            } else if showing_capture {
-                                "Screen Capture".to_owned()
-                            } else if showing_clipboard {
-                                "Clipboard history".to_owned()
-                            } else if showing_information {
-                                "Information".to_owned()
-                            } else if showing_quick_controls {
-                                self.device_page.title().to_owned()
-                            } else if showing_sensors {
-                                "System sensors".to_owned()
-                            } else if showing_notifications {
-                                "Notifications".to_owned()
-                            } else {
-                                time
-                            }),
-                    )
+                            (IconName::Activity, "System sensors")
+                        };
+                        header.child(icon(symbol, ink)).child(
+                            div()
+                                .id("system-menu-heading")
+                                .role(Role::Heading)
+                                .aria_level(1)
+                                .flex_1()
+                                .text_size(px(17.))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                    })
+                    .when(!showing_subpage, |header| {
+                        let date = shell
+                            .date(crate::services::shell_config::DateDisplay::Long)
+                            .unwrap_or_else(|| "Calendar".to_owned());
+                        let clock = controls::projective_ghost(
+                            "show-calendar",
+                            &tokens,
+                            ControlState::Resting,
+                        )
+                        .w_full()
+                        .flex_col()
+                        .items_start()
+                        .px_1()
+                        .aria_label(format!("Open calendar, {time}, {date}"))
+                        .child(
+                            div()
+                                .id("system-menu-heading")
+                                .role(Role::Heading)
+                                .aria_level(1)
+                                .text_size(px(23.))
+                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .child(time),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .truncate()
+                                .text_size(px(13.))
+                                .text_color(secondary)
+                                .child(date),
+                        );
+                        header.child(div().flex_1().min_w(px(0.)).child(emerge::trigger(
+                            "show-calendar",
+                            clock,
+                            &tokens,
+                            cx,
+                            |view, bounds, _, cx| {
+                                view.page_motion = emerge::Emerge::new(Some(
+                                    view.motion.local_origin(bounds.center()),
+                                ));
+                                view.open_calendar(cx);
+                            },
+                        )))
+                    })
                     .child(emerge::trigger(
                         "toggle-system-notifications",
                         controls::projective_ghost(
@@ -2449,6 +2530,30 @@ impl Render for SystemMenu {
                             cx.notify();
                         },
                     ))
+                    .when(!showing_subpage, |header| {
+                        header.child(emerge::trigger(
+                            "settings",
+                            controls::projective_ghost("settings", &tokens, ControlState::Resting)
+                                .aria_label("Settings")
+                                .tooltip({
+                                    let tokens = tokens.clone();
+                                    move |_, cx| tooltip::inline("Settings".into(), &tokens, cx)
+                                })
+                                .child(controls::press_content(
+                                    icon(IconName::Settings, ink),
+                                    &tokens,
+                                )),
+                            &tokens,
+                            cx,
+                            |view, bounds, window, cx| {
+                                view.open_settings(window, cx);
+                                view.page_motion = emerge::Emerge::new(Some(
+                                    view.motion.local_origin(bounds.center()),
+                                ));
+                                cx.notify();
+                            },
+                        ))
+                    })
                     .child(controls::projective_press(
                         controls::projective_ghost(
                             "close-system-menu",
@@ -2517,35 +2622,6 @@ impl Render for SystemMenu {
                     controls::ring_room(controls_page, controls::FocusShape::Rectangle, &tokens);
                 let controls_page =
                     controls::reveal_focus(controls_page, &self.scrolls.home, &tokens)
-                        .child(emerge::trigger(
-                            "show-calendar",
-                            controls::projective_ghost(
-                                "show-calendar",
-                                &tokens,
-                                ControlState::Resting,
-                            )
-                            .gap_2()
-                            .aria_label("Open calendar")
-                            .child(controls::press_content(
-                                icon(IconName::Calendar, secondary),
-                                &tokens,
-                            ))
-                            .child(controls::press_content(
-                                self.shell
-                                    .read(cx)
-                                    .date(crate::services::shell_config::DateDisplay::Long)
-                                    .unwrap_or_else(|| "Calendar".to_owned()),
-                                &tokens,
-                            )),
-                            &tokens,
-                            cx,
-                            |view, bounds, _, cx| {
-                                view.page_motion = emerge::Emerge::new(Some(
-                                    view.motion.local_origin(bounds.center()),
-                                ));
-                                view.open_calendar(cx);
-                            },
-                        ))
                         .children(show_volume.then(|| self.row(Control::Volume, None, &tokens, cx)))
                         .children(
                             outputs
@@ -2555,11 +2631,14 @@ impl Render for SystemMenu {
                                 })
                                 .collect::<Vec<_>>(),
                         )
-                        .children(self.system_status(&tokens, cx))
-                        .child(self.network_status(&tokens, cx))
                         .child(self.shortcuts_and_tray(&tokens, cx));
-                menu.child(controls_page)
-                    .child(self.session_actions(&tokens, cx))
+                menu.child(controls_page).child(
+                    self.session_actions(&tokens, cx)
+                        .flex_shrink_0()
+                        .border_t_1()
+                        .border_color(materials::bar_edge(&tokens))
+                        .pt_2(),
+                )
             });
         let page_size = self.motion.content_size(window.viewport_size());
         let content = self.page_motion.page(window, &tokens, page_size, content);

@@ -116,10 +116,17 @@ impl RefractionBackdrop {
         outline: &[[f32; 2]],
         size: [u32; 2],
         scale: f32,
-        optics: [f32; 3],
+        optics: [f32; 4],
     ) -> Option<std::sync::Arc<gpui_kit::RenderImage>> {
         let [width, height] = size;
-        let [band, shift, opacity] = optics;
+        let [band, shift, opacity, detail] = optics;
+        // Do not draw a sharp wallpaper behind another client. Fall back to
+        // compositor blur across the whole face if any window overlaps it.
+        let detail = if self.occlusions.is_empty() {
+            detail.min(opacity)
+        } else {
+            0.
+        };
         let [image_width, image_height] = [self.wallpaper.width, self.wallpaper.height];
         let placement = self
             .fit
@@ -176,7 +183,7 @@ impl RefractionBackdrop {
             }
             crossings.sort_unstable_by(f32::total_cmp);
             for (x, &(distance, [nx, ny])) in nearest.iter().enumerate() {
-                if distance >= band * band {
+                if detail == 0. && distance >= band * band {
                     continue;
                 }
                 let px = (x as f32 + 0.5) / scale;
@@ -199,7 +206,7 @@ impl RefractionBackdrop {
                 let index = (sy * image_width as usize + sx) * 4;
                 let [b, g, r, alpha] = *wallpaper.get(index..index + 4)?.first_chunk::<4>()?;
                 if alpha == 255 {
-                    let alpha = (opacity * weight * 255.).round() as u8;
+                    let alpha = ((detail + (opacity - detail) * weight) * 255.).round() as u8;
                     image.put_pixel(x as u32, y, image::Rgba([b, g, r, alpha]));
                 }
             }
@@ -628,13 +635,20 @@ mod tests {
 
         // -- Exec
         let image = source
-            .edge_image(&outline, [40, 40], 1., [6., 3., 0.51])
+            .edge_image(&outline, [40, 40], 1., [6., 3., 0.51, 0.])
             .ok_or("Should draw the edge image")?;
         let pixels = image.as_bytes(0).ok_or("Should hold one frame")?;
         let pixel = |x: usize, y: usize| &pixels[(40 * y + x) * 4..(40 * y + x + 1) * 4];
+        let frost = source
+            .edge_image(&outline, [40, 40], 1., [6., 3., 0.51, 0.24])
+            .ok_or("Should resolve the frost face")?;
+        let face = frost.as_bytes(0).ok_or("Should hold a frost frame")?;
+        let center = (40 * 20 + 19) * 4 + 3;
+        assert_eq!(face[center], 61);
+        assert_eq!(face[(40 * 8 + 8) * 4 + 3], 0);
         source.occlusions = vec![Area::new(37, 48, 1, 4)];
         let shaded = source
-            .edge_image(&outline, [40, 40], 1., [6., 3., 0.51])
+            .edge_image(&outline, [40, 40], 1., [6., 3., 0.51, 0.24])
             .ok_or("Should draw the unblocked part of the edge")?;
         let masked = shaded.as_bytes(0).ok_or("Should hold one masked frame")?;
 
@@ -642,6 +656,7 @@ mod tests {
         assert_eq!(pixel(8, 20), &[0, 50, 37, 109]);
         assert!(pixel(11, 11)[3] > 0, "the curved edge has a visible band");
         assert_eq!(pixel(8, 8), &[0; 4], "the outside corner stays clear");
+        assert_eq!(masked[center], 0);
         assert_eq!(pixel(19, 20), &[0; 4], "the panel center stays clear");
         let offset = (40 * 20 + 8) * 4;
         assert_eq!(&masked[offset..offset + 4], &[0; 4]);
