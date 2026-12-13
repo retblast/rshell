@@ -22,6 +22,8 @@ use crate::ui::{emerge, tooltip};
 
 use super::devices;
 
+use super::power;
+
 /// The layer-shell namespace of the system menu and the panels it shows.
 pub(in crate::ui) const NAMESPACE: &str = "rshell-system-menu";
 
@@ -599,6 +601,7 @@ pub(in crate::ui) struct SystemMenu {
     quick_error: Option<crate::Error>,
     pub(super) devices: devices::Controls,
     confirm_logout: bool,
+    pub(super) power_actions: power::Controls,
     motion: emerge::Emerge,
     page_motion: emerge::Emerge,
 
@@ -648,6 +651,7 @@ impl SystemMenu {
             quick_error: None,
             devices: devices::Controls::default(),
             confirm_logout: false,
+            power_actions: power::Controls::default(),
             motion,
             page_motion: emerge::Emerge::settled(),
             scrolls: Scrolls::default(),
@@ -727,6 +731,7 @@ impl SystemMenu {
         self.quick_request = self.quick_request.wrapping_add(1);
         self.devices.clear();
         self.confirm_logout = false;
+        self.power_actions.clear();
         self.showing_sensors = false;
         self.showing_notifications = false;
         self.focus.focus(window, cx);
@@ -796,6 +801,7 @@ impl SystemMenu {
         self.page_motion = emerge::Emerge::new(Some(self.motion.local_origin(bounds.center())));
         self.request_quick_controls(None, cx);
         self.request_audio(None, cx);
+        self.read_power_actions(cx);
     }
 
     fn request_quick_controls(
@@ -998,6 +1004,7 @@ impl SystemMenu {
             list = list.child(div().text_color(secondary).child(error.to_string()));
         }
         list.child(self.session_actions(tokens, cx))
+            .child(self.system_power_actions(tokens, cx))
     }
 
     fn session_actions(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {

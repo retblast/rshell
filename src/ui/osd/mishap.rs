@@ -30,6 +30,9 @@ pub(in crate::ui) enum Mishap {
     KeepAwake,
     LockSession,
     LogOut,
+    Suspend,
+    Restart,
+    ShutDown,
 
     /// Night Light did not turn on, or off when `on` is false.
     NightLight {
@@ -81,6 +84,9 @@ impl Mishap {
             Self::KeepAwake => "Couldn't turn on Keep Awake",
             Self::LockSession => "Couldn't lock the session",
             Self::LogOut => "Couldn't log out",
+            Self::Suspend => "Couldn't suspend the system",
+            Self::Restart => "Couldn't restart the system",
+            Self::ShutDown => "Couldn't shut down the system",
             Self::NightLight { on: true } => "Couldn't turn on Night Light",
             Self::NightLight { on: false } => "Couldn't turn off Night Light",
             Self::NightLightUnavailable => {
@@ -118,6 +124,9 @@ impl Mishap {
             Self::KeepAwake => "Keep Awake",
             Self::LockSession => "Lock the session",
             Self::LogOut => "Log out",
+            Self::Suspend => "Suspend the system",
+            Self::Restart => "Restart the system",
+            Self::ShutDown => "Shut down the system",
             Self::NightLight { on: true } => "Turn on Night Light",
             Self::NightLight { on: false } => "Turn off Night Light",
             Self::NightLightUnavailable => "Read Night Light status",
