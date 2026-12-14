@@ -1,6 +1,8 @@
 //! Protocol adapters for compositor and local command interfaces.
 
 pub mod app_launcher;
+pub mod appearance;
+mod appearance_portal;
 pub mod audio_devices;
 pub mod backlight;
 pub mod backlight_worker;

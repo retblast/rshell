@@ -78,6 +78,7 @@ pub(in crate::ui) struct WallpaperOutput {
 /// The rshell application root.
 pub struct ShellApp {
     pub(in crate::ui) tokens: Tokens,
+    pub(super) appearance_publisher: Option<crate::services::appearance::Publisher>,
     pub(in crate::ui) coordinator: Coordinator,
     pub(in crate::ui) session: Session,
     pub(in crate::ui) status: ConnectionStatus,
@@ -1105,6 +1106,12 @@ impl ShellApp {
             preferred_output,
             crate::services::display_socket::DisplaySocket::from_env(),
         );
+        if !shell.offline_mode {
+            shell.appearance_publisher = Some(crate::services::appearance::Publisher::start(
+                &shell.tokens,
+                cx.background_executor(),
+            ));
+        }
         if let Some(error) = sensors_failure {
             shell
                 .failure_history
@@ -1281,6 +1288,7 @@ impl ShellApp {
             monitor_refresh_needed: false,
             gaming_monitor_poll: None,
             preferred_output,
+            appearance_publisher: None,
             offline_mode,
             _display_subscription: subscription,
         }

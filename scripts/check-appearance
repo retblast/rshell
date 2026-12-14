@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Run inside verify-rshell. Use a disposable bus even within that session."""
+
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess as sp
+import sys
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+import zlib
+
+NAME = "org.rshell.Appearance1"
+PATH = "/org/rshell/Appearance1"
+PORTAL = "/org/freedesktop/portal/desktop"
+SETTING = ["org.freedesktop.appearance", "accent-color"]
+
+
+def image(path, rgb):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">2I5B", 32, 32, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress((b"\0" + bytes(rgb) * 32) * 32))
+        + chunk(b"IEND", b"")
+    )
+
+
+def call(method, *args, path=PATH, name=NAME):
+    return sp.check_output(
+        ["gdbus", "call", "--session", "--dest", name, "--object-path", path,
+         "--method", method, *args], text=True, stderr=sp.STDOUT, timeout=3
+    ).strip()
+
+
+def snapshot(predicate):
+    deadline = time.monotonic() + 20
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            last = call(NAME + ".GetSnapshot")
+        except sp.CalledProcessError as error:
+            last = error.output
+        match = re.fullmatch(r"\(uint64 (\d+), uint32 (\d+), '(\w+)'\)", last)
+        if match:
+            generation, rgb, source = match.groups()
+            if predicate(int(generation), int(rgb), source):
+                print(last, flush=True)
+                return int(generation), int(rgb)
+        time.sleep(0.08)
+    raise RuntimeError(f"Expected snapshot unavailable. Last response was {last}")
+
+
+def bus():
+    conf = Path(os.environ["XDG_RUNTIME_DIR"]) / "bus.conf"
+    conf.write_text("""<busconfig>
+      <type>session</type>
+      <listen>unix:tmpdir=/tmp</listen>
+      <policy context="default">
+        <allow user="*"/>
+        <allow own="*"/>
+        <allow send_destination="*"/>
+        <allow receive_sender="*"/>
+      </policy>
+    </busconfig>""")
+    proc = sp.Popen(["dbus-daemon", f"--config-file={conf}", "--nofork", "--print-address=1",
+                     "--address=" + os.environ["DBUS_SESSION_BUS_ADDRESS"]], stdout=sp.PIPE)
+    if not proc.stdout.readline():
+        raise RuntimeError("Private bus failed")
+    return proc
+
+
+def stop(proc):
+    proc.terminate()
+    proc.wait(timeout=5)
+
+
+def check_frontend(root, frontend):
+    portal_dir = root / "xdg-desktop-portal"
+    portal_dir.mkdir()
+    (portal_dir / "portals.conf").write_text(
+        "[preferred]\norg.freedesktop.impl.portal.Settings=rshell;\n"
+    )
+    (portal_dir / "rshell.portal").symlink_to(
+        Path(__file__).resolve().parents[1] / "docs/interop/rshell.portal"
+    )
+    env = dict(os.environ, XDG_DESKTOP_PORTAL_DIR=str(portal_dir))
+    portal = sp.Popen([frontend], env=env)
+    try:
+        sp.run(["gdbus", "wait", "--session", "--timeout", "10",
+                "org.freedesktop.portal.Desktop"], check=True)
+        public = call("org.freedesktop.portal.Settings.ReadOne", *SETTING,
+                      path=PORTAL, name="org.freedesktop.portal.Desktop")
+        direct = call("org.freedesktop.impl.portal.Settings.Read", *SETTING, path=PORTAL)
+        assert direct == public, (direct, public)
+        print("Desktop portal", public)
+    finally:
+        stop(portal)
+
+
+def check_startup(binary):
+    owner = sp.Popen(["dbus-test-tool", "echo", f"--name={NAME}"])
+    try:
+        sp.run(["gdbus", "wait", "--session", "--timeout", "5", NAME], check=True)
+        shell = sp.Popen([binary])
+        try:
+            time.sleep(1.5)
+            assert shell.poll() is None
+            assert call(NAME + ".GetSnapshot") == "()"
+            stop(owner)
+            snapshot(lambda g, c, s: (g, c, s) == (1, 0x123456, "manual"))
+            xml = sp.check_output(["gdbus", "introspect", "--xml", "--session",
+                                   "--dest", NAME, "--object-path", PATH])
+            expected = ET.parse(Path(__file__).resolve().parents[1] / "docs/interop" / (NAME + ".xml"))
+            for item in expected.find("interface"):
+                actual = ET.fromstring(xml).find(
+                    f"interface[@name='{NAME}']/{item.tag}[@name='{item.get('name')}']"
+                )
+                assert actual is not None
+                assert [a.get("type") for a in actual] == [a.get("type") for a in item]
+        finally:
+            stop(shell)
+    finally:
+        stop(owner)
+
+
+def check(root, binary):
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    for item in ("hypr", os.environ["WAYLAND_DISPLAY"]):
+        (root / Path(item).name).symlink_to(runtime / item)
+    os.environ["XDG_RUNTIME_DIR"] = str(root)
+    config = root / "rshell"
+    config.mkdir()
+    slides = root / "slides"
+    slides.mkdir()
+    image(slides / "a.png", (210, 55, 70))
+    image(slides / "b.png", (45, 120, 215))
+    (config / "shell.json").write_text(json.dumps({
+        "appearance": {"accent": "#123456", "wallpaper_accent": True}
+    }))
+    os.environ.update(XDG_CONFIG_HOME=str(root), DBUS_SESSION_BUS_ADDRESS=f"unix:path={root}/bus")
+    daemon = bus()
+    try:
+        check_startup(binary)
+        (config / "wallpaper.json").write_text(json.dumps({
+            "mode": "slideshow", "slideshow_folder": str(slides), "interval_seconds": 3,
+            "shuffle": False, "fit": "fill", "static_path": None
+        }))
+        shell = sp.Popen([binary])
+        try:
+            generation, rgb = snapshot(lambda g, c, s: g >= 1 and s == "wallpaper")
+            monitor = sp.Popen(["gdbus", "monitor", "--session", "--dest", NAME],
+                               stdout=sp.PIPE, text=True)
+            try:
+                result = call("org.freedesktop.impl.portal.Settings.Read", *SETTING, path=PORTAL)
+                triple = tuple(float(x) for x in result.split("<(")[1].split(")>")[0].split(","))
+                assert bytes(round(x * 255) for x in triple) == rgb.to_bytes(3, "big"), result
+                g2, c2 = snapshot(lambda g, c, s: g > generation and c != rgb and s == "wallpaper")
+                time.sleep(0.2)
+            finally:
+                stop(monitor)
+            signals = monitor.stdout.read()
+            assert f"{NAME}.Changed (uint64 {g2}, uint32 {c2}, 'wallpaper')" in signals, signals
+            assert "Settings.SettingChanged" in signals, signals
+            if len(sys.argv) > 2:
+                check_frontend(root, sys.argv[2])
+            stop(daemon)
+            time.sleep(0.5)
+            daemon = bus()
+            _, restored = snapshot(lambda g, c, s: g == 1 and s == "wallpaper")
+            snapshot(lambda g, c, s: g > 1 and c != restored and s == "wallpaper")
+        finally:
+            stop(shell)
+    finally:
+        stop(daemon)
+
+
+if __name__ == "__main__":
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    if not os.getenv("RSHELL_VERIFY_RUN") or not str(runtime).startswith("/tmp/rsv."):
+        sys.exit("Run inside verify-rshell only")
+    with tempfile.TemporaryDirectory(dir=runtime) as directory:
+        check(Path(directory), sys.argv[1])

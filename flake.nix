@@ -76,6 +76,8 @@
             ];
             runtimeDependencies = runtimeLibraryPaths pkgs;
             postInstall = ''
+              install -Dm644 docs/interop/org.rshell.Appearance1.xml $out/share/dbus-1/interfaces/org.rshell.Appearance1.xml
+              install -Dm644 docs/interop/rshell.portal $out/share/xdg-desktop-portal/portals/rshell.portal
               wrapProgram $out/bin/rshell \
                 --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.curl pkgs.ddcutil pkgs.fontconfig.bin pkgs.glib.bin ]} \
                 --set-default RSHELL_EMOJI_FONT "${emojiFont pkgs}" \
