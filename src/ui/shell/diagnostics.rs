@@ -1,16 +1,43 @@
 //! The report the Diagnostics page shows.
 
-use std::sync::PoisonError;
+use std::sync::{Mutex, MutexGuard, TryLockError};
+
+use crate::services::diagnostics::{DiagnosticsReport, FeatureReport, RuntimeStatus};
 
 use crate::ui::shell::ShellApp;
 
+fn try_read<T>(value: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
+    match value.try_lock() {
+        Ok(guard) => Some(guard),
+        Err(TryLockError::Poisoned(error)) => Some(error.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
 impl ShellApp {
-    /// Build a diagnostics report from confirmed runtime state.
-    #[expect(clippy::disallowed_methods, reason = "legacy: lane 10")]
-    pub fn diagnostics_report(&self) -> crate::services::diagnostics::DiagnosticsReport {
-        use crate::services::diagnostics::{
-            Availability, ConnectionReport, DiagnosticsReport, FeatureReport, OutputReport, Worker,
+    fn notification_report(&self) -> Option<FeatureReport> {
+        let status = try_read(&self.notification_status)?.clone();
+        let (tracked, unread) = {
+            let coordinator = try_read(&self.notification_coordinator)?;
+            let state = coordinator.state();
+            (state.tracked_count(), state.unread_count())
         };
+        Some(FeatureReport::from_notification_status(
+            &status, tracked, unread,
+        ))
+    }
+
+    #[cfg(test)]
+    pub fn diagnostics_report(&self) -> DiagnosticsReport {
+        self.refresh_diagnostics(&mut None)
+    }
+
+    /// Keep the last notification data if its worker is busy.
+    pub(in crate::ui) fn refresh_diagnostics(
+        &self,
+        notifications: &mut Option<FeatureReport>,
+    ) -> DiagnosticsReport {
+        use crate::services::diagnostics::{Availability, ConnectionReport, OutputReport, Worker};
 
         let connection = ConnectionReport::from_status(&self.status);
         let bar_output = self.current_bar_output();
@@ -75,21 +102,12 @@ impl ShellApp {
         };
         features.push(clipboard);
 
-        let (tracked, unread) = {
-            let coordinator = self
-                .notification_coordinator
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            let state = coordinator.state();
-            (state.tracked_count(), state.unread_count())
-        };
-        let notification_status = self
-            .notification_status
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        let notification_feature =
-            FeatureReport::from_notification_status(&notification_status, tracked, unread);
+        if let Some(feature) = self.notification_report() {
+            *notifications = Some(feature);
+        }
+        let notification_feature = notifications.clone().unwrap_or_else(|| {
+            FeatureReport::from_notification_status(&RuntimeStatus::Pending, 0, 0)
+        });
         features.push(
             failed_to_start(Worker::Notifications, "Notifications").unwrap_or(notification_feature),
         );

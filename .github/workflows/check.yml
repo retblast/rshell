@@ -23,6 +23,15 @@ jobs:
       - name: Run scripts/check
         run: nix develop --command scripts/check
 
+      - name: Run headless renderer tests with Mesa Lavapipe
+        run: |
+          nix develop --command bash -eu -c '
+            unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
+            export VK_DRIVER_FILES="$(dirname "$VK_DRIVER_FILES")/lvp_icd.x86_64.json"
+            test -r "$VK_DRIVER_FILES"
+            cargo test --locked --offline --test tests_projective_renderer -- --ignored --test-threads=1
+          '
+
       - name: Configure the binary cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CACHIX_CACHE_NAME != ''
         uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use gpui_kit::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
 
+use crate::services::diagnostics::DiagnosticsReport;
 use crate::theme::{controls, materials};
 use crate::ui::shell::ShellApp;
 use crate::ui::system_menu;
@@ -12,16 +13,28 @@ use crate::ui::system_menu;
 pub(in crate::ui) struct DiagnosticsView {
     shell: Entity<ShellApp>,
     scroll: controls::PageScroll,
+    report: DiagnosticsReport,
 }
 
 impl DiagnosticsView {
     pub(in crate::ui) fn new(shell: Entity<ShellApp>, cx: &mut Context<Self>) -> Self {
+        let mut notifications = None;
+        let report = shell.read(cx).refresh_diagnostics(&mut notifications);
         cx.spawn(async move |view, cx| {
             loop {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
-                if view.update(cx, |_, cx| cx.notify()).is_err() {
+                if view
+                    .update(cx, |view, cx| {
+                        let next = view.shell.read(cx).refresh_diagnostics(&mut notifications);
+                        if next != view.report {
+                            view.report = next;
+                            cx.notify();
+                        }
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -29,6 +42,7 @@ impl DiagnosticsView {
         .detach();
         Self {
             shell,
+            report,
             scroll: Default::default(),
         }
     }
@@ -61,7 +75,7 @@ impl Render for DiagnosticsView {
                 move |value, window, cx| set_elasticity(&value, window, cx),
                 &tokens,
             ));
-        let report = self.shell.read(cx).diagnostics_report();
+        let report = &self.report;
         let accent = materials::to_rgba(tokens.accent_ink);
         let row = || {
             div()
@@ -206,7 +220,7 @@ impl Render for DiagnosticsView {
                 "Compositor connection".into(),
                 connection_color,
                 report.connection.availability.label(),
-                report.connection.detail,
+                report.connection.detail.clone(),
             ))
             .child(
                 controls::reveal_focus(

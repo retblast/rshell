@@ -126,3 +126,33 @@ fn test_ui_diagnostics_report_failed_worker_start_is_unavailable_with_reason(
         Ok(())
     });
 }
+
+#[gpui_kit::test]
+fn test_ui_diagnostics_refresh_keeps_last_report_while_worker_is_busy(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        use crate::services::diagnostics::RuntimeStatus;
+
+        // -- Setup & Fixtures
+        cx.update(gpui_kit::init);
+        let path = scenario_path("busy-notifications");
+        let shell = create_shell(cx, &path)?;
+        let status = cx.read(|cx| shell.read(cx).notification_status.clone());
+        let mut notifications = None;
+        let mut read = || cx.read(|cx| shell.read(cx).refresh_diagnostics(&mut notifications));
+        let initial = read();
+
+        // -- Exec
+        let mut guard = status
+            .try_lock()
+            .map_err(|_| "Should acquire the status lock")?;
+        *guard = RuntimeStatus::Ready;
+        let busy = read();
+        drop(guard);
+
+        // -- Check
+        assert_eq!(busy, initial);
+        assert_ne!(read(), initial);
+        remove_scenario_files(&path);
+        Ok(())
+    });
+}

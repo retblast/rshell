@@ -1062,6 +1062,7 @@ pub struct FrostDepth {
 
 struct CachedShadow {
     key: ShadowKey,
+    lifetime: Arc<()>,
     image: Rc<RefCell<Option<Arc<RenderImage>>>>,
 }
 
@@ -1255,10 +1256,20 @@ impl FrostDepth {
         // cache slot, so a late result cannot replace a newer shadow.
         let image = Rc::new(RefCell::new(None));
         let slot = Rc::downgrade(&image);
+        let cached = CachedShadow {
+            key,
+            image,
+            lifetime: Arc::new(()),
+        };
+        let lifetime = Arc::downgrade(&cached.lifetime);
         let job = cx.background_executor().spawn(async move {
-            let mut pixels = depth::shadow_pixels(&card.outline(), size, scale, &shadow);
-            for pixel in pixels.as_chunks_mut::<4>().0 {
-                pixel.swap(0, 2);
+            let needed = || lifetime.strong_count() != 0;
+            let mut pixels = depth::shadow_pixels(&card.outline(), size, scale, &shadow, needed)?;
+            for row in pixels.chunks_exact_mut(size[0] as usize * 4) {
+                needed().then_some(())?;
+                for pixel in row.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
             }
             image::RgbaImage::from_raw(size[0], size[1], pixels)
                 .map(|pixels| Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
@@ -1272,7 +1283,7 @@ impl FrostDepth {
             }
         })
         .detach();
-        self.shadow = Some(CachedShadow { key, image });
+        self.shadow = Some(cached);
         None
     }
 

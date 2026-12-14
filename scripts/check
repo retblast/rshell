@@ -309,7 +309,7 @@ fi
 # call that was in the shell when clippy began to ban them, and the lane named
 # in its reason removes it (docs/design/architecture-sketch.md). A change that
 # removes some lowers this number to the new count. Never raise it.
-legacy_limit=303
+legacy_limit=302
 
 run_scan legacy_expect "$src_files"
 legacy_count=$(($(printf '%s\n' "$found" | sed '/^$/d' | wc -l)))

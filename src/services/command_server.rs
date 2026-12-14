@@ -20,7 +20,6 @@ use std::os::fd::OwnedFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -36,10 +35,6 @@ pub const SOCKET_TIMEOUT: Duration = Duration::from_secs(5);
 /// tries to bind again. A person who restarts the shell does not notice a
 /// quarter of a second, and one connection attempt in that time costs nothing.
 const BIND_RETRY_INTERVAL: Duration = Duration::from_millis(250);
-
-/// The longest wait for listener readiness. It also bounds how long an idle
-/// server takes to notice a shutdown request.
-const SHUTDOWN_RECHECK_INTERVAL: Duration = Duration::from_millis(100);
 
 /// The wait after the first transient accept error. Each further error in a
 /// row doubles it, up to `ACCEPT_RETRY_MAX`.
@@ -263,6 +258,42 @@ pub fn remove_served_socket() {
     }
 }
 
+/// The writing end of the socket pair that stops the command server.
+///
+/// [`Shutdown::request`] wakes an idle server, and so does dropping the
+/// handle. The server polls the [matching signal](ShutdownSignal) together
+/// with its listener, so an idle server sleeps until a connection or a
+/// shutdown request arrives. It never wakes on a timer.
+pub struct Shutdown {
+    writer: UnixStream,
+}
+
+impl Shutdown {
+    /// Creates a shutdown handle and the signal that a server waits on.
+    pub fn pair() -> io::Result<(Self, ShutdownSignal)> {
+        let (writer, reader) = UnixStream::pair()?;
+        Ok((Self { writer }, ShutdownSignal { reader }))
+    }
+
+    /// Asks the server to stop, and consumes the handle.
+    ///
+    /// Dropping the handle asks the same thing, so a shell that exits
+    /// without calling this still stops its server. Calling it more than
+    /// once is not possible, which is right: a request is final.
+    pub fn request(self) {
+        // Closing the writing end makes the signal ready.
+        drop(self.writer);
+    }
+}
+
+/// The reading end of the socket pair that stops the command server.
+///
+/// It becomes ready when the matching [`Shutdown`] calls
+/// [`Shutdown::request`] or is dropped.
+pub struct ShutdownSignal {
+    reader: UnixStream,
+}
+
 /// A command server that listens on a Unix socket.
 pub struct CommandServer {
     listener: UnixListener,
@@ -279,7 +310,7 @@ impl CommandServer {
     /// running shell, and a shell that starts while the old one still runs
     /// takes the socket when the old one exits.
     ///
-    /// Returns `None` when `shutdown` receives a message, or its sender is
+    /// Returns `None` when the shutdown handle asks for shutdown, or is
     /// dropped, before the socket is free.
     ///
     /// # Errors
@@ -289,7 +320,7 @@ impl CommandServer {
     /// Waiting for the socket is not an error, and neither is an attempt that
     /// finds the address in use or that fails during the wait: it is logged
     /// and made again.
-    pub fn bind_when_free(shutdown: &Receiver<()>) -> crate::Result<Option<Self>> {
+    pub fn bind_when_free(shutdown: &ShutdownSignal) -> crate::Result<Option<Self>> {
         let path = socket_path();
         let server = retry_bind(
             || Self::try_bind_at(path.clone()),
@@ -436,11 +467,11 @@ impl CommandServer {
         Ok(()) // Always Ok to keep listener alive
     }
 
-    /// Serves connections until `shutdown` receives a message or its sender
-    /// is dropped.
+    /// Serves connections until the shutdown handle asks the server to stop,
+    /// or is dropped.
     ///
-    /// While idle, it waits for listener readiness and rechecks shutdown
-    /// within 100 ms.
+    /// While idle, it waits for a connection or a shutdown request, and for
+    /// nothing else.
     ///
     /// A transient accept error, such as running out of file descriptors,
     /// does not stop the server. It logs a warning at most once every
@@ -455,30 +486,29 @@ impl CommandServer {
     pub fn serve(
         &self,
         tx: &async_channel::Sender<DispatchRequest>,
-        shutdown: Receiver<()>,
+        shutdown: ShutdownSignal,
     ) -> io::Result<()> {
-        let timeout = Timespec {
-            tv_sec: 0,
-            tv_nsec: SHUTDOWN_RECHECK_INTERVAL.subsec_nanos().into(),
-        };
         serve_connections(
             || self.listener.accept().map(|(stream, _)| stream),
             |stream| {
                 let _ = self.handle_stream(stream, tx);
             },
             |request| match request {
-                WaitRequest::Immediate => Ok(shutdown_pending(&shutdown)),
-                WaitRequest::Retry(delay) => Ok(shutdown_requested(&shutdown, delay)),
+                WaitRequest::Immediate => shutdown_requested(&shutdown, Duration::ZERO),
+                WaitRequest::Retry(delay) => shutdown_requested(&shutdown, delay),
                 WaitRequest::Listener => loop {
-                    if shutdown_pending(&shutdown) {
-                        return Ok(true);
-                    }
-                    let mut fds = [PollFd::new(&self.listener, PollFlags::IN)];
-                    match poll(&mut fds, Some(&timeout)) {
-                        Ok(0) | Err(Errno::INTR) => continue,
-                        // Readiness includes hangup and error. Let accept
-                        // classify the socket error through the usual path.
-                        Ok(_) => return Ok(shutdown_pending(&shutdown)),
+                    let mut fds = [
+                        PollFd::new(&self.listener, PollFlags::IN),
+                        PollFd::new(&shutdown.reader, PollFlags::IN),
+                    ];
+                    match poll(&mut fds, None) {
+                        Ok(0) => return Ok(false),
+                        // Readiness includes hangup and error on either
+                        // socket. A ready signal means shutdown. A ready
+                        // listener, or its hangup or error, lets accept
+                        // classify the socket through the usual path.
+                        Ok(_) => return Ok(!fds[1].revents().is_empty()),
+                        Err(Errno::INTR) => continue,
                         Err(error) => return Err(error.into()),
                     }
                 },
@@ -501,9 +531,12 @@ impl CommandServer {
 /// is taken like any other. An error of a later `bind` does not end the loop
 /// either, because it can pass. The loop logs the first error of a row,
 /// waits as it does for another server, and calls `bind` again.
+///
+/// An error of `wait` ends the loop as well, because the server would never
+/// learn that it must stop.
 fn retry_bind(
     mut bind: impl FnMut() -> io::Result<Option<CommandServer>>,
-    mut wait: impl FnMut(Duration) -> bool,
+    mut wait: impl FnMut(Duration) -> io::Result<bool>,
 ) -> crate::Result<Option<CommandServer>> {
     let mut first = true;
     let mut found_owner = false;
@@ -537,7 +570,7 @@ fn retry_bind(
             }
         }
         first = false;
-        if wait(BIND_RETRY_INTERVAL) {
+        if wait(BIND_RETRY_INTERVAL)? {
             return Ok(None);
         }
     }
@@ -604,18 +637,23 @@ fn serve_connections(
     }
 }
 
-/// Checks for a shutdown message without waiting.
-fn shutdown_pending(shutdown: &Receiver<()>) -> bool {
-    !matches!(shutdown.try_recv(), Err(TryRecvError::Empty))
-}
-
-/// Waits up to `timeout` for a shutdown message. Returns true when one
-/// arrives or the sender is gone, since nothing could stop the server then.
+/// Waits up to `timeout` for a shutdown request. Returns true when the handle
+/// asks for shutdown or is gone, since nothing could stop the server then.
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 13")]
-fn shutdown_requested(shutdown: &Receiver<()>, timeout: Duration) -> bool {
-    match shutdown.recv_timeout(timeout) {
-        Ok(()) | Err(RecvTimeoutError::Disconnected) => true,
-        Err(RecvTimeoutError::Timeout) => false,
+fn shutdown_requested(shutdown: &ShutdownSignal, timeout: Duration) -> io::Result<bool> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let mut fds = [PollFd::new(&shutdown.reader, PollFlags::IN)];
+        match poll(
+            &mut fds,
+            Some(&Timespec::try_from(remaining).map_err(io::Error::other)?),
+        ) {
+            Ok(0) => return Ok(false),
+            Ok(_) => return Ok(true),
+            Err(Errno::INTR) => continue,
+            Err(error) => return Err(error.into()),
+        }
     }
 }
 
@@ -737,7 +775,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::os::unix::fs::PermissionsExt;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc::{self, Sender};
+    use std::sync::mpsc::{self, Receiver};
     use std::sync::{Arc, Barrier};
     use std::thread;
 
@@ -964,15 +1002,15 @@ mod tests {
         let sock = tmp.join("idle.sock");
         let server = CommandServer::bind_at(sock.clone())?;
         let (tx, _) = async_channel::bounded::<DispatchRequest>(1);
-        let (shutdown_tx, shutdown_rx) = std::sync::mpsc::channel::<()>();
+        let (shutdown, shutdown_signal) = Shutdown::pair()?;
         let (result_tx, result_rx) = std::sync::mpsc::channel();
 
         // -- Exec
         let handle = std::thread::Builder::new().spawn(move || {
-            let _ = result_tx.send(server.serve(&tx, shutdown_rx));
+            let _ = result_tx.send(server.serve(&tx, shutdown_signal));
         })?;
         std::thread::sleep(std::time::Duration::from_millis(20));
-        shutdown_tx.send(())?;
+        shutdown.request();
         let result = result_rx
             .recv_timeout(Duration::from_secs(1))
             .map_err(|_| "Should stop serving within one second")?;
@@ -982,6 +1020,36 @@ mod tests {
         // -- Check
         assert!(!sock.exists(), "socket should be removed after serve exits");
         let _ = std::fs::remove_dir_all(&tmp);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_command_server_shutdown_requested_handle_dropped_first() -> Result<()> {
+        // -- Setup & Fixtures
+        let (shutdown, signal) = Shutdown::pair()?;
+
+        // -- Exec
+        drop(shutdown);
+
+        // -- Check
+        assert!(shutdown_requested(&signal, Duration::ZERO)?);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_command_server_shutdown_requested_sees_a_request() -> Result<()> {
+        // -- Setup & Fixtures
+        let (shutdown, shutdown_signal) = Shutdown::pair()?;
+
+        // -- Exec
+        shutdown.request();
+
+        // -- Check
+        assert!(
+            shutdown_requested(&shutdown_signal, Duration::from_secs(1))?,
+            "Should see the request without waiting for the timeout"
+        );
 
         Ok(())
     }
@@ -1066,17 +1134,17 @@ mod tests {
         server.listener.set_nonblocking(false)?;
         rustix::net::shutdown(&server.listener, rustix::net::Shutdown::Both)?;
         let (tx, _) = async_channel::bounded::<DispatchRequest>(1);
-        let (shutdown_tx, shutdown_rx) = std::sync::mpsc::channel::<()>();
+        let (shutdown, shutdown_signal) = Shutdown::pair()?;
         let (result_tx, result_rx) = std::sync::mpsc::channel();
 
         // -- Exec
         std::thread::Builder::new().spawn(move || {
-            let _ = result_tx.send(server.serve(&tx, shutdown_rx));
+            let _ = result_tx.send(server.serve(&tx, shutdown_signal));
         })?;
         let result = result_rx
             .recv_timeout(Duration::from_secs(5))
             .map_err(|_| "Should stop serving within 5 s")?;
-        drop(shutdown_tx);
+        drop(shutdown);
 
         // -- Check
         let error = result.err().ok_or("Should stop with the accept error")?;
@@ -1226,8 +1294,8 @@ mod tests {
             "Should still wait for the socket beside a live server"
         );
 
-        second.shutdown.send(())?;
-        stop(&first_shutdown, first_thread)?;
+        second.shutdown.request();
+        stop(first_shutdown, first_thread)?;
         let _ = std::fs::remove_dir_all(&dir);
 
         Ok(())
@@ -1248,7 +1316,7 @@ mod tests {
 
         // -- Exec
         // The old shell exits.
-        stop(&first_shutdown, first_thread)?;
+        stop(first_shutdown, first_thread)?;
         let server = second
             .outcome
             .recv_timeout(Duration::from_secs(1))
@@ -1260,7 +1328,7 @@ mod tests {
         // -- Check
         assert_eq!(answered, "second");
 
-        stop(&second_shutdown, second_thread)?;
+        stop(second_shutdown, second_thread)?;
         let _ = std::fs::remove_dir_all(&dir);
 
         Ok(())
@@ -1282,7 +1350,7 @@ mod tests {
             || CommandServer::try_bind_at(sock.clone()),
             |_| {
                 waits += 1;
-                true
+                Ok(true)
             },
         )?
         .ok_or("Should replace the stale socket")?;
@@ -1292,7 +1360,7 @@ mod tests {
         let (shutdown, thread) = serve_as(server, "new")?;
         assert_eq!(ask(&sock)?, "new");
 
-        stop(&shutdown, thread)?;
+        stop(shutdown, thread)?;
         let _ = std::fs::remove_dir_all(&dir);
 
         Ok(())
@@ -1311,7 +1379,7 @@ mod tests {
 
         // -- Exec
         // The waiting shell quits.
-        second.shutdown.send(())?;
+        second.shutdown.request();
         let outcome = second
             .outcome
             .recv_timeout(Duration::from_secs(1))
@@ -1322,7 +1390,7 @@ mod tests {
         assert!(outcome.is_none(), "Should stop without a server");
         assert_eq!(answered, "first");
 
-        stop(&first_shutdown, first_thread)?;
+        stop(first_shutdown, first_thread)?;
         let _ = std::fs::remove_dir_all(&dir);
 
         Ok(())
@@ -1358,9 +1426,9 @@ mod tests {
                         }
                         // The socket is free, so a fourth wait is one too
                         // many.
-                        _ => return true,
+                        _ => return Ok(true),
                     };
-                    changed.is_err()
+                    Ok(changed.is_err())
                 },
             )
         });
@@ -1383,7 +1451,7 @@ mod tests {
         let (shutdown, thread) = serve_as(server, "second")?;
         assert_eq!(ask(&sock)?, "second");
 
-        stop(&shutdown, thread)?;
+        stop(shutdown, thread)?;
         let _ = std::fs::remove_dir_all(&dir);
 
         Ok(())
@@ -1402,7 +1470,7 @@ mod tests {
             || CommandServer::try_bind_at(sock.clone()),
             |_| {
                 waits += 1;
-                true
+                Ok(true)
             },
         );
 
@@ -1441,7 +1509,7 @@ mod tests {
                     waits += 1;
                     // The path is free before the second bind, so a second
                     // wait is one too many.
-                    waits > 1 || std::fs::remove_file(&sock).is_err()
+                    Ok(waits > 1 || std::fs::remove_file(&sock).is_err())
                 },
             )
         });
@@ -1460,7 +1528,7 @@ mod tests {
         let (shutdown, thread) = serve_as(server, "late")?;
         assert_eq!(ask(&sock)?, "late");
 
-        stop(&shutdown, thread)?;
+        stop(shutdown, thread)?;
         let _ = std::fs::remove_dir_all(&dir);
 
         Ok(())
@@ -1633,7 +1701,7 @@ mod tests {
         waits: Receiver<()>,
 
         /// Ends the server's wait.
-        shutdown: Sender<()>,
+        shutdown: Shutdown,
 
         /// Hears how the bind ended.
         outcome: Receiver<crate::Result<Option<CommandServer>>>,
@@ -1642,14 +1710,14 @@ mod tests {
     impl Waiting {
         fn spawn(path: PathBuf) -> Result<Self> {
             let (waits_tx, waits) = mpsc::channel();
-            let (shutdown, shutdown_rx) = mpsc::channel::<()>();
+            let (shutdown, shutdown_signal) = Shutdown::pair()?;
             let (outcome_tx, outcome) = mpsc::channel();
             thread::Builder::new().spawn(move || {
                 let bound = retry_bind(
                     || CommandServer::try_bind_at(path.clone()),
                     |timeout| {
                         let _ = waits_tx.send(());
-                        shutdown_requested(&shutdown_rx, timeout)
+                        shutdown_requested(&shutdown_signal, timeout)
                     },
                 );
                 let _ = outcome_tx.send(bound);
@@ -1706,7 +1774,7 @@ mod tests {
                     |_| {
                         waits += 1;
                         thread::yield_now();
-                        one_bound.load(Ordering::Acquire) || waits >= TRIES
+                        Ok(one_bound.load(Ordering::Acquire) || waits >= TRIES)
                     },
                 );
                 if matches!(bound, Ok(Some(_))) {
@@ -1764,24 +1832,24 @@ mod tests {
     fn serve_as(
         server: CommandServer,
         name: &'static str,
-    ) -> Result<(Sender<()>, thread::JoinHandle<io::Result<()>>)> {
+    ) -> Result<(Shutdown, thread::JoinHandle<io::Result<()>>)> {
         let (tx, rx) = async_channel::bounded::<DispatchRequest>(1);
-        let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>();
+        let (shutdown, shutdown_signal) = Shutdown::pair()?;
         // Ends when the serving thread drops its sender.
         thread::Builder::new().spawn(move || {
             while let Ok((_, reply)) = rx.recv_blocking() {
                 let _ = reply.send(name.to_owned());
             }
         })?;
-        let serving = thread::Builder::new().spawn(move || server.serve(&tx, shutdown_rx))?;
-        Ok((shutdown_tx, serving))
+        let serving = thread::Builder::new().spawn(move || server.serve(&tx, shutdown_signal))?;
+        Ok((shutdown, serving))
     }
 
     /// Stops a server that [`serve_as`] started. The server is dropped with
     /// its thread, as when its shell exits.
     #[expect(clippy::disallowed_methods, reason = "legacy: lane 13")]
-    fn stop(shutdown: &Sender<()>, serving: thread::JoinHandle<io::Result<()>>) -> Result<()> {
-        shutdown.send(())?;
+    fn stop(shutdown: Shutdown, serving: thread::JoinHandle<io::Result<()>>) -> Result<()> {
+        shutdown.request();
         serving
             .join()
             .map_err(|_| "Should join the serving thread")??;
