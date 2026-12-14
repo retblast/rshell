@@ -20,6 +20,8 @@ It exposes no image paths or settings writes.
 Subscribe to `Changed` before calling `GetSnapshot`. Both carry all three
 fields. Within one owner, keep the highest generation. A change of source
 alone advances the generation. Identical pairs produce no update.
+If the bus is busy or disconnected, the publisher keeps only the latest
+pending pair. Consumers can skip intermediate selections during a burst.
 Watch the bus name for owner changes. Discard the old generation and read
 again when the name returns. Each acquisition starts at 1.
 

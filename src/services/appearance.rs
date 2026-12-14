@@ -51,14 +51,21 @@ impl Snapshot {
 pub struct Publisher(Sender<Accent>);
 
 impl Publisher {
+    fn channel() -> (Self, Receiver<Accent>) {
+        // A snapshot replaces the complete accent. Keep only the latest
+        // pending value while a bus operation or reconnect is in progress.
+        let (tx, rx) = async_channel::bounded(1);
+        (Self(tx), rx)
+    }
+
     pub fn start(tokens: &Tokens, executor: &gpui_kit::BackgroundExecutor) -> Self {
-        let (tx, rx) = async_channel::unbounded();
+        let (publisher, rx) = Self::channel();
         executor.spawn(run(tokens.session_accent(), rx)).detach();
-        Self(tx)
+        publisher
     }
 
     pub fn publish(&self, tokens: &Tokens) {
-        if self.0.try_send(tokens.session_accent()).is_err() {
+        if self.0.force_send(tokens.session_accent()).is_err() {
             error!("Appearance publisher stopped");
         }
     }
@@ -140,6 +147,34 @@ mod tests {
     use crate::theme::{Color, Preferences};
 
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
+    #[test]
+    fn test_services_appearance_publish_keeps_latest_while_stalled() -> Result<()> {
+        // -- Setup & Fixtures
+        let (publisher, rx) = Publisher::channel();
+        let mut tokens = Tokens::new(
+            Default::default(),
+            Preferences {
+                accent: Some(Color::black()),
+                ..Preferences::default()
+            },
+        );
+
+        // -- Exec
+        publisher.publish(&tokens);
+        for red in 0..=255 {
+            tokens.set_wallpaper_accent(Some(Color::from_rgb(red, 0, 0)));
+            publisher.publish(&tokens);
+        }
+
+        // -- Check
+        assert_eq!(rx.try_recv()?, (0xff0000, "wallpaper"));
+        assert!(rx.is_empty());
+        tokens.set_wallpaper_accent(None);
+        publisher.publish(&tokens);
+        assert_eq!(rx.try_recv()?, (0, "manual"));
+        Ok(())
+    }
 
     #[test]
     fn test_services_appearance_update_tracks_committed_source_and_rgb() -> Result<()> {
