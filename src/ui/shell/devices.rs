@@ -154,8 +154,13 @@ impl ShellApp {
                 // The volume indicator and Diagnostics show this state. The
                 // worker reports it on every poll, so it never reaches the OSD.
                 crate::services::volume_worker::VolumeResult::Unavailable(error) => {
+                    let error = crate::Failure::from(error);
+                    if self.volume_error.as_ref() == Some(&error) && self.volume_request.is_none() {
+                        continue;
+                    }
                     self.device_state.remove_volume("@DEFAULT_AUDIO_SINK@");
-                    self.failure_history.record("Read or adjust volume", &error);
+                    self.failure_history
+                        .record("Read or adjust volume", error.clone());
                     self.volume_error = Some(error);
                     self.volume_request = None;
                     cx.notify();
@@ -184,16 +189,23 @@ impl ShellApp {
         cx: &mut Context<Self>,
     ) {
         let pct = reading.percentage();
+        let pending = self.volume_request;
         match (adjusted, self.volume_request) {
             (true, Some(pending)) if pending == pct => self.volume_request = None,
             (false, Some(pending)) if pending != pct => self.volume_request = None,
             _ => {}
         }
-        let changed = self
-            .device_state
-            .volumes()
-            .next()
+        let previous = self.device_state.volumes().next();
+        let changed = previous
             .is_some_and(|volume| volume.volume != pct || volume.is_muted() != reading.muted);
+        if !adjusted
+            && !changed
+            && previous.is_some()
+            && pending == self.volume_request
+            && self.volume_error.is_none()
+        {
+            return;
+        }
         self.device_state
             .set_volume("@DEFAULT_AUDIO_SINK@".to_owned(), pct);
         self.device_state

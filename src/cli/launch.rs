@@ -17,11 +17,11 @@ use super::{
     args::{Args, RunMode},
     print,
 };
+use crate::services::command_server::{CommandServer, Shutdown};
 use crate::ui::{greeter, harness, shell};
 use crate::{capture, services, theme};
 
-static COMMAND_WORKER: Mutex<Option<(std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>)>> =
-    Mutex::new(None);
+static COMMAND_WORKER: Mutex<Option<(Shutdown, std::thread::JoinHandle<()>)>> = Mutex::new(None);
 
 /// What the run modes reported by the time GPUI quit.
 pub(super) struct Outcome {
@@ -75,43 +75,58 @@ pub(super) fn launch(args: Args) -> Outcome {
                             }
                         }
                         RunMode::Normal => {
-                            // Own the shutdown sender and worker join handle before
-                            // asynchronous binding begins, so an immediate exit still
-                            // joins the worker.
+                            // Own the shutdown handle and worker join handle
+                            // before asynchronous binding begins, so an
+                            // immediate exit still joins the worker.
                             let (cmd_tx, cmd_rx) = async_channel::bounded(1);
-                            let (shutdown_tx, shutdown_rx) = std::sync::mpsc::channel::<()>();
-                            let worker = std::thread::Builder::new()
-                                .name(services::thread_name::COMMAND_SOCKET.into())
-                                .spawn(move || {
-                                    // While another rshell owns the socket, the worker
-                                    // waits for it here and keeps the command channel
-                                    // open.
-                                    match services::command_server::CommandServer::bind_when_free(
-                                        &shutdown_rx,
-                                    ) {
-                                        Ok(Some(server)) => {
-                                            if let Err(error) = server.serve(&cmd_tx, shutdown_rx) {
-                                                warn!("the command socket stopped: {error}");
+                            match Shutdown::pair() {
+                                Ok((shutdown, shutdown_signal)) => {
+                                    let worker = std::thread::Builder::new()
+                                        .name(services::thread_name::COMMAND_SOCKET.into())
+                                        .spawn(move || {
+                                            // While another rshell owns the
+                                            // socket, the worker waits for it
+                                            // here and keeps the command
+                                            // channel open.
+                                            match CommandServer::bind_when_free(&shutdown_signal) {
+                                                Ok(Some(server)) => {
+                                                    if let Err(error) =
+                                                        server.serve(&cmd_tx, shutdown_signal)
+                                                    {
+                                                        warn!(
+                                                            "the command socket stopped: {error}"
+                                                        );
+                                                    }
+                                                }
+                                                // The shell quit before the socket was free.
+                                                Ok(None) => {}
+                                                Err(error) => {
+                                                    warn!(
+                                                        "failed to open the command socket: {error}"
+                                                    );
+                                                }
                                             }
+                                        });
+                                    // Without the worker the command channel
+                                    // closes, as it does when the socket
+                                    // cannot bind.
+                                    match worker {
+                                        Ok(handle) => {
+                                            *COMMAND_WORKER
+                                                .lock()
+                                                .unwrap_or_else(PoisonError::into_inner) =
+                                                Some((shutdown, handle));
                                         }
-                                        // The shell quit before the socket was free.
-                                        Ok(None) => {}
                                         Err(error) => {
-                                            warn!("failed to open the command socket: {error}");
+                                            error!(
+                                                "failed to start the command socket thread: {error}"
+                                            );
                                         }
                                     }
-                                });
-                            // Without the worker the command channel closes, as it
-                            // does when the socket cannot bind.
-                            match worker {
-                                Ok(handle) => {
-                                    *COMMAND_WORKER
-                                        .lock()
-                                        .unwrap_or_else(PoisonError::into_inner) =
-                                        Some((shutdown_tx, handle));
                                 }
                                 Err(error) => {
-                                    error!("failed to start the command socket thread: {error}");
+                                    error!("failed to open the command shutdown socket: {error}");
+                                    drop(cmd_tx);
                                 }
                             }
                             shell::open_shell(cx, cmd_rx);
@@ -226,8 +241,8 @@ pub(super) fn launch(args: Args) -> Outcome {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .take();
-    if let Some((tx, handle)) = command_worker {
-        let _ = tx.send(());
+    if let Some((shutdown, handle)) = command_worker {
+        shutdown.request();
         let _ = handle.join();
     }
 

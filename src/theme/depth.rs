@@ -215,45 +215,62 @@ pub fn inset(outline: &[[f32; 2]], by: f32) -> Outline {
 /// Each layer is the shape moved down by the layer's offset and blurred by
 /// its σ, in the layer's colour. The contact layer lies over the key layer,
 /// and the shape itself is cut out of both.
-pub fn shadow_pixels(outline: &[[f32; 2]], size: [u32; 2], scale: f32, shadow: &Shadow) -> Vec<u8> {
+/// Stop between scanlines if the caller no longer needs this shadow.
+pub fn shadow_pixels(
+    outline: &[[f32; 2]],
+    size: [u32; 2],
+    scale: f32,
+    shadow: &Shadow,
+    needed: impl Fn() -> bool,
+) -> Option<Vec<u8>> {
+    needed().then_some(())?;
     let [width, height] = size.map(|side| side as usize);
-    let layer = |layer: ShadowLayer| {
-        let mut cover = coverage(outline, [width, height], scale, layer.y * scale);
-        blur(&mut cover, [width, height], layer.sigma * scale);
-        (cover, layer.color)
+    let layer = |layer: ShadowLayer| -> Option<_> {
+        let mut cover = coverage(outline, [width, height], scale, layer.y * scale, &needed)?;
+        blur(&mut cover, [width, height], layer.sigma * scale, &needed)?;
+        Some((cover, layer.color))
     };
-    let (key, key_color) = layer(shadow.key);
-    let (contact, contact_color) = layer(shadow.contact);
-    let shape = coverage(outline, [width, height], scale, 0.);
+    let (key, key_color) = layer(shadow.key)?;
+    let (contact, contact_color) = layer(shadow.contact)?;
+    let shape = coverage(outline, [width, height], scale, 0., &needed)?;
     let mut pixels = Vec::with_capacity(width * height * 4);
-    for index in 0..width * height {
-        let outside = 1. - shape[index];
-        let under = key[index] * f32::from(key_color.alpha) / 255.;
-        let over = contact[index] * f32::from(contact_color.alpha) / 255.;
-        let alpha = over + under * (1. - over);
-        let mix = |over_channel: u8, under_channel: u8| {
-            if alpha == 0. {
-                return 0;
-            }
-            let channel = (f32::from(over_channel) * over
-                + f32::from(under_channel) * under * (1. - over))
-                / alpha;
-            channel.round() as u8
-        };
-        pixels.extend([
-            mix(contact_color.red, key_color.red),
-            mix(contact_color.green, key_color.green),
-            mix(contact_color.blue, key_color.blue),
-            (alpha * outside * 255.).round() as u8,
-        ]);
+    for row in 0..height {
+        needed().then_some(())?;
+        for index in row * width..(row + 1) * width {
+            let outside = 1. - shape[index];
+            let under = key[index] * f32::from(key_color.alpha) / 255.;
+            let over = contact[index] * f32::from(contact_color.alpha) / 255.;
+            let alpha = over + under * (1. - over);
+            let mix = |over_channel: u8, under_channel: u8| {
+                if alpha == 0. {
+                    return 0;
+                }
+                let channel = (f32::from(over_channel) * over
+                    + f32::from(under_channel) * under * (1. - over))
+                    / alpha;
+                channel.round() as u8
+            };
+            pixels.extend([
+                mix(contact_color.red, key_color.red),
+                mix(contact_color.green, key_color.green),
+                mix(contact_color.blue, key_color.blue),
+                (alpha * outside * 255.).round() as u8,
+            ]);
+        }
     }
-    pixels
+    Some(pixels)
 }
 
 /// How much of each device px of a `size` surface the shape `outline` covers
 /// once it is scaled by `scale` and moved down by `down` device px: 0 to 1,
 /// row by row.
-fn coverage(outline: &[[f32; 2]], size: [usize; 2], scale: f32, down: f32) -> Vec<f32> {
+fn coverage(
+    outline: &[[f32; 2]],
+    size: [usize; 2],
+    scale: f32,
+    down: f32,
+    needed: &impl Fn() -> bool,
+) -> Option<Vec<f32>> {
     /// The scanlines that sample each row.
     const SAMPLES: usize = 4;
     let [width, height] = size;
@@ -265,6 +282,7 @@ fn coverage(outline: &[[f32; 2]], size: [usize; 2], scale: f32, down: f32) -> Ve
     let edges = || points.iter().zip(points.iter().cycle().skip(1));
     let mut crossings = Vec::new();
     for row in 0..height {
+        needed().then_some(())?;
         let cells = &mut cover[row * width..(row + 1) * width];
         for sample in 0..SAMPLES {
             let y = row as f32 + (sample as f32 + 0.5) / SAMPLES as f32;
@@ -287,30 +305,33 @@ fn coverage(outline: &[[f32; 2]], size: [usize; 2], scale: f32, down: f32) -> Ve
             }
         }
     }
-    cover
+    Some(cover)
 }
 
 /// Blur `cells` by a Gaussian of `sigma` device px, as three box blurs each
 /// way: the approximation SVG renderers use for `feGaussianBlur`, which is
 /// what drew the specimen sheets. Nothing lies beyond the surface.
-fn blur(cells: &mut [f32], size: [usize; 2], sigma: f32) {
+fn blur(cells: &mut [f32], size: [usize; 2], sigma: f32, needed: &impl Fn() -> bool) -> Option<()> {
     let [width, height] = size;
     if sigma <= 0. || width == 0 || height == 0 {
-        return;
+        return Some(());
     }
     let mut line = Vec::new();
     for radius in box_radii(sigma) {
         for row in cells.chunks_exact_mut(width) {
+            needed().then_some(())?;
             line.clear();
             line.extend_from_slice(row);
             box_blur(&line, row.iter_mut(), radius);
         }
         for column in 0..width {
+            needed().then_some(())?;
             line.clear();
             line.extend(cells.iter().skip(column).step_by(width));
             box_blur(&line, cells.iter_mut().skip(column).step_by(width), radius);
         }
     }
+    Some(())
 }
 
 /// The radii of the three boxes whose blurs add up to a Gaussian of `sigma`.
@@ -557,6 +578,23 @@ mod tests {
     }
 
     #[test]
+    fn test_theme_depth_shadow_pixels_stops_when_superseded() -> Result<()> {
+        // -- Setup & Fixtures
+        let frost = Meniscus::default().frost;
+        let checks = std::cell::Cell::new(0);
+        let needed = || {
+            checks.set(checks.get() + 1);
+            checks.get() < 12
+        };
+
+        // -- Exec & Check
+        assert!(shadow_pixels(&card(None).outline(), [32, 8], 1., &frost.shadow, needed).is_none());
+        assert_eq!(checks.get(), 12);
+        assert!(shadow_pixels(&[], [u32::MAX; 2], 1., &frost.shadow, || false).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn test_theme_depth_shadow_pixels_falls_below_the_card_and_never_under_it() -> Result<()> {
         // -- Setup & Fixtures
         let frost = Meniscus::default().frost;
@@ -564,7 +602,10 @@ mod tests {
         let (width, height) = (280, 204);
 
         // -- Exec
-        let pixels = shadow_pixels(&shape.outline(), [width, height], 1., &frost.shadow);
+        let pixels = shadow_pixels(&shape.outline(), [width, height], 1., &frost.shadow, || {
+            true
+        })
+        .ok_or("Should finish the shadow")?;
 
         // -- Check
         let width = width as usize;
@@ -606,8 +647,10 @@ mod tests {
         let shape = card(None).outline();
 
         // -- Exec
-        let single = shadow_pixels(&shape, [280, 204], 1., &frost.shadow);
-        let double = shadow_pixels(&shape, [560, 408], 2., &frost.shadow);
+        let single = shadow_pixels(&shape, [280, 204], 1., &frost.shadow, || true)
+            .ok_or("Should finish the shadow")?;
+        let double = shadow_pixels(&shape, [560, 408], 2., &frost.shadow, || true)
+            .ok_or("Should finish the shadow")?;
 
         // -- Check
         for (x, y) in [(140, 170), (20, 100), (140, 100), (250, 150)] {
@@ -631,7 +674,7 @@ mod tests {
             .collect();
 
         // -- Exec
-        blur(&mut cells, [side, side], 16.);
+        blur(&mut cells, [side, side], 16., &|| true).ok_or("Should finish the blur")?;
 
         // -- Check
         // Along the middle row, a Gaussian edge is half at the edge, 84% one

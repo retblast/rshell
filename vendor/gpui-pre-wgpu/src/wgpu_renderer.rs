@@ -1507,23 +1507,45 @@ impl WgpuRendererCore {
             origin: [0.; 2],
             size,
         };
-        if let Some(passes) = scene.projective_passes() {
-            return self.render_projective_passes(
+        let encoder = if let Some(layer) = scene.whole_scene_projection() {
+            let cropped = TargetRegion::cover(layer.source);
+            let source = self.projective_target(cropped.size, 0)?;
+            let mut encoder = self.render_ordinary(
+                scene,
+                &source,
+                cropped,
+                premultiplied_alpha,
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+            )?;
+            self.composite_projective_layer(
+                &mut encoder,
+                layer,
+                &source,
+                cropped,
+                target_view,
+                region,
+                wgpu::LoadOp::Clear(clear_color),
+            );
+            encoder
+        } else if let Some(passes) = scene.projective_passes() {
+            self.render_projective_passes(
                 &passes,
                 target_view,
                 region,
                 premultiplied_alpha,
                 clear_color,
                 0,
-            );
-        }
-        self.render_ordinary(
-            scene,
-            target_view,
-            region,
-            premultiplied_alpha,
-            wgpu::LoadOp::Clear(clear_color),
-        )
+            )?
+        } else {
+            self.render_ordinary(
+                scene,
+                target_view,
+                region,
+                premultiplied_alpha,
+                wgpu::LoadOp::Clear(clear_color),
+            )?
+        };
+        Ok(self.resources.queue.submit([encoder.finish()]))
     }
 
     fn render_ordinary(
@@ -1533,7 +1555,7 @@ impl WgpuRendererCore {
         region: TargetRegion,
         premultiplied_alpha: bool,
         load: wgpu::LoadOp<wgpu::Color>,
-    ) -> Result<wgpu::SubmissionIndex> {
+    ) -> Result<wgpu::CommandEncoder> {
         if !scene.paths.is_empty() {
             self.ensure_intermediate_textures(region.size);
         }
@@ -1585,30 +1607,29 @@ impl WgpuRendererCore {
         premultiplied_alpha: bool,
         clear: wgpu::Color,
         depth: usize,
-    ) -> Result<wgpu::SubmissionIndex> {
-        let mut submission = self.render_ordinary(
-            &Scene::default(),
-            target,
-            region,
-            premultiplied_alpha,
-            wgpu::LoadOp::Clear(clear),
-        )?;
+    ) -> Result<wgpu::CommandEncoder> {
+        // Clear each target on its first write. A separate empty frame would
+        // upload globals and submit a command buffer for every layer depth.
+        let mut pending: Option<wgpu::CommandEncoder> = None;
+        let mut load = wgpu::LoadOp::Clear(clear);
         for paint in passes {
-            submission = match paint {
-                ProjectivePass::Draw(scene) => self.render_ordinary(
-                    scene,
-                    target,
-                    region,
-                    premultiplied_alpha,
-                    wgpu::LoadOp::Load,
-                )?,
+            if matches!(paint, ProjectivePass::Composite(layer, _) if layer.source.is_empty()) {
+                continue;
+            }
+            // A sibling may overwrite the shared instance and uniform buffers.
+            // Submit before its uploads. A parent composite has its own uniform,
+            // so it can use the same encoder as the child it samples.
+            if let Some(encoder) = pending.take() {
+                self.resources.queue.submit([encoder.finish()]);
+            }
+            pending = Some(match paint {
+                ProjectivePass::Draw(scene) => {
+                    self.render_ordinary(scene, target, region, premultiplied_alpha, load)?
+                }
                 ProjectivePass::Composite(layer, children) => {
-                    if layer.source.is_empty() {
-                        continue;
-                    }
                     let cropped = TargetRegion::cover(layer.source);
                     let source = self.projective_target(cropped.size, depth)?;
-                    self.render_projective_passes(
+                    let mut encoder = self.render_projective_passes(
                         children,
                         &source,
                         cropped,
@@ -1616,11 +1637,27 @@ impl WgpuRendererCore {
                         wgpu::Color::TRANSPARENT,
                         depth + 1,
                     )?;
-                    self.composite_projective_layer(*layer, &source, cropped, target, region)
+                    self.composite_projective_layer(
+                        &mut encoder,
+                        *layer,
+                        &source,
+                        cropped,
+                        target,
+                        region,
+                        load,
+                    );
+                    encoder
                 }
-            };
+            });
+            load = wgpu::LoadOp::Load;
         }
-        Ok(submission)
+        match pending {
+            Some(encoder) => Ok(encoder),
+            // Empty layers can reuse a texture that still contains a sibling.
+            None => {
+                self.render_ordinary(&Scene::default(), target, region, premultiplied_alpha, load)
+            }
+        }
     }
 
     fn projective_target(
@@ -1678,12 +1715,14 @@ impl WgpuRendererCore {
 
     fn composite_projective_layer(
         &mut self,
+        encoder: &mut wgpu::CommandEncoder,
         layer: ProjectiveLayer,
         source: &wgpu::TextureView,
         source_region: TargetRegion,
         target: &wgpu::TextureView,
         target_region: TargetRegion,
-    ) -> wgpu::SubmissionIndex {
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) {
         let resources = &mut self.resources;
         let device = &resources.device;
         let pipeline = resources.projective_pipeline.get_or_insert_with(|| {
@@ -1765,26 +1804,26 @@ impl WgpuRendererCore {
         let right = (clip.right().0 - x).ceil().clamp(0., viewport[0]) as u32;
         let top = (clip.top().0 - y).floor().clamp(0., viewport[1]) as u32;
         let bottom = (clip.bottom().0 - y).ceil().clamp(0., viewport[1]) as u32;
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        if right > left && bottom > top {
+        {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: target,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
+                        load,
                         store: wgpu::StoreOp::Store,
                     },
                 })],
                 ..Default::default()
             });
-            pass.set_scissor_rect(left, top, right - left, bottom - top);
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &bindings, &[]);
-            pass.draw(0..4, 0..1);
+            if right > left && bottom > top {
+                pass.set_scissor_rect(left, top, right - left, bottom - top);
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &bindings, &[]);
+                pass.draw(0..4, 0..1);
+            }
         }
-        resources.queue.submit([encoder.finish()])
     }
 
     fn record_frame(
@@ -1792,7 +1831,7 @@ impl WgpuRendererCore {
         scene: &Scene,
         frame_view: &wgpu::TextureView,
         load: wgpu::LoadOp<wgpu::Color>,
-    ) -> Result<wgpu::SubmissionIndex> {
+    ) -> Result<wgpu::CommandEncoder> {
         let mut instance_offset = 0;
         let instance_bindings = self
             .write_instances(scene, &mut instance_offset)
@@ -1928,11 +1967,7 @@ impl WgpuRendererCore {
             }
         }
 
-        let submission = self
-            .resources()
-            .queue
-            .submit(std::iter::once(encoder.finish()));
-        Ok(submission)
+        Ok(encoder)
     }
 
     fn write_instances(

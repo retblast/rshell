@@ -838,7 +838,7 @@ impl RimLight {
             return;
         }
         let inset = depth::inset(outline, width);
-        let mut paths: [PathBuilder; LEVELS] = std::array::from_fn(|_| PathBuilder::fill());
+        let mut paths: [Option<gpui_kit::Path<Pixels>>; LEVELS] = std::array::from_fn(|_| None);
         let point_at =
             |a: [f32; 2], b: [f32; 2], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         for (index, &a) in outline.iter().enumerate() {
@@ -863,11 +863,17 @@ impl RimLight {
                     inner(from),
                 ];
                 let polygon = polygon.map(|[x, y]| self.origin + point(px(x), px(y)));
-                paths[level - 1].add_polygon(&polygon, true);
+                // Every strip is already a quad. Avoid a general polygon
+                // tessellation pass for each light level on every frame.
+                let [a, b, c, d] = polygon;
+                let path = paths[level - 1].get_or_insert_with(|| gpui_kit::Path::new(a));
+                let fill = point(0., 1.);
+                path.push_triangle((a, b, c), (fill, fill, fill));
+                path.push_triangle((a, c, d), (fill, fill, fill));
             }
         }
         for (index, path) in paths.into_iter().enumerate() {
-            if let Ok(path) = path.build() {
+            if let Some(path) = path {
                 window.paint_path(
                     path,
                     Rgba {
@@ -1032,44 +1038,14 @@ pub(super) fn paint_soft_light(
     reach: [f32; 2],
     color: Rgba,
 ) {
-    const SIDES: usize = 48;
-    const BANDS: u8 = 12;
-    static DIRECTIONS: std::sync::LazyLock<[(f32, f32); SIDES]> = std::sync::LazyLock::new(|| {
-        std::array::from_fn(|index| (std::f32::consts::TAU * index as f32 / SIDES as f32).sin_cos())
-    });
     let width = f32::from(bounds.size.width);
     let height = f32::from(bounds.size.height);
-    if color.a <= 0. || width <= 0. || height <= 0. {
+    if color.a <= 0. || width <= 0. || height <= 0. || reach[0] <= 0. || reach[1] <= 0. {
         return;
     }
-    let [x, y] = position;
-    let center = [x * width, y * height];
+    let light = Background::radial_light(color, position, [reach[0] / width, reach[1] / height]);
     let corner = radius.min(width.min(height) / 2.);
-    let mut clear = 1.;
-    for ring in (1..=BANDS).rev() {
-        let share = f32::from(ring) / f32::from(BANDS);
-        let target = 1. - color.a * (1. - share * 0.94).powi(2);
-        let alpha = 1. - target / clear;
-        clear = target;
-        let points = DIRECTIONS.map(|(sin, cos)| {
-            let x = (center[0] + cos * reach[0] * share).clamp(0., width);
-            let y = (center[1] + sin * reach[1] * share).clamp(0., height);
-            let cx = x.clamp(corner, width - corner);
-            let cy = y.clamp(corner, height - corner);
-            let distance = (x - cx).hypot(y - cy);
-            if distance > corner {
-                [
-                    cx + (x - cx) * corner / distance,
-                    cy + (y - cy) * corner / distance,
-                ]
-            } else {
-                [x, y]
-            }
-        });
-        if let Ok(path) = outline_path(bounds.origin, &points, PathBuilder::fill()) {
-            window.paint_path(path, Rgba { a: alpha, ..color });
-        }
-    }
+    window.paint_quad(gpui_kit::fill(bounds, light).corner_radii(px(corner)));
 }
 
 /// The depth of one frost card: its two-stage shadow, its tint, its inner
@@ -1081,7 +1057,13 @@ pub(super) fn paint_soft_light(
 #[derive(Default)]
 pub struct FrostDepth {
     pub(crate) light: SurfaceLight,
-    shadow: Option<(ShadowKey, Arc<RenderImage>)>,
+    shadow: Option<CachedShadow>,
+}
+
+struct CachedShadow {
+    key: ShadowKey,
+    lifetime: Arc<()>,
+    image: Rc<RefCell<Option<Arc<RenderImage>>>>,
 }
 
 /// What a shadow's image was drawn from.
@@ -1110,18 +1092,19 @@ impl FrostDepth {
     ///
     /// The shadow and reflection stay under reduced transparency. High
     /// contrast uses a solid 1 px edge (§2.4).
-    pub fn element(
+    pub fn element<V: 'static>(
         &mut self,
-        card: Card,
-        surface: Size<Pixels>,
+        geometry: (Card, Size<Pixels>),
         tokens: &Tokens,
         window: &mut Window,
         press: Option<Rc<Cell<controls::PressVisual>>>,
         refraction: Option<Arc<RenderImage>>,
-    ) -> impl IntoElement + use<> {
+        cx: &mut gpui_kit::Context<V>,
+    ) -> impl IntoElement + use<V> {
+        let (card, surface) = geometry;
         let frost = tokens.meniscus().frost;
         let outline = card.outline();
-        let shadow = self.shadow(card, &outline, surface, &frost.shadow, window);
+        let shadow = self.shadow(card, surface, frost.shadow, window, cx);
         let (tint, _, _) = frost_palette(tokens);
         let high_contrast = tokens.preferences().high_contrast;
         let feather_edge =
@@ -1238,13 +1221,13 @@ impl FrostDepth {
     /// The image of the shadow `card` casts on its surface, drawn again only
     /// when the card, the surface, the scale, or the shadow tokens change.
     /// `None` when the surface leaves the card no room for one.
-    fn shadow(
+    fn shadow<V: 'static>(
         &mut self,
         card: Card,
-        outline: &[[f32; 2]],
         surface: Size<Pixels>,
-        shadow: &Shadow,
+        shadow: Shadow,
         window: &mut Window,
+        cx: &mut gpui_kit::Context<V>,
     ) -> Option<Arc<RenderImage>> {
         let (wide, tall) = (f32::from(surface.width), f32::from(surface.height));
         let room = card.left > 0.
@@ -1263,26 +1246,52 @@ impl FrostDepth {
             scale,
             layers: [shadow.key, shadow.contact].map(|layer| (layer.sigma, layer.y, layer.color)),
         };
-        if let Some((drawn, image)) = &self.shadow
-            && *drawn == key
+        if let Some(cached) = &self.shadow
+            && cached.key == key
         {
-            return Some(image.clone());
+            return cached.image.borrow().clone();
         }
         self.forget(window);
-        let mut pixels = depth::shadow_pixels(outline, size, scale, shadow);
-        // GPUI uploads render image bytes as BGRA.
-        for pixel in pixels.as_chunks_mut::<4>().0 {
-            pixel.swap(0, 2);
-        }
-        let image = image::RgbaImage::from_raw(size[0], size[1], pixels)?;
-        let image = Arc::new(RenderImage::new(vec![image::Frame::new(image)]));
-        self.shadow = Some((key, image.clone()));
-        Some(image)
+        // Blur and convert pixels on a worker. A resize or close drops the
+        // cache slot, so a late result cannot replace a newer shadow.
+        let image = Rc::new(RefCell::new(None));
+        let slot = Rc::downgrade(&image);
+        let cached = CachedShadow {
+            key,
+            image,
+            lifetime: Arc::new(()),
+        };
+        let lifetime = Arc::downgrade(&cached.lifetime);
+        let job = cx.background_executor().spawn(async move {
+            let needed = || lifetime.strong_count() != 0;
+            let mut pixels = depth::shadow_pixels(&card.outline(), size, scale, &shadow, needed)?;
+            for row in pixels.chunks_exact_mut(size[0] as usize * 4) {
+                needed().then_some(())?;
+                for pixel in row.as_chunks_mut::<4>().0 {
+                    pixel.swap(0, 2);
+                }
+            }
+            image::RgbaImage::from_raw(size[0], size[1], pixels)
+                .map(|pixels| Arc::new(RenderImage::new(vec![image::Frame::new(pixels)])))
+        });
+        cx.spawn(async move |view, cx| {
+            if let Some(result) = job.await
+                && let Some(slot) = slot.upgrade()
+            {
+                *slot.borrow_mut() = Some(result);
+                let _ = view.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .detach();
+        self.shadow = Some(cached);
+        None
     }
 
     /// Release the image of a shadow that is no longer drawn.
     fn forget(&mut self, window: &mut Window) {
-        if let Some((_, image)) = self.shadow.take() {
+        if let Some(cached) = self.shadow.take()
+            && let Some(image) = cached.image.borrow_mut().take()
+        {
             let _ = window.drop_image(image);
         }
     }

@@ -117,6 +117,30 @@ impl Scene {
         result
     }
 
+    /// Return the transform when one group covers every primitive. The renderer
+    /// can use the finished batches directly instead of rebuilding a subscene.
+    pub fn whole_scene_projection(&self) -> Option<ProjectiveLayer> {
+        if !self.has_projective_layers {
+            return None;
+        }
+        let mut layer = None;
+        let mut inside = false;
+        let mut drew = false;
+        for operation in &self.paint_operations {
+            match operation {
+                PaintOperation::StartProjectiveLayer(group) if layer.is_none() => {
+                    layer = Some(*group);
+                    inside = true;
+                }
+                PaintOperation::EndProjectiveLayer if inside => inside = false,
+                PaintOperation::Primitive(_) if inside => drew = true,
+                PaintOperation::StartLayer(_) | PaintOperation::EndLayer => {}
+                _ => return None,
+            }
+        }
+        layer.filter(|group| drew && !inside && !group.source.is_empty())
+    }
+
     /// Partition a frame into ordered passes for a projective compositor.
     /// Ordinary frames take the original renderer path without making a copy.
     pub fn projective_passes(&self) -> Option<Vec<ProjectivePass>> {

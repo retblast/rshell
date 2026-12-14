@@ -456,7 +456,8 @@ pub(in crate::ui) fn render_sensor_trigger(
             tokens,
         ))
         .children(
-            sensor_indicators(&shell.sensors).map(|label| controls::press_content(label, tokens)),
+            sensor_indicators(shell.sensors.read(cx))
+                .map(|label| controls::press_content(label, tokens)),
         );
     emerge::bar_trigger(
         "sensor-menu-fade",
@@ -2375,7 +2376,7 @@ impl Render for SystemMenu {
             Vec::new()
         };
         let sensor_panel = showing_sensors
-            .then(|| Self::sensor_readings(&self.scrolls.sensors, &shell.sensors, &tokens));
+            .then(|| Self::sensor_readings(&self.scrolls.sensors, shell.sensors.read(cx), &tokens));
         let showing_clipboard = self.clipboard.is_some();
         let content = div()
             .id("system-menu-dialog")

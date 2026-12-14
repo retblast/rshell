@@ -136,6 +136,7 @@ struct Background {
     // 1u is LinearGradient
     // 2u is PatternSlash
     // 3u is Checkerboard
+    // 4u is RadialLight
     tag: u32,
     // 0u is sRGB linear color
     // 1u is Oklab color
@@ -406,7 +407,7 @@ fn prepare_gradient_color(tag: u32, color_space: u32,
     solid: Hsla, colors: array<LinearColorStop, 2>) -> GradientColor {
     var result = GradientColor();
 
-    if (tag == 0u || tag == 2u || tag == 3u) {
+    if (tag == 0u || tag == 2u || tag == 3u || tag == 4u) {
         result.solid = hsla_to_rgba(solid);
     } else if (tag == 1u) {
         // The hsla_to_rgba is returns a linear sRGB color
@@ -436,6 +437,19 @@ fn gradient_color(background: Background, position: vec2<f32>, bounds: Bounds,
     switch (background.tag) {
         default: {
             return solid_color;
+        }
+        case 4u: {
+            // Match the twelve nested ellipses from the CPU light painter.
+            // See Background::radial_light for the two axis parameters.
+            let x = background.colors[0];
+            let y = background.colors[1];
+            let uv = (position - bounds.origin) / bounds.size;
+            let radii = max(vec2<f32>(x.percentage, y.percentage), vec2<f32>(0.00001));
+            let distance = length((uv - vec2<f32>(x.color.h, y.color.h)) / radii);
+            let band = max(1.0, ceil(distance * 12.0)) / 12.0;
+            let strength = saturate(1.0 - band * 0.94);
+            background_color = solid_color;
+            background_color.a *= strength * strength;
         }
         case 1u: {
             // Linear gradient background.
