@@ -65,3 +65,30 @@ To inspect submission cadence, run an isolated shell with
 `get_layer_surface`. Count buffer attachments for that ID during motion,
 then again after it settles. A buffer submission does not establish physical
 presentation time. Disable tracing for CPU comparisons.
+
+## Compare continuous panel tilt
+
+Build both revisions with the same release profile. Use a separate nested
+session for each binary. Open the system menu in both and let it settle.
+Alternate the order of the two runs for each pair. Compare at least four
+pairs with the same output, pointer path and duration. Record process CPU,
+UI thread CPU and GPU render time. Repeat with Wayland tracing enabled to
+compare median and 95th percentile buffer intervals. Exclude the first and
+last half second of motion and keep the input rate separate from the output
+refresh rate. Check both the tilted and released panel in each session.
+
+A frame with one projection around all its primitives can use the original
+sorted scene. The renderer clears the offscreen target on its first draw
+and records the transform in the same command encoder. Mixed or nested
+groups still split into ordered passes. The renderer submits each sibling
+before another draw can overwrite its shared buffers. The panel lighting
+and content stay live on each frame.
+
+Run the ignored GPU tests with a headless WGPU adapter to check clipping,
+target reuse, paint order and fractional scale.
+
+```sh
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DISPLAY \
+    -u HYPRLAND_INSTANCE_SIGNATURE -u DBUS_SESSION_BUS_ADDRESS \
+    cargo test --locked --test tests_projective_renderer -- --ignored --test-threads=1
+```

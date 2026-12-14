@@ -139,6 +139,7 @@ mod tests_projective_renderer {
                 paint,
             )?;
             captured.finish();
+            assert!(captured.whole_scene_projection().is_some());
             let cropped = renderer.render_scene_to_image(&captured, viewport)?;
             assert_pixel(&cropped, (21. * scale) as u32, (17. * scale) as u32, RED);
             assert_eq!(cropped, reference);
@@ -202,6 +203,100 @@ mod tests_projective_renderer {
         assert!(
             matches!(nested.as_slice(), [ProjectivePass::Draw(scene)] if scene.quads.len() == 1)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn test_tests_projective_renderer_whole_scene_projection_requires_one_group() -> TestResult<()>
+    {
+        // -- Setup & Fixtures
+        let mark = solid_quad(0., 0., 32., 32., gpui::red());
+        let layer = ProjectiveLayer {
+            source: mark.bounds,
+            origin: mark.bounds.center(),
+            clip: mark.content_mask,
+            transform: gpui::ProjectiveTransform {
+                perspective: gpui::px(180.),
+                recession: gpui::px(4.),
+                rotate_x: gpui::Radians(0.1),
+                rotate_y: gpui::Radians(0.2),
+            },
+            scale_factor: 1.,
+        };
+        let mut scene = Scene::default();
+
+        // -- Exec & Check
+        scene.push_layer(mark.bounds);
+        scene.with_projective_layer(layer, |scene| scene.insert_primitive(mark));
+        scene.pop_layer();
+        scene.finish();
+        assert!(scene.whole_scene_projection().is_some());
+
+        let mut replay = Scene::default();
+        replay.replay(0..scene.len(), &scene);
+        assert!(replay.whole_scene_projection().is_some());
+        replay.insert_primitive(mark);
+        assert!(replay.whole_scene_projection().is_none());
+        replay.clear();
+        replay.insert_primitive(mark);
+        replay.replay(0..scene.len(), &scene);
+        assert!(replay.whole_scene_projection().is_none());
+        replay.clear();
+        replay.with_projective_layer(layer, |inner| inner.replay(0..scene.len(), &scene));
+        assert!(replay.whole_scene_projection().is_none());
+        replay.clear();
+        replay.replay(0..scene.len(), &scene);
+        replay.replay(0..scene.len(), &scene);
+        assert!(replay.whole_scene_projection().is_none());
+        replay.clear();
+        replay.with_projective_layer(layer, |_| {});
+        assert!(replay.whole_scene_projection().is_none());
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a usable headless WGPU adapter"]
+    fn test_tests_projective_renderer_first_composite_clears_reused_targets() -> TestResult<()> {
+        // -- Setup & Fixtures
+        let mut renderer = WgpuHeadlessRenderer::new()?;
+        let mark = solid_quad(0., 0., 32., 32., gpui::red());
+        let layer = ProjectiveLayer {
+            source: mark.bounds,
+            origin: mark.bounds.center(),
+            clip: mark.content_mask,
+            transform: gpui::ProjectiveTransform {
+                perspective: gpui::px(180.),
+                recession: gpui::px(0.),
+                rotate_x: gpui::Radians(0.),
+                rotate_y: gpui::Radians(0.),
+            },
+            scale_factor: 1.,
+        };
+
+        // -- Exec
+        for visible in [true, false, true] {
+            let mut scene = Scene::default();
+            let mut child = layer;
+            if !visible {
+                child.clip.bounds.size.width = 0.0.into();
+            }
+            scene.with_projective_layer(layer, |scene| {
+                scene.with_projective_layer(child, |scene| scene.insert_primitive(mark));
+                scene.insert_primitive(solid_quad(0., 0., 8., 8., gpui::blue()));
+            });
+            // The sibling reuses the same texture and shared instance buffers.
+            // Its transparent area must preserve the first composite.
+            scene.with_projective_layer(layer, |scene| {
+                scene.insert_primitive(solid_quad(24., 24., 8., 8., gpui::green()));
+            });
+            scene.finish();
+            let image = renderer.render_scene_to_image(&scene, device_size(32, 32))?;
+
+            // -- Check
+            assert_pixel(&image, 4, 4, BLUE);
+            assert_pixel(&image, 28, 28, [0, 128, 0, 255]);
+            assert_pixel(&image, 16, 16, if visible { RED } else { [0, 0, 0, 255] });
+        }
         Ok(())
     }
 
