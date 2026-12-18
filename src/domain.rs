@@ -520,6 +520,11 @@ impl ShellState {
         if self.float_mode.is_owned_by(id) {
             self.float_mode.clear();
         }
+        for output in self.outputs.values_mut() {
+            if output.gaming_slot == Some(id) {
+                output.gaming_slot = None;
+            }
+        }
         self.clear_focus_if_window_gone();
         true
     }
@@ -878,6 +883,31 @@ mod tests {
         assert_eq!(state.window_count(), 0);
         assert_eq!(state.focused_window(), None);
         assert_eq!(state.float_mode_owner(), None);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_domain_remove_workspace_clears_gaming_slots_that_point_at_it() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        let workspace = Workspace::new(WorkspaceId::new(1), 1);
+        state.add_workspace(workspace.clone());
+        let output =
+            Output::new(OutputIdentity::new("output-a")).with_gaming_slot(Some(workspace.id()));
+        state.add_output(output);
+
+        // -- Exec
+        assert!(state.remove_workspace(workspace.id()));
+
+        // -- Check
+        assert!(!state.gaming_over(workspace.id()));
+        assert_eq!(
+            state
+                .output(&OutputIdentity::new("output-a"))
+                .map(Output::gaming_slot),
+            Some(None)
+        );
 
         Ok(())
     }
