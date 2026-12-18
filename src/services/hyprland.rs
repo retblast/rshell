@@ -552,7 +552,7 @@ impl Monitor {
             height: raw.height,
             scale: raw.scale,
             active_workspace: valid_workspace_id(raw.active_workspace.id),
-            gaming_open: raw.special_workspace.address == "special:gaming",
+            gaming_open: raw.special_workspace.name == "special:gaming",
         })
     }
 }
@@ -1565,7 +1565,7 @@ struct RawMonitor {
 #[derive(Debug, Default, Deserialize)]
 struct RawSpecialWorkspace {
     #[serde(default)]
-    address: String,
+    name: String,
 }
 
 fn default_scale() -> f64 {
@@ -2094,19 +2094,14 @@ mod tests {
     }
 
     #[test]
-    fn test_services_hyprland_monitor_from_raw_takes_gaming_from_the_special_address() -> Result<()>
-    {
+    fn test_services_hyprland_monitor_from_raw_takes_gaming_from_the_special_name() -> Result<()> {
         // -- Exec & Check
         for (special, gaming_open) in [
-            (
-                r#"{"address":"special:gaming","id":-99,"name":"gaming"}"#,
-                true,
-            ),
-            (
-                r#"{"address":"special:notes","id":-98,"name":"gaming"}"#,
-                false,
-            ),
-            (r#"{"address":"","id":0,"name":""}"#, false),
+            (r#"{"id":-99,"name":"special:gaming"}"#, true),
+            (r#"{"id":-98,"name":"special:notes"}"#, false),
+            (r#"{"id":-99,"name":"gaming"}"#, false),
+            (r#"{"id":0,"name":""}"#, false),
+            (r"{}", false),
         ] {
             let raw = serde_json::from_str(&format!(
                 r#"{{"name":"HDMI-A-1","activeWorkspace":{{"id":3,"name":"three"}},"specialWorkspace":{special}}}"#

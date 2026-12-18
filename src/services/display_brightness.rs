@@ -128,9 +128,22 @@ impl DisplayBrightness {
         {
             if let Some(software) = &mut self.software
                 && !software.disconnected()
-                && software.read(output)? < 100
             {
-                software.set(output, 100)?;
+                // The software dimmer is optional here. A failure to read
+                // or reset it must not take the HDR path down with it.
+                match software.read(output) {
+                    Ok(level) if level < 100 => {
+                        if let Err(error) = software.set(output, 100) {
+                            log::warn!(
+                                "could not reset the software brightness for {output}: {error}"
+                            );
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        log::warn!("could not read the software brightness for {output}: {error}");
+                    }
+                }
             }
             let nits = match operation.target(hdr_percent(nits)) {
                 Some(percent) if percent != hdr_percent(nits) => set_hdr_level(
