@@ -1,0 +1,1234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Meniscus — Design Critique &amp; Interactive Evaluation</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Syne:wght@700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #123b52;
+      --bg-stage: #16425b;
+      --bg-glow-center: #477685;
+      --bg-glow-edge: #254d64;
+
+      --ink-headline: #f2ffff;
+      --ink-nav: #eef8f9;
+      --ink-body: #bcdae2;
+      --ink-muted: #bfdce3;
+      --ink-dark: #254454;
+      --ink-darker: #103547;
+      --ink-icon: #284858;
+
+      --glass-top: rgba(131, 164, 179, 0.86);
+      --glass-bottom: rgba(86, 126, 145, 0.86);
+      --glass-border: rgba(183, 208, 220, 0.55);
+      --glass-highlight: rgba(255, 255, 255, 0.34);
+      --glass-head: rgba(128, 165, 182, 0.84);
+
+      --btn-fill: #c9e5ef;
+      --btn-ink: #173d50;
+      --chip-fill: rgba(213, 228, 233, 0.62);
+      --chip-ink: #244351;
+      --danger-fill: #f8d2d1;
+      --danger-ink: #9f4946;
+
+      --slider-top: #4ba9ff;
+      --slider-bottom: #0774e8;
+      --slider-track: rgba(54, 86, 104, 0.28);
+
+      --shadow-glass: 0 12px 24px rgba(6, 44, 66, 0.33);
+      --shadow-btn: 0 3px 6px rgba(6, 44, 66, 0.28);
+      --shadow-track: inset 0 1px 2px rgba(6, 44, 66, 0.28), 0 1px 0 rgba(255, 255, 255, 0.35);
+
+      --radius-panel: 20px;
+      --radius-inner: 14px;
+      --radius-btn: 9px;
+      --radius-chip: 8px;
+      --radius-pill: 999px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      background-color: var(--bg-deep);
+      color: var(--ink-body);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      scroll-behavior: smooth;
+    }
+
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse 85% 65% at 50% 18%, rgba(71, 118, 133, 0.52) 0%, rgba(37, 77, 100, 0.25) 55%, rgba(18, 59, 82, 0) 100%),
+        linear-gradient(180deg, #16425b 0%, #123b52 55%, #0e3145 100%);
+      position: relative;
+      overflow-x: hidden;
+    }
+
+    /* Full-bleed contour wallpaper */
+    .contour-bg {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.72;
+    }
+
+    .page-shell {
+      position: relative;
+      z-index: 1;
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 28px 32px 84px;
+    }
+
+    /* Top header */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding-bottom: 28px;
+      border-bottom: 1px solid rgba(183, 208, 220, 0.16);
+      margin-bottom: 36px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink-nav);
+      text-decoration: none;
+    }
+
+    .brand-name {
+      font-family: 'Syne', sans-serif;
+      font-weight: 700;
+      font-size: 22px;
+      letter-spacing: -0.6px;
+      color: var(--ink-nav);
+    }
+
+    .brand-tag {
+      font-size: 12px;
+      color: var(--ink-body);
+      padding: 4px 10px;
+      border-radius: var(--radius-chip);
+      background: rgba(131, 164, 179, 0.18);
+      border: 1px solid rgba(183, 208, 220, 0.24);
+      margin-left: 6px;
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--ink-muted);
+    }
+
+    .verdict-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: var(--radius-btn);
+      background: var(--btn-fill);
+      color: var(--btn-ink);
+      font-weight: 500;
+      font-size: 12px;
+      box-shadow: var(--shadow-btn);
+    }
+
+    /* Intro */
+    .intro {
+      max-width: 780px;
+      margin-bottom: 36px;
+    }
+
+    .intro h1 {
+      font-size: clamp(32px, 4vw, 46px);
+      font-weight: 400;
+      line-height: 1.08;
+      letter-spacing: -1.4px;
+      color: var(--ink-headline);
+      margin-bottom: 14px;
+    }
+
+    .intro p {
+      font-size: 16px;
+      line-height: 1.55;
+      color: var(--ink-body);
+    }
+
+    /* Main split workbench */
+    .workbench {
+      display: grid;
+      grid-template-columns: 430px minmax(0, 1fr);
+      gap: 40px;
+      align-items: start;
+    }
+
+    /* Left column: Live interactive Meniscus specimen */
+    .specimen-col {
+      position: sticky;
+      top: 24px;
+    }
+
+    .specimen-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .specimen-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-nav);
+      letter-spacing: 0.01em;
+    }
+
+    .specimen-hint {
+      font-size: 11px;
+      color: var(--ink-muted);
+      opacity: 0.85;
+    }
+
+    .specimen-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      perspective: 900px;
+    }
+
+    /* Meniscus Glass Panel with pointer-tracked rim highlight */
+    .m-panel {
+      position: relative;
+      border-radius: var(--radius-panel);
+      background: linear-gradient(180deg, var(--glass-top) 0%, var(--glass-bottom) 100%);
+      backdrop-filter: blur(18px) saturate(135%);
+      -webkit-backdrop-filter: blur(18px) saturate(135%);
+      box-shadow:
+        var(--shadow-glass),
+        inset 0 1px 0 var(--glass-highlight);
+      color: var(--ink-dark);
+      overflow: hidden;
+      transition: box-shadow 220ms ease;
+      --mx: 50%;
+      --my: 50%;
+      --rim-opacity: 0;
+    }
+
+    /* Subtle base border */
+    .m-panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(183, 208, 220, 0.25));
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Cursor-following rim light */
+    .m-panel::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.5px;
+      background: radial-gradient(
+        180px circle at var(--mx) var(--my),
+        rgba(255, 255, 255, 0.95) 0%,
+        rgba(214, 240, 250, 0.55) 38%,
+        rgba(255, 255, 255, 0) 75%
+      );
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      opacity: var(--rim-opacity);
+      transition: opacity 220ms ease;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    /* Soften nearby rim when a child button is hovered */
+    .m-panel.btn-focused::after {
+      opacity: calc(var(--rim-opacity) * 0.32);
+    }
+
+    /* Top bar panel */
+    .m-topbar {
+      border-radius: 12px;
+      padding: 7px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      background: linear-gradient(180deg, rgba(164, 192, 204, 0.88), rgba(128, 165, 182, 0.86));
+    }
+
+    .m-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .m-tab {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-dark);
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      transition: background 160ms ease, color 160ms ease;
+    }
+
+    .m-tab.active {
+      background: #e3ebee;
+      color: #244351;
+      box-shadow: 0 1px 2px rgba(6, 44, 66, 0.16);
+    }
+
+    .m-clock {
+      font-weight: 500;
+      color: var(--ink-dark);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .m-status-links {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--ink-dark);
+    }
+
+    .m-status-links span:first-child {
+      font-weight: 600;
+    }
+
+    /* System menu panel */
+    .m-system {
+      padding: 16px 18px 18px;
+    }
+
+    .m-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    .m-panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-darker);
+    }
+
+    .m-icon-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--ink-icon);
+    }
+
+    .m-icon-btn {
+      width: 22px;
+      height: 22px;
+      border: none;
+      background: transparent;
+      color: inherit;
+      display: grid;
+      place-items: center;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 140ms ease;
+    }
+
+    .m-icon-btn:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    .m-inner-card {
+      background: rgba(232, 242, 246, 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      border-radius: var(--radius-inner);
+      padding: 12px 14px;
+      margin-bottom: 10px;
+    }
+
+    .m-slider-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--ink-darker);
+      margin-bottom: 10px;
+    }
+
+    .m-slider-val {
+      font-variant-numeric: tabular-nums;
+      font-weight: 500;
+    }
+
+    /* Custom slider with blue vertical gradient & small track shadow */
+    .m-slider-wrap {
+      position: relative;
+      height: 18px;
+      display: flex;
+      align-items: center;
+    }
+
+    .m-slider-track {
+      position: relative;
+      width: 100%;
+      height: 6px;
+      border-radius: var(--radius-pill);
+      background: var(--slider-track);
+      box-shadow: var(--shadow-track);
+      overflow: hidden;
+    }
+
+    .m-slider-fill {
+      height: 100%;
+      border-radius: var(--radius-pill);
+      background: linear-gradient(180deg, var(--slider-top) 0%, var(--slider-bottom) 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      width: 50%;
+    }
+
+    .m-slider-input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      cursor: pointer;
+      margin: 0;
+      z-index: 2;
+    }
+
+    .m-slider-thumb {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e4eef2 100%);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 2px 5px rgba(6, 44, 66, 0.35);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    .m-actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-top: 14px;
+    }
+
+    /* Interactive Meniscus button: concentrated hover light, 3D dip on press, sweeping highlight */
+    .m-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: var(--radius-pill);
+      border: 1px solid rgba(255, 255, 255, 0.55);
+      background: linear-gradient(180deg, rgba(226, 241, 247, 0.92), rgba(196, 224, 235, 0.88));
+      color: var(--ink-darker);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(6, 44, 66, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+      transform-style: preserve-3d;
+      transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease, filter 180ms ease;
+      --bx: 50%;
+      --by: 50%;
+    }
+
+    .m-btn::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background: radial-gradient(
+        90px circle at var(--bx) var(--by),
+        rgba(255, 255, 255, 0.85) 0%,
+        rgba(255, 255, 255, 0) 70%
+      );
+      opacity: 0;
+      transition: opacity 180ms ease;
+      pointer-events: none;
+    }
+
+    .m-btn:hover::before {
+      opacity: 1;
+    }
+
+    .m-btn:hover {
+      box-shadow: 0 4px 12px rgba(6, 44, 66, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.7);
+    }
+
+    .m-btn .sweep {
+      position: absolute;
+      top: -40%;
+      left: var(--sweep-start, 20%);
+      width: 48%;
+      height: 180%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+      transform: skewX(-22deg) translateX(-120%);
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    .m-btn.sweeping .sweep {
+      animation: faceSweep 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes faceSweep {
+      0% { opacity: 0.95; transform: skewX(-22deg) translateX(-40%); }
+      100% { opacity: 0; transform: skewX(-22deg) translateX(220%); }
+    }
+
+    .m-btn-danger {
+      background: linear-gradient(180deg, #fae0df, #f5c6c5);
+      color: var(--danger-ink);
+      border-color: rgba(255, 232, 232, 0.75);
+    }
+
+    /* Wallpaper panel */
+    .m-wallpaper {
+      padding: 16px 18px 18px;
+    }
+
+    .m-segmented {
+      position: relative;
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 3px;
+      border-radius: 10px;
+      background: rgba(54, 86, 104, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      margin-bottom: 14px;
+      min-width: 176px;
+    }
+
+    .m-seg-pill {
+      position: absolute;
+      top: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      height: calc(100% - 6px);
+      border-radius: 7px;
+      background: #f4f9fb;
+      box-shadow: 0 2px 6px rgba(6, 44, 66, 0.18);
+      transition: transform 240ms cubic-bezier(0.25, 1, 0.5, 1);
+      pointer-events: none;
+    }
+
+    .m-segmented[data-choice="slideshow"] .m-seg-pill {
+      transform: translateX(100%);
+    }
+
+    .m-seg-btn {
+      position: relative;
+      z-index: 1;
+      border: none;
+      background: transparent;
+      padding: 6px 14px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-darker);
+      cursor: pointer;
+    }
+
+    .m-field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ink-dark);
+      margin-bottom: 6px;
+    }
+
+    .m-input {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(37, 68, 84, 0.22);
+      background: #ffffff;
+      color: #173d50;
+      font-family: inherit;
+      font-size: 12px;
+      margin-bottom: 12px;
+      outline: none;
+      box-shadow: inset 0 1px 2px rgba(6, 44, 66, 0.08);
+    }
+
+    /* Brightness OSD bar */
+    .m-osd {
+      padding: 11px 16px;
+      border-radius: 14px;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 14px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-darker);
+    }
+
+    .m-osd-bar {
+      height: 6px;
+      border-radius: var(--radius-pill);
+      background: var(--slider-track);
+      box-shadow: var(--shadow-track);
+      overflow: hidden;
+    }
+
+    .m-osd-fill {
+      height: 100%;
+      border-radius: var(--radius-pill);
+      background: linear-gradient(180deg, var(--slider-top) 0%, var(--slider-bottom) 100%);
+      width: 65%;
+    }
+
+    /* Notification toast */
+    .m-toast {
+      padding: 14px 18px;
+      border-radius: 16px;
+    }
+
+    .m-toast-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+
+    .m-toast-body {
+      font-size: 12px;
+      color: var(--ink-dark);
+    }
+
+    /* Dock */
+    .m-dock-wrap {
+      display: flex;
+      justify-content: center;
+      padding-top: 2px;
+    }
+
+    .m-dock {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 14px;
+    }
+
+    .m-dock-btn {
+      width: 34px;
+      height: 30px;
+      border-radius: 7px;
+      border: none;
+      background: rgba(213, 232, 239, 0.42);
+      color: var(--ink-darker);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 160ms ease, transform 140ms ease;
+    }
+
+    .m-dock-btn:hover {
+      background: rgba(214, 235, 242, 0.85);
+      transform: translateY(-1px);
+    }
+
+    /* Right column: Structured Design Critique */
+    .critique-col {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .c-card {
+      background: rgba(22, 66, 91, 0.62);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(183, 208, 220, 0.24);
+      border-radius: var(--radius-panel);
+      padding: 24px 26px;
+      box-shadow: 0 10px 24px rgba(6, 44, 66, 0.22);
+    }
+
+    .c-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #9ec8d8;
+      margin-bottom: 10px;
+    }
+
+    .c-score {
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: rgba(201, 229, 239, 0.14);
+      color: var(--ink-headline);
+      font-weight: 500;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    .c-card h2 {
+      font-size: 22px;
+      font-weight: 400;
+      letter-spacing: -0.6px;
+      color: var(--ink-headline);
+      margin-bottom: 12px;
+    }
+
+    .c-card p {
+      font-size: 14px;
+      line-height: 1.62;
+      color: var(--ink-body);
+      margin-bottom: 12px;
+    }
+
+    .c-card p:last-child {
+      margin-bottom: 0;
+    }
+
+    .c-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .c-list li {
+      padding-left: 16px;
+      position: relative;
+      font-size: 14px;
+      line-height: 1.58;
+      color: var(--ink-body);
+    }
+
+    .c-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 8px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #4ba9ff;
+    }
+
+    .c-list strong {
+      color: var(--ink-headline);
+      font-weight: 500;
+    }
+
+    /* Dated vs Modern comparison grid */
+    .dated-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .dated-item {
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: rgba(18, 59, 82, 0.55);
+      border: 1px solid rgba(183, 208, 220, 0.18);
+    }
+
+    .dated-item h3 {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-headline);
+      margin-bottom: 6px;
+    }
+
+    .dated-item p {
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    /* Priority summary strip */
+    .priority-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 14px;
+    }
+
+    .priority-tile {
+      padding: 14px;
+      border-radius: 12px;
+      background: rgba(131, 164, 179, 0.12);
+      border: 1px solid rgba(183, 208, 220, 0.22);
+    }
+
+    .priority-num {
+      font-family: 'Syne', sans-serif;
+      font-size: 18px;
+      color: var(--btn-fill);
+      margin-bottom: 4px;
+    }
+
+    .priority-tile h4 {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-headline);
+      margin-bottom: 4px;
+    }
+
+    .priority-tile p {
+      font-size: 12px;
+      line-height: 1.48;
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    @media (max-width: 980px) {
+      .workbench {
+        grid-template-columns: 1fr;
+      }
+      .specimen-col {
+        position: static;
+        max-width: 440px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .page-shell {
+        padding: 20px 18px 60px;
+      }
+      .dated-grid,
+      .priority-row {
+        grid-template-columns: 1fr;
+      }
+      .top-bar {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Full-bleed contour wallpaper -->
+  <svg class="contour-bg" viewBox="0 0 1440 960" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <g fill="none" stroke="#174662" stroke-width="1.4" opacity="0.65">
+      <path d="M-80 120 C 240 40, 520 260, 860 160 S 1280 40, 1540 180"/>
+      <path d="M-80 230 C 260 140, 540 360, 890 250 S 1300 130, 1540 280"/>
+      <path d="M-80 350 C 220 280, 560 470, 920 350 S 1320 250, 1540 400"/>
+      <path d="M-80 480 C 280 410, 580 600, 940 470 S 1300 390, 1540 530"/>
+      <path d="M-80 620 C 240 550, 600 720, 960 600 S 1320 520, 1540 670"/>
+      <path d="M-80 760 C 280 690, 620 850, 980 740 S 1320 660, 1540 810"/>
+      <path d="M-80 900 C 300 820, 640 960, 1020 860 S 1340 800, 1540 940"/>
+    </g>
+  </svg>
+
+  <main class="page-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <svg width="22" height="16" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 15V4.5C2 3.4 3.3 2.9 4.1 3.7L12 12L19.9 3.7C20.7 2.9 22 3.4 22 4.5V15"/>
+        </svg>
+        <span class="brand-name">Meniscus</span>
+        <span class="brand-tag">Design Critique · Installed Direction (6b6c526)</span>
+      </div>
+      <div class="header-meta">
+        <span>Material · Readability · Modernization</span>
+        <span class="verdict-pill">Strong core, 4 dated leaks</span>
+      </div>
+    </header>
+
+    <section class="intro">
+      <h1>Evaluating the Meniscus visual direction</h1>
+      <p>
+        “Meniscus” is a sharp name for a desktop shell: it evokes surface tension, optical refraction at a curved boundary, and light pooling along a rim. Your preferred right-column direction already captures that calm, tactile glass character. Below is a live interactive specimen of the exact behaviors you described, paired with a candid critique of material consistency, readability, and the remaining legacy cues.
+      </p>
+    </section>
+
+    <div class="workbench">
+      <!-- Left: Interactive Meniscus Specimen -->
+      <aside class="specimen-col" aria-label="Interactive Meniscus specimen">
+        <div class="specimen-header">
+          <span class="specimen-label">Live Specimen · Right-column direction</span>
+          <span class="specimen-hint">Move cursor · Press buttons · Drag sliders</span>
+        </div>
+
+        <div class="specimen-stack">
+          <!-- Top bar -->
+          <div class="m-panel m-topbar" data-meniscus-panel>
+            <div class="m-tabs" role="tablist" aria-label="Workspaces">
+              <button class="m-tab active" role="tab" aria-selected="true" data-tab="1">1</button>
+              <button class="m-tab" role="tab" aria-selected="false" data-tab="2">2</button>
+              <button class="m-tab" role="tab" aria-selected="false" data-tab="3">3</button>
+            </div>
+            <div class="m-clock">Fri 4 Dec · 18:42</div>
+            <div class="m-status-links">
+              <span>Sensors</span>
+              <span>System</span>
+            </div>
+          </div>
+
+          <!-- System menu -->
+          <div class="m-panel m-system" data-meniscus-panel>
+            <div class="m-panel-head">
+              <span class="m-panel-title">System menu</span>
+              <div class="m-icon-group">
+                <button class="m-icon-btn" aria-label="Settings">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
+                <button class="m-icon-btn" aria-label="Close">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="m-inner-card">
+              <div class="m-slider-head">
+                <span>Volume</span>
+                <span class="m-slider-val" id="vol-val">48%</span>
+              </div>
+              <div class="m-slider-wrap">
+                <div class="m-slider-track">
+                  <div class="m-slider-fill" id="vol-fill" style="width: 48%;"></div>
+                </div>
+                <div class="m-slider-thumb" id="vol-thumb" style="left: 48%;"></div>
+                <input class="m-slider-input" id="vol-input" type="range" min="0" max="100" value="48" aria-label="Volume">
+              </div>
+            </div>
+
+            <div class="m-inner-card">
+              <div class="m-slider-head">
+                <span>Brightness</span>
+                <span class="m-slider-val" id="bri-val">65%</span>
+              </div>
+              <div class="m-slider-wrap">
+                <div class="m-slider-track">
+                  <div class="m-slider-fill" id="bri-fill" style="width: 65%;"></div>
+                </div>
+                <div class="m-slider-thumb" id="bri-thumb" style="left: 65%;"></div>
+                <input class="m-slider-input" id="bri-input" type="range" min="0" max="100" value="65" aria-label="Brightness">
+              </div>
+            </div>
+
+            <div class="m-actions-row">
+              <button class="m-btn" data-meniscus-btn>
+                <span class="sweep"></span>
+                Lock
+              </button>
+              <button class="m-btn m-btn-danger" data-meniscus-btn>
+                <span class="sweep"></span>
+                Log Out
+              </button>
+            </div>
+          </div>
+
+          <!-- Wallpaper panel -->
+          <div class="m-panel m-wallpaper" data-meniscus-panel>
+            <div class="m-panel-head">
+              <span class="m-panel-title">Wallpaper</span>
+            </div>
+
+            <div class="m-segmented" id="wp-seg" data-choice="static" role="radiogroup" aria-label="Wallpaper mode">
+              <div class="m-seg-pill"></div>
+              <button class="m-seg-btn" type="button" data-seg="static" aria-pressed="true">Static</button>
+              <button class="m-seg-btn" type="button" data-seg="slideshow" aria-pressed="false">Slideshow</button>
+            </div>
+
+            <label class="m-field-label" for="wp-path">Image path</label>
+            <input class="m-input" id="wp-path" type="text" value="~/Pictures/wallpaper.jpg">
+
+            <button class="m-btn" data-meniscus-btn>
+              <span class="sweep"></span>
+              Apply Wallpaper
+            </button>
+          </div>
+
+          <!-- Brightness OSD -->
+          <div class="m-panel m-osd" data-meniscus-panel>
+            <span>Brightness</span>
+            <div class="m-osd-bar">
+              <div class="m-osd-fill" id="osd-fill"></div>
+            </div>
+            <span class="m-slider-val" id="osd-val">65%</span>
+          </div>
+
+          <!-- Download toast -->
+          <div class="m-panel m-toast" data-meniscus-panel>
+            <div class="m-toast-head">
+              <span class="m-panel-title">Download complete</span>
+              <button class="m-icon-btn" aria-label="Dismiss notification">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+            <div class="m-toast-body">The report is ready to open.</div>
+          </div>
+
+          <!-- Dock -->
+          <div class="m-dock-wrap">
+            <div class="m-panel m-dock" data-meniscus-panel>
+              <button class="m-dock-btn" aria-label="Launcher">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+              </button>
+              <button class="m-dock-btn" aria-label="Notes">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="14" rx="2"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg>
+              </button>
+              <button class="m-dock-btn" aria-label="Terminal">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right: Structured Critique -->
+      <section class="critique-col" aria-label="Design critique">
+        <article class="c-card">
+          <div class="c-eyebrow">01 · Conceptual Fit <span class="c-score">Strong</span></div>
+          <h2>Why “Meniscus” works—and what it promises</h2>
+          <p>
+            A meniscus is the subtle curve where liquid clings to glass. Translating that into a desktop shell—translucent panels that gently refract the wallpaper, a specular rim that follows the pointer around rounded corners, and a tactile dip + light sweep on press—gives Meniscus a rare, physically coherent identity.
+          </p>
+          <p>
+            The right-column direction is clearly the better foundation than the left: the softer panel edges, unified frosted tint, and calmer inner hierarchy let the cursor-driven light do the work instead of fighting harsh 1px outlines.
+          </p>
+        </article>
+
+        <article class="c-card">
+          <div class="c-eyebrow">02 · Material Consistency <span class="c-score">Needs tightening</span></div>
+          <h2>Where the glass illusion holds—and where it breaks</h2>
+          <ul class="c-list">
+            <li><strong>The opaque white text input breaks the material.</strong> In the Wallpaper panel, <code>~/Pictures/wallpaper.jpg</code> sits in a stark, flat white box with a dark outline. Everything around it is refractive glass; this single control drops back to a 2012 web form. Replace it with a recessed frosted well (e.g., <code>rgba(237, 246, 248, 0.56)</code>) with a soft inner top shadow and no dark stroke.</li>
+            <li><strong>Button fills vs. glass rim logic.</strong> Your hover/press physics (concentrating light on the button while softening the nearby panel rim, dipping the pressed edge, sweeping a highlight across the face) are genuinely original. However, opaque pastel pills (<code>Lock</code>, <code>Apply Wallpaper</code>, <code>Log Out</code>) feel like matte plastic sitting on top of glass. Giving them slight translucency and a crisper specular top edge will make the light sweep feel optically earned.</li>
+            <li><strong>Nested card-in-card redundancy.</strong> Wrapping Volume and Brightness inside separate sub-cards inside <code>System menu</code> adds an extra layer of borders that competes with the outer meniscus rim. A single hair-line divider or subtle vertical rhythm would let the sliders breathe.</li>
+          </ul>
+        </article>
+
+        <article class="c-card">
+          <div class="c-eyebrow">03 · Readability &amp; Contrast <span class="c-score">Wallpaper-sensitive</span></div>
+          <h2>Legibility across unpredictable wallpapers</h2>
+          <ul class="c-list">
+            <li><strong>Dark slate ink on mid-luminance glass is fragile.</strong> In your comparison screenshot, the right column sits over a warm beige/slate gradient where <code>#254454</code> reads cleanly. Over a darker navy or high-contrast mountain wallpaper, a 60–70% translucent panel will drop below WCAG AA for 11–12px labels (<code>Image path</code>, <code>Sensors</code>, <code>The report is ready to open.</code>).</li>
+            <li><strong>Add a luminance floor to the glass recipe.</strong> Pair <code>backdrop-filter: blur(18px) saturate(135%)</code> with a slightly higher-opacity tint layer (around 82–88% in light glass mode) or adaptive ink switching so small labels never wash out.</li>
+            <li><strong>Top bar hierarchy is too flat.</strong> <code>Fri 4 Dec · 18:42</code>, <code>Sensors</code>, and <code>System</code> share the same weight and tone. Slightly muting secondary metadata (e.g. date) while keeping active states crisp will speed up scanning.</li>
+          </ul>
+        </article>
+
+        <article class="c-card">
+          <div class="c-eyebrow">04 · Details That Still Feel Dated <span class="c-score">4 specific leaks</span></div>
+          <h2>What pulls the shell backward into 2010–2015 UI</h2>
+          <div class="dated-grid">
+            <div class="dated-item">
+              <h3>1. Glossy blue vertical slider gradient</h3>
+              <p>The vertical light-to-dark blue gradient with a drop-shadowed white knob reads as classic macOS Aqua / iOS 6. A subtler, luminous single-hue fill with a soft inner top sheen and a thinner track feels far more contemporary.</p>
+            </div>
+            <div class="dated-item">
+              <h3>2. Pill-shaped pastel action buttons</h3>
+              <p>Fully rounded pill buttons for <code>Lock</code>, <code>Log Out</code>, and <code>Apply Wallpaper</code> clash with the 14–20px squircle geometry of the panels and segmented control. Matching them to an 8–10px radius unifies the system.</p>
+            </div>
+            <div class="dated-item">
+              <h3>3. Stark white input box</h3>
+              <p>The solid white <code>Image path</code> field with a gray border is the single most dated element on screen. A translucent frosted input with a subtle focus ring immediately modernizes the card.</p>
+            </div>
+            <div class="dated-item">
+              <h3>4. Generic utility glyphs</h3>
+              <p>The tiny gear and <code>×</code> icons in the panel headers feel slightly cramped and mechanical. Giving them a touch more breathing room (24–28px hit target) and consistent 1.75px rounded strokes aligns them with the liquid-glass mood.</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="c-card">
+          <div class="c-eyebrow">05 · Recommended Next Pass</div>
+          <h2>Three highest-leverage refinements</h2>
+          <div class="priority-row">
+            <div class="priority-tile">
+              <div class="priority-num">01</div>
+              <h4>Unify control radii</h4>
+              <p>Move buttons from full pills to 9px rounded rectangles so they echo the panels, tabs, and dock tiles.</p>
+            </div>
+            <div class="priority-tile">
+              <div class="priority-num">02</div>
+              <h4>De-gloss the sliders</h4>
+              <p>Keep the small track shadow, but flatten the vertical blue gradient into a clean, luminous fill with a crisp 1px specular edge.</p>
+            </div>
+            <div class="priority-tile">
+              <div class="priority-num">03</div>
+              <h4>Frost the text input</h4>
+              <p>Replace the opaque white input with a translucent frosted field so every surface obeys the same Meniscus optics.</p>
+            </div>
+          </div>
+        </article>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // 1. Cursor-following rim highlight on all Meniscus panels
+      const panels = document.querySelectorAll('[data-meniscus-panel]');
+      panels.forEach((panel) => {
+        panel.addEventListener('pointermove', (e) => {
+          const rect = panel.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          panel.style.setProperty('--mx', x + 'px');
+          panel.style.setProperty('--my', y + 'px');
+          panel.style.setProperty('--rim-opacity', '1');
+        });
+
+        panel.addEventListener('pointerleave', () => {
+          panel.style.setProperty('--rim-opacity', '0');
+        });
+      });
+
+      // 2. Button hover concentrates light + softens nearby panel rim; press dips side under cursor + sweeps highlight
+      const buttons = document.querySelectorAll('[data-meniscus-btn]');
+      buttons.forEach((btn) => {
+        const parentPanel = btn.closest('[data-meniscus-panel]');
+
+        btn.addEventListener('pointerenter', () => {
+          if (parentPanel) parentPanel.classList.add('btn-focused');
+        });
+
+        btn.addEventListener('pointerleave', () => {
+          if (parentPanel) parentPanel.classList.remove('btn-focused');
+          btn.style.transform = '';
+        });
+
+        btn.addEventListener('pointermove', (e) => {
+          const rect = btn.getBoundingClientRect();
+          btn.style.setProperty('--bx', (e.clientX - rect.left) + 'px');
+          btn.style.setProperty('--by', (e.clientY - rect.top) + 'px');
+        });
+
+        btn.addEventListener('pointerdown', (e) => {
+          if (reducedMotion) return;
+          const rect = btn.getBoundingClientRect();
+          const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1; // -1 to 1
+          const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+          const rotY = nx * 8;
+          const rotX = -ny * 8;
+          btn.style.transform = `perspective(300px) rotateX(${rotX}deg) rotateY(${rotY}deg) scale(0.985)`;
+
+          // Trigger highlight sweep from current pointer position
+          const startPct = Math.max(0, Math.min(80, ((e.clientX - rect.left) / rect.width) * 100));
+          btn.style.setProperty('--sweep-start', startPct + '%');
+          btn.classList.remove('sweeping');
+          void btn.offsetWidth;
+          btn.classList.add('sweeping');
+        });
+
+        const resetPress = () => {
+          btn.style.transform = '';
+        };
+        btn.addEventListener('pointerup', resetPress);
+        btn.addEventListener('pointercancel', resetPress);
+      });
+
+      // 3. Sliding wallpaper segmented pill
+      const seg = document.getElementById('wp-seg');
+      if (seg) {
+        seg.querySelectorAll('.m-seg-btn').forEach((b) => {
+          b.addEventListener('click', () => {
+            const choice = b.getAttribute('data-seg');
+            seg.setAttribute('data-choice', choice);
+            seg.querySelectorAll('.m-seg-btn').forEach((other) => {
+              other.setAttribute('aria-pressed', other === b ? 'true' : 'false');
+            });
+          });
+        });
+      }
+
+      // 4. Synced sliders & Brightness OSD meter
+      function bindSlider(inputId, fillId, thumbId, valId, onSync) {
+        const input = document.getElementById(inputId);
+        const fill = document.getElementById(fillId);
+        const thumb = document.getElementById(thumbId);
+        const val = document.getElementById(valId);
+        if (!input) return;
+        const update = () => {
+          const v = input.value;
+          fill.style.width = v + '%';
+          thumb.style.left = v + '%';
+          val.textContent = v + '%';
+          if (onSync) onSync(v);
+        };
+        input.addEventListener('input', update);
+        update();
+      }
+
+      bindSlider('vol-input', 'vol-fill', 'vol-thumb', 'vol-val');
+      bindSlider('bri-input', 'bri-fill', 'bri-thumb', 'bri-val', (v) => {
+        const osdFill = document.getElementById('osd-fill');
+        const osdVal = document.getElementById('osd-val');
+        if (osdFill) osdFill.style.width = v + '%';
+        if (osdVal) osdVal.textContent = v + '%';
+      });
+
+      // 5. Workspace tab switching
+      document.querySelectorAll('.m-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.m-tab').forEach((t) => {
+            t.classList.remove('active');
+            t.setAttribute('aria-selected', 'false');
+          });
+          tab.classList.add('active');
+          tab.setAttribute('aria-selected', 'true');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

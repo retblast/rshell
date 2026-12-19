@@ -1,14 +1,13 @@
 # Meniscus — a design language for the suite
 
-Working draft v0.5 · 12 December 2026 · Rust + GPUI implementation direction · ‘Meniscus’ remains a working title · grown out of the rcodE mocks
+Specification v1.0 · 8 December 2026 · Rust + GPUI implementation direction · ‘Meniscus’ remains a working title · grown out of rcodE and rshell
 
 ## 0. On one page
 
-- **One rule:** the material of a surface says how often you look at it. Rarely looked at → transparent glass. Worked in constantly → solid paper. The one thing a screen is for → a droplet. Here for a moment → frost.
-- **Shapes carry meaning:** circles and pills mean *do the main thing*; rounded rectangles mean *tools*; paper means *work*.
-- **Motion carries relationships:** things flow into one another like water. They merge, split, stretch and emerge instead of blinking in and out.
-- **Three specimen sheets** accompany this document: foundations, components, and motion (animated). This text explains the reasoning and holds the numbers.
-- **Provenance tags:** values marked *(rcodE)* are carried over from the editor mocks and were built and checked there; values marked *(new)* are proposals written for this language and have not been tried in an app yet; rules marked *(new, rshell)* are rshell’s own decisions for its shell surfaces.
+- **One rule:** the material of a surface says how often you look at it. Rarely looked at → transparent sea-glass. Worked in constantly → solid paper. The one thing a screen is for → a cool-mist droplet. Here for a moment → frost.
+- **Shapes carry meaning:** circles and pills mean *do the main thing*; rounded rectangles mean *tools and wells*; paper means *work*.
+- **Light and motion carry relationships:** specular rims follow the pointer, controls dip in 3D perspective when pressed, and selections flow between states instead of blinking.
+- **Provenance tags:** values marked *(rcodE)* are carried over from the editor mocks; values marked *(modern)* are locked from the Meniscus control comparison prototype; rules marked *(rshell)* are rshell’s shell-surface specifications.
 
 ## 1. The attention rule
 
@@ -16,183 +15,181 @@ Most interfaces give every surface the same weight. Meniscus assigns material by
 
 | Material | Attention it gets | Typical members | How it behaves |
 |---|---|---|---|
-| Ambient glass | glanced at, almost never touched | status bar, window margins, the strip around the tabs | transparent and blurred; quiet text; asks for nothing |
-| Utility glass | scanned, sometimes clicked | sidebars, file trees, navigation lists | glass, but denser so rows stay legible |
-| Paper | read or typed into for minutes | editor page, active tab, text inputs, dialogs | opaque, warm white, crisp edge, casts a shadow |
-| Droplet | the single thing to do | Run, Save, Add, window close | pill or circle with rich optics (section 4) |
-| Frost | exists for seconds | menus, popovers, tooltips, toasts | see-through, blurred, anchored to its source |
+| Ambient glass | glanced at, almost never touched | top bar, window margins, status strip | transparent and blurred; quiet slate ink; asks for nothing |
+| Utility glass | scanned, sometimes clicked | sidebars, file trees, navigation lists | denser cool-slate glass so rows stay legible |
+| Paper | read or typed into for minutes | editor page, active tab, text inputs, dialogs | opaque, warm/crisp white, neutral edge, casts a shadow |
+| Droplet | the single thing to do | Apply Wallpaper, Lock, Log Out, window close | borderless mist pill or circle with coupled specular glint and 3D press depth (section 4) |
+| Frost | exists for seconds | menus, popovers, OSD pills, notifications, tooltips | see-through ice-slate glass, blurred, edge-refracted, anchored or transient |
 
 ### 1.1 How to classify any element
 
 Ask in this order and stop at the first yes:
 
-1. Does it disappear on its own or on the next click (menu, popover, tooltip, toast)? → **frost**.
-2. Do eyes rest on it for more than a few seconds, or do hands work inside it (document, input, active tab, dialog)? → **paper**.
+1. Does it disappear on its own or on the next click (menu, popover, OSD, notification, tooltip)? → **frost**.
+2. Do eyes rest on it for more than a few seconds, or do hands work inside it (document, text field, active tab, dialog)? → **paper**.
 3. Is it the main action of this view? → **droplet**.
 4. Otherwise it is chrome. If it lists things you pick from → **utility glass**; if it only reports state or frames the work → **ambient glass**.
 
-### 1.2 Budget rules *(new)*
+### 1.2 Budget rules
 
-- One paper surface dominates a window. Small paper objects (tabs, inputs, dialogs) are fine, but there is one page.
+- One paper surface dominates a window. Small paper objects (tabs, text fields, dialogs) are fine, but there is one primary page.
 - At most one or two droplets per view. If everything is a droplet, nothing is.
 - Paper never sits directly on paper without a shadow.
-- Glass is never stacked on glass (blur on blur is muddy). The only glass over glass is transient frost.
+- Glass is never stacked on glass (blur on blur is muddy). The only glass over glass is transient frost, or inset control wells (`.edge`) carved into a panel.
 - Keep paper under roughly 60% of the window area, so the glass still reads as the frame around it.
 
-### 1.3 Where this already exists
+### 1.3 Where this exists
 
-rcodE is the first application of the rule: the editor page, the tabs and the terminal card are paper; the sidebar, the status bar and the margins are glass; Run and the window close button are droplets; every menu and popover is frost. The sheets show each of those side by side.
+rcodE and rshell are the primary consumers of this language: in rcodE, the editor page, tabs, and terminal card are paper while the sidebar and status bar are glass; in rshell, the top bar, system menu, wallpaper panel, OSD pill, notifications, and dock are sea-glass and frost, while text inputs inside panels stay opaque paper.
 
 ## 2. Materials
 
-### 2.1 Glass *(rcodE)*
+### 2.1 Sea-Glass & Frost *(modern, rshell)*
+
+Meniscus uses a cool **ice-slate sea-glass** palette rather than warm tinted glass. Panels and transient frost share the same optical base, differing in blur reach, elevation shadow, and lifecycle.
 
 | Token | Value |
 |---|---|
-| Blur | Gaussian σ 26 on whatever is behind the window |
-| Saturation | ×1.25 after blur |
-| Base tint (§5.1) | #FAFAF9 at 52% over the whole window |
-| Utility layer | extra base tint #ECEEF2 at 27% (sidebar), so lists sit on a denser, cooler surface |
-| Rim | inner 1 px white 70%; outer 1 px black 12% |
-| Edge between glass areas | hairline pair: black 7% beside white 55% |
-| Text on glass | #4B5052 and #6E7274, a step darker than the inks used on paper |
+| Base fill | `#E7EEF2C9` composited at `56%` opacity over the blurred backdrop |
+| Surface wash | Diagonal aqua-mist gradient: `linear-gradient(135deg, #E4FAF776, #C8E5E331 62%, #7AADAD32)` |
+| Backdrop blur | Gaussian `σ 14` (panels & frost) or `σ 26` (ambient window glass), saturation `×1.15`–`×1.25` |
+| Utility glass layer | Extra `#ECEEF2` at `27%` (solid fallback `#E6E9EE`), so lists sit on a denser, cooler surface |
+| Specular rim (default) | Borderless (`1 px solid transparent`); `2 px` masked perimeter ring lit by a radial spotlight (`min(125 px, 36 vw)`), core `#FFFFFF`, falloff `#FFFFFF6B`, resting at `(15%, 0%)` |
+| Edge refraction | `6 px` inner border band sampling the backdrop up to `3 px` outward along the edge normal, quadratic falloff `(1 - depth / 6)²` up to `51%` opacity |
+| Card / Frost shadow | `σ 14, offset y +14, black 20%` (`0 14px 28px #0003`), plus tight contact `σ 2.5, offset y +3, black 13%` (`0 3px 5px #0002`) |
+| Defined-edges variant | `1 px` rim inset, `2 px` perimeter alpha-masking on the surface wash, and `1 px` `black 12%` hairline (`#2E3436` under high contrast) |
+| Dark frost (tooltips) | `#2E3436` at `90%`, rim `white 18%` plus `black 35%` |
+| Text on glass / frost | `#263239` primary (top bar `#1B303D`), `#4B5052` secondary, `#6E7274` muted |
 
-In an application the blur comes from the compositor behind a transparent window (for example KDE’s blur-behind, or the blur of a Wayland compositor such as Hyprland), or from an in-app blur of the application’s own wallpaper layer. Only the window background is glass; content never is.
+In a desktop shell or app, backdrop blur comes from the Wayland/X11 compositor behind a transparent window (such as Hyprland’s `decoration:blur` or KDE’s blur-behind) or from an in-app blur of the application’s own wallpaper layer. Only chrome and transient surfaces are glass; working content never is.
 
-### 2.2 Paper *(rcodE)*
+### 2.2 Control Wells *(modern)*
+
+Grouped interactive controls inside a panel (such as Volume and Brightness sliders) sit inside recessed **control wells** rather than floating directly on the panel wash.
 
 | Token | Value |
 |---|---|
-| Fill | #FFFEFC (empty or inactive areas: #F5F3EF; inactive tab: #EAE8E2) |
-| Edge | 1 px black 8% |
-| Radius | 14 |
-| Shadow | σ 16, offset y 10, black 26%, plus σ 3, offset y 1.5, black 20% |
-| Tabs | all the same height; the active tab is fused to the page by 8 px concave curves and never grows |
+| Fill | `#E8F2F63D` |
+| Radius | `12 px` |
+| Shadow | `σ 2.5, offset y +2, #253B4B` at `11%` (`0 2px 5px #253b4b1c`) |
+| Static bevel | `1 px` masked perimeter gradient: `linear-gradient(145deg, #FFFFFF38, #FFFFFF12 52%, #253B4B20)` |
+| Pointer rim | `1 px` masked radial spotlight (`--rim-core: #FFFFFFF2`, `--rim-falloff: #FFFFFF45`), resting at `(15%, 0%)` |
+
+### 2.3 Paper *(rcodE, modern)*
+
+| Token | Value |
+|---|---|
+| Fill | `#FFFEFC` (empty/inactive areas: `#F5F3EF`; inactive tab: `#EAE8E2`; text inputs: `#F5F7FAF0`) |
+| Edge | `1 px black 8%` (`1 px solid #82909C73` on text inputs; `#3B82F6` with `2 px #3B82F638` halo on focus) |
+| Radius | `14 px` (pages, dialogs, popovers); `8 px` (text inputs) |
+| Shadow | `σ 16, offset y 10, black 26%`, plus `σ 3, offset y 1.5, black 20%` (text inputs: `inset 0 1px 2px #1C243014`) |
+| Tabs | Equal height; active tab fuses to the page via `8 px` concave curves and never grows |
 
 Paper is never translucent. If a paper surface needs to feel lighter, make it smaller, not clearer.
 
-### 2.3 Frost *(rcodE)*
+### 2.4 Fallbacks
 
-| Token | Value |
-|---|---|
-| Blur | σ 14 on what is directly behind it, saturation ×1.15 |
-| Base tint (§5.1) | #FDFFFD at 50% (menus) or 54% (popovers); dark frost #2E3436 at 90% (tooltips) |
-| Rim | white 80% plus black 12% (dark frost: white 18% plus black 35%) |
-| Shadow | σ 16, y +12, black 20%, plus σ 3, y +2, black 16% |
-| Anchoring | a popover opened from a control on a window edge opens inward with a 22×9 nub pointing at the control; the hamburger and rshell system menus are exempt |
+Transparency is decoration, never structure. Every material degrades to an opaque or flat-lit equivalent without shifting layout geometry.
 
-Frost is always readable around itself: you can see what you were doing through it, which is why it may be transparent.
-
-### 2.4 Fallbacks *(new)*
-
-Transparency is decoration, never structure. Every material must degrade to something solid without changing the layout.
-
-| Situation | Glass | Frost | Droplet |
+| Situation | Glass & Frost | Control Wells | Droplet |
 |---|---|---|---|
-| Reduced transparency (accessibility) | solid #ECEEF2; sidebar solid #E6E9EE | solid #F6F8FB, same rim and shadow | unchanged (it carries its own body) |
-| Power saver or no blur available | keep the tint, drop the blur | keep the tint, drop the blur | drop the backdrop blur, keep layers |
-| High contrast | solid, with a 1 px #2E3436 edge | solid, with a 1 px edge | add a 2 px accent-ink edge |
+| Reduced transparency | Solid `#ECEEF2` (ambient), `#E6E9EE` (utility), `#E7EEF2` (frost); hide edge refraction; keep specular rims and shadows | Solid `#DCE6EC`, keep bevel and shadow | Unchanged (carries its own mist body) |
+| Power saver or no blur available | Keep tint and surface wash, drop backdrop blur and edge refraction | Keep fill and bevel | Drop backdrop effects, keep mist body and glint |
+| High contrast / Defined edges | Enable `defined-edges`: `1 px` solid perimeter mask + `1 px #2E3436` edge | `1 px #2E3436` border | Add `1 px #00000033` hairline (`2 px` accent-ink `#173E59` edge on primary actions) |
 
 ## 3. Shape language
 
 | Shape | Meaning | Radius |
 |---|---|---|
-| Circle | icon-only main action | h ÷ 2 |
-| Pill (stadium) | main action with a label | h ÷ 2 |
-| Rounded rectangle | every other control, chips | 8 (chips, small), 10 (buttons and raised wells), 11 (fields) |
-| Control group | segmented controls, button groups | 14 |
-| Container | windows, pages, popovers, dialogs | 16 |
-| Notebook tab | tabs | 10 on the top corners, 8 for the curves into the page |
-| Pill track | a state, not an action (toggle) | h ÷ 2 |
+| Circle | icon-only main action | `h ÷ 2` |
+| Pill (stadium) | main action with label, slider tracks, OSD pill, toggle track | `h ÷ 2` (`999 px`) |
+| Card / Panel | primary floating glass surfaces (`System menu`, `Wallpaper`) | `18 px` |
+| Dock | persistent dock container | `16 px` |
+| Container | paper pages, notifications, anchored popovers, dialogs | `14 px` |
+| Control well | grouped control containers inside panels (`.edge`) | `12 px` |
+| Segmented control | mode switchers (`.mode`) | `11 px` outer track (`4 px` padding), `7 px` sliding indicator |
+| Notebook tab | tabs | `10 px` top corners, `8 px` concave curves into page |
+| Tool / Field / Chip | ghost tool buttons, paper text inputs, status chips | `8 px` (`9 px` secondary rect buttons; `5 px` checkboxes) |
 
-**Concentric rule:** for an unclassified inset, the radius equals the container’s radius minus the padding between them (14 outside, 6 padding, 8 inside).
+**Concentric rule:** the radius of anything inside a rounded container equals the container’s radius minus the padding between them (`18 px` card − `6 px` padding = `12 px` well; `11 px` segmented track − `4 px` padding = `7 px` sliding thumb; `14 px` container − `6 px` padding = `8 px` inner card).
 
-**Which shape?** Does it do the main thing here? Droplet. Does it flip a state? Pill track. Is it a tool or a secondary action? Rounded rectangle. Does it hold work? Paper.
-
-A toggle is a pill but not a droplet: it shows a state and does not do the main thing, so it has no sheen or caustic, only its droplet-like knob.
+**Which shape?** Does it do the main thing here? Droplet pill. Does it flip a state? Pill track or sliding segmented control. Is it a tool or secondary action? Rounded rectangle (`8–9 px`). Does it group controls? `12 px` well. Does it hold work or typed text? Paper.
 
 ## 4. The droplet
 
-### 4.1 Anatomy *(new, built on rcodE’s Run button)*
+### 4.1 Anatomy *(modern)*
 
-Every droplet is the same eight layers, back to front. The numbers match the ‘Anatomy of a droplet’ diagram on the components sheet.
+Droplets in Meniscus are **borderless cool-mist pills** that read like tinted water resting on glass, lit by a coupled specular glint and depressed in 3D perspective when touched.
 
-| # | Layer | Value |
-|---|---|---|
-| 8 | Shadow | σ 6, offset y 5, black 15%, plus a tight contact shadow σ 1.5, y 1, black 13% |
-| 1 | Body | white underlay 40%, then a vertical gradient white 88% → 52% (hover 94% → 60%) |
-| 2 | Accent wash | accent at 24% (danger and success 14%; neutral none) |
-| 3 | Sheen | top half, inset 2 px, white 62% fading to 0 (hover 80%) |
-| 4 | Glint | small tilted ellipse at about 27% across and 30% down, radial white 95% → 0, rotated −10° |
-| 5 | Caustic | a bright crescent 3.4 px above the lower edge, 1.8 px, white fading 0 → 90% → 0 along its length |
-| 6 | Rim light | 1.25 px stroke, white 98% at the top-left to 28% at the bottom-right, plus an outer hairline black 13% |
-| 7 | Refraction edge | a 1 px ring inset 1.75 px in the accent-ink colour at 12% |
-
-Label and icon sit on top: 13 px bold in the tone’s ink, icon 16 px, 8 px gap.
+| Layer / Property | Value |
+|---|---|
+| Silhouette | Stadium pill (`radius: h ÷ 2`), `border: 0`, `padding: 5 px 14 px`, `min-height: 30 px` |
+| Elevation shadow | Soft diffuse shadow: `σ 2.5, offset y +1, #203640` at `9%` (`0 1px 5px #20364017`) |
+| Body fill | Neutral & primary actions: `#BFD9EB` mist wash; Danger: `#EBCCD1` rose-mist wash; Success: `#C8E6D2` sage-mist wash |
+| Specular glint | Radial ellipse (`--button-glint`) resting at `(32%, 7%)`, fading to transparent at `60%`–`70%`; derives `65%` of its brightness from the enclosing panel’s `--rim-falloff` (`100%` on thin surfaces like the top bar) |
+| Defined-edge hairline | Optional (`defined-edges`): `0 0 0 1px #0002, 0 2px 4px #0003` |
+| Label & icon | `13–14 px` semibold (`font-weight: 600`) in the tone’s ink (`#173E59` neutral/accent, `#781C2D` danger, `#1B5E34` success), icon `16 px`, `8 px` gap |
 
 ### 4.2 Sizes, tones and states
 
-|  | Values |
+| State / Token | Value |
 |---|---|
-| Sizes | L 40 (pill min width 128), M 32, S 24 tall; circles are the same heights |
-| Tones | accent (default), neutral, danger, success; ink is accent-ink #1A5FB4, #2E3436, #C01C28, #1B7D3B |
-| Rest | as in 4.1 |
-| Hover | sheen and body brighter, glint 15% larger, wash +15% |
-| Pressed | the side under the pointer dips into its contact shadow. The shade follows the pointer for the duration of the press and fades on release. The control keeps its dimensions and hitbox. |
-| Focus | 2 px accent ring at 65% with a 3.5 px gap, plus a softer 2 px ring at 18% with a 6 px gap |
-| Disabled | 50% opacity, no sheen, glint or caustic |
-| Loading | the label is replaced by a 13 px spinner (arc, 1.8 px) in the tone’s ink; see motion study 6 |
+| Sizes | `L 40 px` (pill min width `128 px`), `M 30–32 px`, `S 24 px` tall; circles use equal width and height |
+| Tones | Neutral & primary accent: `#BFD9EB` fill / `#173E59` ink; Danger: `#EBCCD1` fill / `#781C2D` ink; Success: `#C8E6D2` fill / `#1B5E34` ink |
+| Rest | Mist body + radial specular glint at `(32%, 7%)` |
+| Hover | Glint tracks the pointer (`90 ms` cubic-out follow, `600 ms` cubic-out return); surrounding panel and well rims dim to `60%` opacity (`opacity: 0.6`) so focus locks onto the hovered control |
+| Pressed | **3D perspective recession:** `perspective(180px) translateZ(-4px)` with pointer-aimed tilt (`rotateX` / `rotateY` up to `±7°`) over `90 ms cubic-bezier(0.33, 1, 0.68, 1)`, directional radial contact shade (`#253B4B46`) under the touch point, glint dimmed to `55%`, and a `260 ms` specular sweep away from the pressed side (peaking at `58%`). Layout bounds and hitbox never change |
+| Focus | `2 px` solid accent outline (`#1769B2` / `#3584E4`) with a `3 px` offset |
+| Disabled | `50%` opacity; no hover glint, rim dimming, or press tilt |
+| Loading | Label replaced by a `13 px` spinner arc (`1.8 px` stroke) in the tone’s ink |
 
 ### 4.3 Similar to, but not the same as, Apple’s Liquid Glass
 
-Ideas we share, as publicly described: a translucent control that sits on top of content, a light rim, a highlight that gives the surface depth, and shapes that morph into one another. Where Meniscus deliberately differs:
+Ideas we share: translucent surfaces layered over content, specular light rims that react to pointer position, and continuous surface transitions. Where Meniscus deliberately differs:
 
-1. **Material follows attention, not the platform.** Only the main action and transient surfaces get the rich treatment. Working surfaces are paper, and ambient surfaces are plain glass.
-2. **Droplet optics, not a lens.** The cue is a water droplet resting on paper: a small glint at the top-left, a thin refraction edge, and a bright caustic crescent on the *lower* lip, where light focuses through a drop. There is no live refraction of the backdrop.
-3. **Warm paper highlights.** Highlights are white with a paper-warm cast and the accent shows through the body as a wash, so the button reads as tinted water, not clear glass.
-4. **Surface-tension motion.** Controls squash, stretch, merge and split with a visible neck (section 6), instead of only fading and scaling.
-5. **Static-safe.** The whole look is built from gradients and strokes, so it renders in any toolkit and renderer; blur and shaders improve it but are not required.
-6. **Paper beside glass.** The solid, shadowed paper next to glass is the signature of the suite; a glass-only interface would lose it.
+1. **Material follows attention, not the platform.** Working documents and text inputs stay crisp opaque paper; only chrome and transient surfaces are sea-glass.
+2. **Cool-mist droplets, not clear lenses.** Droplets use a pastel mist wash (`#BFD9EB` / `#EBCCD1`) with high-contrast dark marine/crimson ink (`7.7:1` contrast) and a coupled radial glint—avoiding illegible live backdrop warping behind button labels.
+3. **3D perspective press over rubbery squash.** Pressing a droplet or panel tilts and recesses the surface `4 px` into depth (`perspective(180px) translateZ(-4px)`) while sweeping its specular highlight away from the finger, rather than stretching its layout box.
+4. **Edge-only backdrop refraction.** Live backdrop sampling is confined to a `6 px` quadratic-falloff rim band around glass panels, keeping panel interiors calm and readable.
+5. **Static-safe.** Every surface degrades cleanly when blur, refraction, or motion is disabled, with identical layout bounds.
+6. **Paper beside glass.** Solid, shadowed paper beside sea-glass remains the signature contrast of the suite.
 
 ## 5. Colour, type, icons and depth
 
-### 5.1 Colour *(rcodE)*
+### 5.1 Colour *(rcodE, modern)*
 
 | Role | Value |
 |---|---|
-| Paper / paper tab / empty paper | #FFFEFC / #EAE8E2 / #F5F3EF |
-| Ink (on paper) | #2E3436, #656769, #939799 |
-| Ink (on glass) | #4B5052, #6E7274 |
-| Accent / accent ink | #3584E4 / #1A5FB4 |
-| Selection / current line | #D4E3F6 / #F1F6FC |
-| Danger / success / warning | #C01C28 (wash #F8E3E4) / #1B7D3B / #9A5F10 |
-| Terminal | #242424 with #E4E4E0 text |
+| Sea-glass base / aqua wash | `#E7EEF2C9` (`56%`) + `135deg (#E4FAF776, #C8E5E331 62%, #7AADAD32)` |
+| Solid glass fallback (ambient / utility) | `#ECEEF2` / `#E6E9EE` |
+| Control well fill | `#E8F2F63D` |
+| Paper / paper field / empty / inactive tab | `#FFFEFC` / `#F5F7FAF0` / `#F5F3EF` / `#EAE8E2` |
+| Ink on glass / top bar | `#263239` (secondary `#4B5052`, muted `#6E7274`) / `#1B303D` |
+| Ink on paper | `#2E3436`, `#656769`, `#939799` |
+| Droplet neutral & primary fill / ink | `#BFD9EB` / `#173E59` (WCAG AAA `7.7:1`) |
+| Droplet danger fill / ink | `#EBCCD1` / `#781C2D` |
+| Droplet success fill / ink | `#C8E6D2` / `#1B5E34` |
+| Accent (interactive / slider gradient) | `#1769B2` / `#3584E4` → `#2D70C2` |
+| Input edge / focus border / focus halo | `#82909C73` / `#3B82F6` / `#3B82F638` (`2 px`) |
+| Selection / current line / warning | `#D4E3F6` / `#F1F6FC` / `#9A5F10` |
+| Terminal | `#242424` with `#E4E4E0` text |
 
-Light glass, utility glass and light frost take a subtle cast from the active accent. Mix 8% accent into each base tint in sRGB before applying opacity. The default blue (#3584E4) gives frost the desktop preview’s #EDF5FB base layer. When the active accent changes, mix again from the original bases. Use the wallpaper accent when enabled and available. Otherwise use the configured accent.
-
-Keep paper, dark frost and solid accessibility fallbacks unchanged. Keep the base tint if the mix would make required text unreadable even at full opacity. Then check contrast over the actual backdrop.
-
-Reserve full-strength accent for actions and selection. Keep status colours independent. Pair colour with another signal such as a bold label or an error icon.
-
-#### Accent sources and coordinated colours
-
-Settings > Appearance offers Theme, Blue `#3584E4`, Teal `#009192`, Green `#329652`, Amber `#D58D13`, Orange `#D04C25`, Rose `#CE4774`, Violet `#855CD6` and Slate `#607386`. Accept a custom opaque `#RRGGBB`. Use a name and a selected state with each swatch. Colour alone cannot indicate selection.
-
-Use the wallpaper colour when enabled and available. Otherwise use the manual choice, then the theme. Theme clears the manual choice. Derive the droplet, selection, current line, selected segment, field focus, level fills and light surface tints from the active accent. Keep readable ink for very light colours. Recalculate from the base palette after every change. Preserve danger, success, warning, paper and dark tooltip colours. For independent role overrides, use [the theme manifest](../../tokens.md).
+Rules: saturated accent blue (`#3584E4 → #2D70C2`, `#1769B2`) is reserved for *live state, active slider tracks, active workspace chips, and keyboard focus rings*—never for decoration; **tint on tint** is avoided; colour is never the only signal (selected rows also hug and go bold; errors also carry an icon).
 
 ### 5.2 Type and icons
 
-UI text is Cantarell (or the platform UI font): 15 px bold titles, 13 px body and labels, 12 px captions, 11 px micro captions. Code is JetBrains Mono 12.5 px on a 21.5 px line. Icons are Lucide at 1.6 px stroke with round caps and joins, drawn at their native sizes (10–16 px). Weight marks state: bold means active or selected.
+UI text uses the platform UI sans-serif (Cantarell / system UI): `15–16 px` semibold/bold titles, `13–14 px` body and labels, `12 px` captions and status text, `11 px` micro captions, with `tabular-nums` for readouts and clocks. Code uses JetBrains Mono `12.5 px` on a `21.5 px` line. Icons are Lucide at `1.6 px` stroke with round caps and joins, drawn at native sizes (`10–16 px`). Weight marks state: semibold/bold (`600`) means active or selected.
 
-### 5.3 Depth, back to front *(rcodE)*
+### 5.3 Depth, back to front
 
 1. Ground: the wallpaper or desktop.
-2. Glass: the window, ambient and utility.
-3. Paper: pages and tabs, lifted by shadow.
-4. Droplets: controls floating on glass or paper.
-5. Frost: transient layers, always on top, with the largest shadow.
+2. Glass: the window, ambient top bar, and utility sidebar.
+3. Control wells: `12 px` recessed wells inside panels.
+4. Paper: pages, tabs, and paper text fields, lifted by shadow.
+5. Droplets: mist pills floating on glass or paper.
+6. Frost: transient layers (menus, popovers, OSD, notifications), always on top with the largest elevation shadow.
 
-Spacing steps: 4, 6, 8, 10, 12, 14, 18, 24. Hit targets are at least 28 px, ideally 32.
+Spacing steps: `4, 6, 8, 10, 12, 14, 16, 18, 24 px`. Hit targets are at least `28 px`, ideally `30–32 px`.
 
 ## 6. Motion language
 
@@ -201,228 +198,166 @@ Spacing steps: 4, 6, 8, 10, 12, 14, 18, 24. Hit targets are at least 28 px, idea
 1. **Continuity.** Nothing blinks. A thing that appears comes from somewhere; a thing that leaves goes somewhere.
 2. **Surface tension.** Things that belong together join with a neck; things that separate let go with one.
 3. **Leading edge first.** A moving object stretches: its front accelerates before its back.
-4. **Behind glass.** Objects that pass behind glass are blurred and dimmed by it, never clipped (this is how rcodE’s mode switch works).
+4. **Behind glass.** Objects that pass behind glass are blurred and dimmed by it, never clipped.
 5. **Motion explains a relationship.** If you cannot say what a movement tells the user, remove it.
 6. **Interruptible.** Every animation can reverse from its current state at any moment.
 7. **Quiet by default.** Paper does not animate on its own; it only follows what the user does.
 
-### 6.2 Tokens *(new)*
+### 6.2 Tokens
 
 | Token | Value |
 |---|---|
-| Durations | micro 90 ms · small 160 ms · medium 260 ms · large 420 ms · hero 600 ms |
-| Ease in-out | cubic in-out, cubic-bezier(0.65, 0, 0.35, 1) |
-| Ease out | cubic out, cubic-bezier(0.33, 1, 0.68, 1) |
-| Ease out with overshoot | s(u) = 1 + (k+1)(u−1)³ + k(u−1)²; k = 1.1 gives a 4.5% overshoot, k = 0.8 gives 2.4% |
-| Spring (press release) | ω = 13 rad/s, damping 5.5 per second (damping ratio about 0.39) |
-
-The motion sheet runs roughly three times slower than a shipping app so that each step is readable. In an app, scale its times by about one third and keep the shapes of the curves.
+| Durations | micro `90 ms` · small `160 ms` · medium `260 ms` · large `420 ms` · hero `600 ms` |
+| Ease in-out | `cubic-bezier(0.65, 0, 0.35, 1)` |
+| Ease out | `cubic-bezier(0.33, 1, 0.68, 1)` |
+| Ease out with overshoot | `s(u) = 1 + (k+1)(u−1)³ + k(u−1)²`; `k = 1.1` gives `4.5%` overshoot, `k = 0.8` gives `2.4%` |
+| Perspective depth | `perspective(180px) translateZ(-4px * strength)`, max tilt `±7°` (`90 ms` ease-out) |
 
 ### 6.3 The six studies
 
-The numbers below are exactly what the motion sheet does. Studies 1–6 are *(new)* except the sliding-behind and merging of buttons, which was designed for rcodE’s sidebar switcher.
-
 | Study | What happens |
 |---|---|
-| 1. Press | Squash to 104.5% wide and 93% tall about the bottom centre in 120 ms (ease out). Release with the spring: scale = (1 + 0.045·q, 1 − 0.07·q) where q = e^(−5.5t)·cos(13t); the first overshoot swings to about −29% of the squash, so the button briefly stands slightly narrower and taller. A ripple ring leaves the touch point (radius 3 → 65 px over 1.1 s, white stroke fading from 90%). |
-| 2. Merge and split | Two circles (48 px) move from 180 px apart to 40 px apart over 1.0 s (cubic in-out), hold 1.2 s, then separate over 1.0 s. While moving they are drawn as blobs through a blur (σ 6.5) followed by an alpha threshold (×24, −10), which creates the neck. The crisp droplets crossfade to blobs over 0.15 s before moving and back after. Icons stay crisp on top. |
-| 3. Emerge | A popover starts as a 24 px circle at the top centre of its button, grows to full size in 0.7 s (ease out, k 1.1) while rising 20 px clear of the button, and is joined to the button by a neck. At the end it crossfades (0.15 s) to the crisp frosted popover and its content fades in over 0.35 s. Return takes 0.65 s (cubic in-out) after the content fades out. The button stays crisp on top throughout. |
-| 4. Stretch | A toggle knob is a rounded rectangle between two independent edges. The leading edge follows cubic in-out of u × 1.18; the trailing edge follows cubic in-out of (u − 0.18) ÷ 0.82; travel takes 0.5 s. The accent track fills to the knob’s leading edge plus 4 px and fades out when the knob returns. |
-| 5. Flow | A selection is one rounded rectangle (radius 8, white 82%, accent border 38%). Each move takes 0.7 s after a 0.5 s hold. The leading edge uses cubic out of u × 1.25 (it arrives at 80% of the time); the trailing edge uses cubic in-out of (u − 0.2) ÷ 0.8 (it starts 20% late). The right edge re-hugs the new row’s text. Row text crossfades between normal and bold-accent by how much of the row the selection covers. |
-| 6. Pending | The droplet contracts from 150 to 48 px wide in 0.5 s (cubic in-out) while its label fades in 0.25 s. A spinner arc appears and turns 360° per 0.8 s. On completion the droplet expands over 0.5 s (ease out, k 0.8), shows a check and ‘Done’ in success ink, and a success-ink ripple grows from 24 to 80 px over 0.8 s. |
+| 1. Press *(modern)* | Control face recesses in 3D perspective (`perspective(180px) translateZ(-4px)`) with pointer-aimed tilt (up to `±7°`) over `90 ms` ease-out, darkens toward the contact point (`#253B4B46`), dims its specular glint to `55%`, and sweeps the highlight away from the touch point over `260 ms` ease-out (peaking at `58%`). Draggable panels use `30%` strength (`translateZ(-1.2px)`). |
+| 2. Merge and split | Two circles (`48 px`) move from `180 px` apart to `40 px` apart over `1.0 s` (`cubic in-out`), hold `1.2 s`, then separate over `1.0 s`. While moving they pass through a blur (`σ 6.5`) and alpha threshold (`×24, −10`) to form a liquid neck, crossfading to crisp droplets over `0.15 s` at rest. |
+| 3. Emerge | A popover starts as a `24 px` circle at the top centre of its button, grows to full size in `0.7 s` (`ease out, k 1.1`) while rising `20 px` clear of the button with a connecting neck, then crossfades (`0.15 s`) to crisp frost as content fades in over `0.35 s`. |
+| 4. Stretch | A toggle knob stretches between independent leading (`cubic in-out` of `u × 1.18`) and trailing (`cubic in-out` of `(u − 0.18) ÷ 0.82`) edges over `0.5 s`, while the accent track fills to the leading edge plus `4 px`. |
+| 5. Flow | A selection pill (`radius 8`, `white 82%`, accent border `38%`) moves over `0.7 s`: leading edge arrives early (`cubic out` of `u × 1.25`), trailing edge follows late (`cubic in-out` of `(u − 0.2) ÷ 0.8`), and the right edge re-hugs the new row’s text. |
+| 6. Pending | The droplet contracts from `150` to `48 px` wide in `0.5 s` (`cubic in-out`) while a `13 px` spinner turns `360°` per `0.8 s`. On completion it expands over `0.5 s` (`ease out, k 0.8`) into success mist (`#C8E6D2` / `#1B5E34`) with a check and ‘Done’. |
 
 ### 6.4 Choreography rules
 
-- Stagger siblings by 30–50 ms and let the leader go first.
-- Objects passing behind a glass element are blurred (about σ 3) and the glass shows a frosted backing (white 50%) while they do. In rcodE’s mode switch the Outline and Plugins buttons slide behind the status cluster this way before merging into the sidebar switcher.
-- On paper, animate only transform and opacity. Geometry (width, height, radius) animates only on droplets, selections and blobs.
-- **Pointer light.** Every glossy, frosted, blurred or translucent Meniscus surface responds to the pointer. Move the highlight across its rim or sheen. Concentrate the highlight on the hovered control and dim the nearby reflections. When the pointer leaves, ease the highlight back to its resting position. A passive surface uses the shared pointer position for its output without taking input. Under reduced motion, keep the resting light fixed.
-- **Button and panel lighting.** Set the button highlight relative to the rim of its panel. On a thin surface such as the top bar, give the button a stronger share of that light so it reads together with the nearby rim.
-- **Press depth.** Anchor the incoming light when the press starts. Move its reflection away from the pressed side. Reduce travel along the long axis and approach the rim smoothly. When the pointer moves during a press, ease the tilt from its visible position over the micro duration (90 ms by default). Follow the moving thumb in its own coordinates. Update the slider value immediately. Clip the reflection at the face boundary and return to the cursor on release. Controls recede as one projected surface with 4 px of depth and pointer-directed tilt. Their text, icons, face, and shadow share the same transform and keep their original hit bounds. Exposed panel background uses 30% strength. The panel face, blur outline, shadow, and light move on the 90 ms ease-out curve. A control press does not dip the panel. The top bar's background stays fixed.
-- **Frost lighting.** Keep a broad wash at the top left. The optional Cursor halo adds a faint radial light where the pointer rests. It is off by default and is suppressed under reduced motion, reduced transparency, and high contrast.
-- Budget *(new)*: at most three blobs in a merge at once; run the blur-and-threshold step only while a merge or emerge is moving, at half resolution; if a frame takes longer than about 8 ms, fall back to a plain morph of width, height and radius with no neck.
+- Stagger siblings by `30–50 ms` and let the leader go first.
+- Objects passing behind a glass element are blurred (`~σ 3`) and the glass shows a frosted backing (`white 50%`) while they do.
+- On paper, animate only transform and opacity. Geometry (`width`, `height`, `radius`) animates only on droplets, selections, and blobs.
+- **Pointer light.** Every glossy, frosted, blurred, or translucent Meniscus surface tracks the pointer (`90 ms` cubic-out follow, `600 ms` cubic-out return to rest). Concentrate the highlight on the hovered control and dim surrounding panel/well rims to `60%`. Passive output surfaces (`data-output-light`, such as the OSD pill and notifications) track pointer entry without taking input, keeping their rim glow off when unhovered. Under reduced motion, keep resting light fixed.
+- **Button and panel lighting.** Couple each button’s specular glint to `65%` of its enclosing panel’s `--rim-falloff`. On a thin surface such as the top bar, give buttons `100%` of that light so they read together with the nearby rim.
+- **Press depth.** Recede pressed controls `4 px` in 3D perspective (`90 ms` ease-out) and sweep the highlight away from the pressed side over `260 ms` ease-out. Draggable panels depress at `30%` strength (`1.2 px` depth) with tightened shadow (`0 0.7px 3px #12292c24, 0 9.7px 23px #0a26293d`) and a subtle top inset shadow (`inset 0 1px 3px #17313b0b`). A control press does not dip the panel, and the top bar’s background stays fixed.
+- **Frost lighting.** Optional Cursor halo (`cursor-halo`) adds a faint `85 px` radial light (`#ffffff24`) where the pointer rests (`90 ms` ease-out entry, `600 ms` ease-out decay). It is off by default and suppressed under reduced motion, reduced transparency, and high contrast.
+- **Motion budget.** At most three blobs in a merge at once; run blur-and-threshold only while moving, at half resolution; if frame time exceeds `8 ms`, fall back to a plain morph without a neck.
 
 ### 6.5 Reduced motion
 
-Replace every study with a 120 ms crossfade between its end states. No squash, stretch, ripple or neck. The pending state shows a static arc and a label instead of a spinning one.
+Disable pointer light tracking, cursor halo, 3D perspective tilt, and light sweeps. Replace every study with a `120 ms` crossfade (or instant state swap for press fills). The pending state shows a static arc and label instead of spinning.
 
 ## 7. Component catalogue
 
-| Component | Material | Shape | Motion |
+| Component | Material | Shape | Motion & Lighting |
 |---|---|---|---|
-| Window | glass | r 16 | none |
-| Sidebar | utility glass | rows hug when selected | slides in with the page shift; selection flows |
-| Status bar and chips | ambient glass | chips r 8 | chips can slide behind glass and merge into a switcher |
-| Page, editor | paper | r 16 | scroll only |
-| Tab | paper | notebook tab | active tab fuses to the page; reordering lets tabs flow past each other *(new)* |
-| Primary action | droplet | pill or circle | press, loading, success |
-| Secondary action | glass (or paper) | rounded rectangle r 9 | fill changes only |
-| Ghost icon button | none until hover | r 9 | fill fades in |
-| Segmented control | glass r 14 with a 10 px sliding selection | active segment is a mini droplet | the slider stretches like a knob *(new)* |
-| Toggle | pill track with a droplet knob | pill | stretch (study 4) |
-| Checkbox, radio | r 5 square; circle with a droplet dot | — | the dot grows from the centre *(new)* |
-| Slider, progress | pill track, droplet thumb or flowing highlight | pill | the thumb stretches while dragged; the highlight flows *(new)* |
-| Text input | opaque paper with a neutral edge and a shallow inset shadow | r 11 | a single blue edge and a soft halo appear on focus |
-| List and tree rows | utility glass | selection hugs; folder hover is full width | selection flows (study 5) |
-| Menu, popover | frost | r 16, anchor per §2.3 | emerges from its control (study 3) |
-| Tooltip | dark frost | r 8 | 90 ms fade with a 4 px rise *(new)* |
-| Toast | frost | pill | rises from the bottom edge and leaves the same way *(new)* |
-| Dialog | paper over dimmed glass | r 16; the answer is a droplet | grows from its trigger when it has one *(new)* |
+| Window | ambient glass | `r 14` | none |
+| Card / Panel | sea-glass frost | `r 18` | pointer rim + `6 px` edge refraction; `30%` press depth when draggable |
+| Sidebar | utility glass | rows hug when selected | slides in with page shift; selection flows |
+| Top bar & chips | ambient glass | chips `r 8` | pointer rim (`100%` button light share); active workspace `#EDF6FCAA` / `#124F87` |
+| Page, editor | paper | `r 14` | scroll only |
+| Tab | paper | notebook tab | active tab fuses to page; reordering flows |
+| Primary / Neutral action | droplet (cool mist `#BFD9EB`) | pill (`h ÷ 2`) | coupled specular glint, 3D perspective press (`-4 px`), `260 ms` light sweep |
+| Danger action | droplet (rose mist `#EBCCD1`) | pill (`h ÷ 2`) | same droplet optics with `#781C2D` ink |
+| Ghost tool button | transparent until hover (`#FFFFFF4D`) | `r 8`, min `30–34 px` | `90 ms` background fade + subtle radial glint |
+| Segmented control | `#233B4C15` track + `#F0F6F8D9` thumb | `r 11` track (`4 px` pad), `r 7` thumb | indicator slides over `260 ms cubic-bezier(0.65, 0, 0.35, 1)` |
+| Control well | recessed glass (`.edge`) | `r 12` | static `145°` bevel + pointer-reactive rim |
+| Slider / Level track | glossy gradient bar + mist thumb | `6 px` pill track, `18 px` circle thumb | `#3584E4 → #2D70C2` fill + top white sheen (`#FFFFFF73`) + `0 1px 2px #2036403A` shadow; thumb glint steers toward pointer within `18 px` and recesses on press |
+| Toggle | pill track with droplet knob | pill | stretch (study 4) |
+| Checkbox, radio | `r 5` square; circle with droplet dot | — | dot grows from centre |
+| Text input | opaque paper (`#F5F7FAF0`) | `r 8`, `1 px #82909C73` | `#3B82F6` border + `2 px #3B82F638` halo on focus (`150 ms`) |
+| List and tree rows | utility glass | selection hugs; folder hover full width | selection flows (study 5) |
+| Menu, popover | frost | `r 14`, `22×9` nub when anchored | emerges from control (study 3) |
+| Tooltip | dark frost | `r 8` | `90 ms` fade with `4 px` rise |
+| OSD | frost pill | pill (`40 px` tall, max `480 px`) | slides `8 px` under bar in `160 ms`; passive output light; non-focusable |
+| Notification | frost card | `r 14` | passive output light; draggable |
+| Dock | sea-glass frost | `r 16`, `7 px` padding, `6 px` gap | pointer rim + `6 px` edge refraction; `40×40 px` tool buttons |
+| Dialog | paper over dimmed glass | `r 14`; answer is a droplet | grows from trigger when present |
 
-### 7.1 Shell surfaces *(new, rshell)*
+### 7.1 Shell surfaces *(rshell)*
 
-A desktop shell has surfaces an editor does not: a bar that never closes, a dock, an on-screen display, notifications and a greeter. Each rule below applies the attention rule to one of them.
-
-- **Action buttons.** Use a softly tinted face and one moving highlight. Give Lock, Log Out, and Apply Wallpaper the same finish, with the danger tone for Log Out. Use a 14 px semibold label, 14 px horizontal padding, and a 30 px minimum height, as shown by the right-hand Meniscus controls preview. Use one diffuse shadow under the droplet. At rest it uses σ 3, y 1, black 9%. During a press it uses σ 2.5, y 0.5, black 7%. The pressed side darkens toward the contact point. Under reduced motion the pressed fill crossfades in place. *(new, rshell)*
-- **Dock.** The persistent dock is utility glass. It is frost only when it is revealed from the screen edge, because then it exists for seconds. *(new, rshell)*
-- **On-screen display.** The OSD is a single-line frost pill under the bar. An error uses the danger tone, danger ink with an icon, never colour alone. The pill is 40 px tall with a radius of half its height, hugs its line up to 480 px, and hangs 8 px under the bar, centred on the bar’s output. It carries the frost rim. A failure’s pill takes frost raised until the danger ink reads on it, because red has no darker ink to take. It slides out from behind the bar’s glass in small time, 160 ms, and leaves the same way. A new message replaces the old one in place, and under reduced motion the pill crossfades for 120 ms. It takes no keyboard focus and no pointer input. *(new, rshell)*
-- **Notifications.** Notifications stay frost cards, rounded rectangles at r 16 rather than pills, because they carry more than one line. Keep two full message lines available. Reserve a separate row for visible actions. A default body action takes no extra space. Resize the card, input region and blur together on replacement. *(new, rshell)*
-- **Level controls.** The well header opens Sound or Displays. The track and thumb adjust the level. Raised wells use the button radius and retain the minimum inset radius. Active switches share the level fill. The system menu sliders and the OSD level meter share a track. A contact shadow sits 1 px below the track, with a 2 px blur and 23% opacity. The fill is the accent colour with 15% black at its lower edge and a 45% white sheen that fades from the top to the middle. High contrast uses a flat fill. Hovering anywhere on an enabled slider reveals its compact thumb glint. Within one thumb diameter, the glint follows the pointer. Farther away it rests toward the upper left. Leaving the slider fades it out. The thumb shadow tightens from a 3 px blur at y 1 px to a 2 px blur at y 0.5 px when pressed. Both use 13% black. They recede and shade toward the pressed side. Settings uses the same slider for opacity, minimum corner radius, and dock item count. The menu’s level wells use a thin, pale tint over the same compositor blur as the panel. A contact shadow keeps each well above the panel. The well keeps a faint bevel at rest and gains a brighter reflection on hover. The OSD and notification rims light up when the pointer is over their surfaces. *(new, rshell)*
-- **Segmented controls.** A cool translucent track holds the choices. A pale highlight slides to the chosen segment. All labels use semibold weight so the track keeps its width. The chosen label uses dark blue ink. High contrast keeps the solid face and its accent edge. *(modern-controls-preview.html, right column)*
-- **Segmented controls.** One highlight slides between selected segments and fits the new segment’s width. Under reduced motion the old and new highlights crossfade in place. *(new, rshell)*
-- **Panels with fields.** A long-lived panel that holds fields, such as Settings, keeps its frost and uses ghost controls on it. A ghost control has no fill until hover, so its text sits on the frost and glass is never stacked on glass. *(new, rshell)*
-- **Menu pages.** A page of the system menu, such as Settings or Clipboard history, emerges inside the menu’s one frost surface instead of opening a surface of its own. It grows from its control as a blob of that control’s focused fill at 35%, which thins out as the page settles, and its content has faded in by 85% of the emerge. Under reduced motion the page crossfades for the whole 120 ms. *(new, rshell)*
-- **Greeter.** The greeter is a paper card on glass, or on the wallpaper when no glass is drawn. People type into it, so it is paper. *(new, rshell)*
-- **Workspace drag pane.** While a window is dragged, the strip of workspace miniatures under the bar is see-through frost at 20%, because the compositor draws the dragged window below it. Its labels and window titles sit on frost, where their text reads by the contrast rule below, and the strip turns solid with frost when transparency is off. *(new, rshell)*
-- **Blur.** The blur radius and saturation belong to the compositor (Hyprland’s `decoration:blur`). rshell asks for blur or no blur and never sets a radius. *(new, rshell)*
-- **Edge refraction target.** The modern comparison uses a 6 px band inside the frost outline. It samples the backdrop up to 3 px outward, along the edge normal. The displacement and sample opacity follow the same quadratic falloff toward the interior. Maximum sample opacity is 51%. Follow the rounded corners through both adjoining edges. Leave the panel's center and the text untouched. Apply the effect through the shared glass and frost painters for panels, bars, docks, OSDs, and notifications.
-- **Native refraction.** Use the output's actual wallpaper fit and the compositor layout that confirms the wallpaper is visible behind the edge. Reuse the decoded wallpaper and prepare the displaced edge off the UI thread. Use the existing rim and blur where the backdrop is unknown or a window covers the source or destination of a sample. Full refraction of live windows requires compositor support. Keep the effect off with reduced transparency, high contrast, and power saver.
-- **Keyboard.** The bar stays out of Tab order. It is glanced at, and its panels also open from compositor shortcuts bound to `rshell launcher` and `rshell settings`. *(new, rshell)*
-- **Contrast.** Glass and frost stay thin. A surface’s tint opacity rises only until the darkest ink, `#2E3436`, reaches 4.5:1 on it over the worst backdrop. Text keeps its designed ink where that reads. Where it does not, primary text takes the darkest ink and secondary text takes its surface’s primary ink, so the two then differ by size and weight alone. This departs from section 8, which raises the tint for every ink: that made frost 93% opaque and the bar 99%, and hid the blur. Two things are handled on their own. A failure written in the danger ink has no darker ink to take, so its frost rises until the red reads. A small accent mark on a control, such as the dock’s running dot, keeps the accent where it stands out at 3:1 and takes the darkest ink where it does not. Where rshell cannot know what is behind a surface, it assumes black to white, or the narrower range the token manifest names. When transparency is off, the tint is laid over the solid fallback instead, as far as the darkest ink needs. Control text is checked in every enabled state. A user’s opacity setting is a minimum. Contrast can raise it, and nothing lowers it. *(new, rshell)*
-- **Measured backdrop.** rshell draws the wallpaper itself. Where it can prove that only the wallpaper is behind a surface, the worst backdrop is the wallpaper’s own colours there: the least and the greatest red, green and blue of every pixel, never an average, widened by what the compositor’s blur does to colours besides averaging them. The tint rises only as far as those colours need, and text keeps its designed ink wherever that reads over them. The proof holds while no window on a visible workspace and no drawn layer surface below the surface touches its rectangle, grown by the reach of the blur. The reach is 3·(size+1)·(2^passes − 1) + 2·2^passes px from Hyprland’s `decoration:blur:size` and `decoration:blur:passes`: 31 px at Hyprland’s defaults and 0 with blur off. With `decoration:blur:xray` on, the blur mixes in only the wallpaper, so only what lies under the surface itself counts. In every other case, and whenever rshell cannot know what is behind a surface, the surface keeps the assumed backdrop. The token manifest can turn the measuring off for every surface. *(new, rshell)*
-- **Backdrop changes.** When a surface moves between the measured and the assumed backdrop, its tint follows over the medium duration (260 ms) on ease in-out, and as the 120 ms crossfade under reduced motion. The proof is about where the compositor has settled its windows, which rshell reads every 250 ms and after every compositor event. While the compositor animates a window across a surface, or for up to 250 ms plus the fade after a window moves, the tint can lag. *(new, rshell)*
-- **Corners.** Use the component radii in §3. For an unclassified inset, subtract the padding from the outer radius and apply the 6 px minimum. Respect the user’s minimum and clamp to half the shorter side.
-
-### 7.2 Desktop reference and acceptance criteria (v0.5)
-
-Use [the desktop preview](desktop-preview.html) for composition and [the modern controls on the right](modern-controls-preview.html) for control behaviour. These are design targets. A matching token alone does not prove that a rendered component matches.
-
-#### Material and controls
-
-- Carry the active accent from §5.1 into the shared glass, utility, frost and well painters. Add a cool directional wash that is strongest at the upper left and fades toward the lower right. Derive the wash from the same accent. Keep paper and semantic inks independent.
-- Keep more wallpaper detail visible through the panel. Compare on the same wallpaper at the same scale. Preserve the contrast floor in §7.1. Blend 24% of the unobstructed wallpaper beneath the frost tint. Fade into the refracted rim. Keep compositor blur alone under the face when a window overlaps the sample. Do not change the desktop’s global blur settings.
-- Blend the rim into the face. Aim closer to the HTML than the original native outline. Keep a faint boundary on bright and dark backdrops, with no separate white stroke or heavy bottom seam. Carry the reflection continuously around all four corners. Retain the high-contrast outline.
-- Match the visible HTML curves at 1× and fractional scale. Use 16 px panels, 14 px groups, 11 px fields, 10 px segments, buttons and wells, and 8 px bar chips. Clip the face, blur and reflection to the same curve. Keep the outside shadow clear of that clip.
-- Use a 23 px semibold clock, 17 px page titles, 14 px semibold well labels, 13 px secondary text and 12 px labelled shortcut captions. Use tabular figures. Keep the hierarchy when contrast forces two roles to share an ink.
-- Keep wells raised. Use the preview’s pale 24% face, shallow padding and short contact shadow (y 2 px, blur 5 px, 11%). Avoid a dark inset trough. Keep the shared 6 px gradient track, 18 px thumb and light track shadow from §7.1. Compare at equal levels.
-- A press moves the existing reflection away from the point of pressure. Keep its colour. Tilt the label and icon with the face. Track a held drag and ease back on release. Apply the same rule to slider thumbs. Empty panel space uses 30% strength and moves the blur with the face. A child press never presses the panel too. This includes disabled controls, level well padding and text fields. The bar stays still. Compare matched pointer paths before changing travel or timing. Respect reduced motion.
-
-#### Shell layout
-
-- Size the system menu to its content within the work area. At 1280 × 720 with one display, show all primary actions without scrolling. Scroll only overflow. Use 16 px padding. Keep the panel edge continuous without a nub. Keep the trigger highlighted and emerge from it.
-- In the header, group the time and date into one two-line calendar target. Place Notifications, Settings and Close beside it. Follow with Volume and Brightness. Use “Brightness” for one display and friendly names for several. Keep connector and backend details in Diagnostics.
-- Give Wi-Fi, Bluetooth, Sound and Power four equal icon-and-label targets. Integrate status into those controls. Hide empty status rows. Group Sensors, Capture and Accessibility below a subtle rule. Keep Capture outside the wells. Keep the awake switch visible.
-- Keep a stable footer with a lock icon and label, secondary utilities in the centre and Log Out at the end. Preserve all existing actions and keyboard access.
-- Use a Settings list at narrow widths instead of wrapping tabs. Keep one Apply action for wallpaper. Make Fit subordinate to Static and Slideshow. Put capture targets before capture preferences. Show concise device failures and keep raw errors in Diagnostics.
-- Place the launcher near the upper centre and keep its keyboard hint. Use the bar’s translucent selected face and clear icon weight from the preview. Preserve configurable modules.
-
-#### Page hierarchy and scrolling
-
-- Open Settings on a list of pages. Give each page a direct way back to the list. In Displays, show the current output and the available choices before explanatory text. In Wallpaper, show Static and Slideshow as modes of one task. Keep Fit secondary and use one Apply button.
-- In Sound, group output and input separately. Use the shared level slider for output volume and microphone gain. Keep mute, device selection and refresh discrete. A drag updates only its own level. Confirm the final level with the audio service.
-- Separate power profiles, session actions and system actions. Group sensor values by CPU, GPU, memory and network. Emphasise the readings. Separate animation tuning from diagnostic results in Information.
-- Give the calendar month and weekday headings more weight. Keep navigation, today and upcoming events visible. In notification history, put the app above the stronger title, wrap the body and keep actions after the message. Preserve unread state and Do Not Disturb.
-- Ease mouse wheel steps over the small motion duration. Accumulate repeated steps within the page bounds. Reverse from the visible position. Direct touch and precise trackpad input take over immediately. Keyboard focus must stay visible. Disable easing for reduced motion.
+- **Action buttons.** Use a softly tinted mist face (`#BFD9EB` / `#EBCCD1`) and one moving specular highlight. Give Lock, Log Out, and Apply Wallpaper the same finish, with the danger tone for Log Out. Use one diffuse shadow under the droplet (`σ 2.5, y 1, #20364009`). During a press, recess `4 px` in 3D perspective and darken toward the contact point. Under reduced motion, crossfade the pressed fill in `120 ms`.
+- **Dock.** The persistent dock is `16 px`-radius sea-glass frost (`7 px` padding, `6 px` gap). It uses heightened transient frost only when auto-hidden and revealed from the screen edge.
+- **On-screen display.** The OSD is a single-line frost pill (`40 px` tall, `radius: h ÷ 2`, hugging its content up to `480 px`) hanging `8 px` under the bar, centred on the bar’s output. Errors use the danger tone (`#EBCCD1` / `#781C2D`) with an icon, never colour alone. It slides out from behind the bar in `160 ms` (`120 ms` crossfade under reduced motion) and takes no keyboard focus or pointer input.
+- **Notifications.** Notifications are `14 px`-radius frost cards rather than pills, because they carry multi-line content and dismiss controls.
+- **Level controls.** System menu sliders and the OSD level meter share a `6 px` pill track with a `0 1px 2px #2036403A` contact shadow, top-half white sheen (`#FFFFFF73`), and `#3584E4 → #2D70C2` gradient fill over `#0000001A` (high contrast uses a flat fill). Slider thumbs (`18 px` circle) steer their specular glint when the pointer is within `18 px` and recess/shade toward the pressed side. Level groups sit inside `12 px` control wells (`.edge`).
+- **Segmented controls.** A single `#F0F6F8D9` indicator (`r 7`) slides across columns over `260 ms cubic-bezier(0.65, 0, 0.35, 1)` (crossfading in `120 ms` under reduced motion).
+- **Panels with fields.** Long-lived panels holding inputs (such as Wallpaper or Settings) remain sea-glass frost (`r 18`), use ghost tool buttons (`r 8`, transparent until hover) so glass is never stacked on glass, and render text inputs as opaque `8 px`-radius paper fields (`#F5F7FAF0`).
+- **Menu pages.** Sub-pages inside the system menu (such as Settings or Clipboard history) emerge inside the menu’s single frost surface rather than spawning a second overlapping glass window.
+- **Greeter.** A paper card (`r 14`) over glass or wallpaper, because users type credentials into it.
+- **Workspace drag pane.** While a window is dragged, the strip of workspace miniatures under the bar uses `20%` see-through frost so the dragged window remains visible beneath it, turning solid when transparency is off.
+- **Blur.** Blur radius and saturation belong to the compositor (Hyprland’s `decoration:blur`); rshell toggles blur on/off without overriding compositor radii.
+- **Edge refraction.** A `6 px` inner band samples the wallpaper up to `3 px` outward along the edge normal with quadratic falloff (`max 51%` opacity), following rounded corners and falling back automatically where a window covers the sample source or under reduced transparency, high contrast, and power saver.
+- **Keyboard.** The top bar stays out of Tab order; panels open via compositor shortcuts (`rshell launcher`, `rshell settings`) or direct click.
+- **Contrast & measured backdrop.** Where rshell draws the wallpaper and can prove no window overlaps a panel’s blur reach (`3·(size+1)·(2^passes − 1) + 2·2^passes px`, `31 px` at Hyprland defaults), tint opacity adapts to the actual min/max RGB pixels beneath it; otherwise it assumes full black-to-white range so `#263239` / `#2E3436` ink holds `4.5:1` contrast.
+- **Corners.** Inner elements follow the concentric rule (`outer_radius − padding`) with a `6 px` minimum (`16 px` panel padding yields `6 px` or `12 px` wells).
 
 ## 8. Accessibility and fallbacks
 
-- **Contrast:** text on glass must reach 4.5:1 against the *worst* backdrop under it, not the average. If a user wallpaper breaks that, raise the tint opacity of the surface until it holds *(new)*.
-- **Focus:** droplets use the two-ring focus in 4.2; rounded rectangles a 2 px accent ring at 60% with a 3 px gap; inputs a neutral paper edge at rest and an accent border plus a 2 px halo at 22% on focus.
-- **Targets:** at least 28 px, 32 px preferred.
-- **Modes:** reduced transparency, reduced motion, high contrast and power saver map to section 2.4 and section 6.5. If an app has a power-saver mode, tie glass blur to it.
-- **Colour is never the only signal:** selection also hugs and goes bold; errors also carry an icon.
-- **Keyboard:** every droplet and control is reachable by Tab; Enter or Space activates; Escape closes frost and returns focus to its source.
-- **Assistive technology:** every custom control exposes a role, a name and its state.
+- **Contrast:** text on glass and droplets must hold `4.5:1` against the worst backdrop (`#173E59` on `#BFD9EB` achieves `7.7:1`).
+- **Focus:** `2 px` solid accent outline (`#1769B2` / `#3584E4`) with a `3 px` offset on buttons/controls; `#3B82F6` border + `2 px #3B82F638` halo on paper inputs.
+- **Targets:** minimum `28 px`, `30–32 px` preferred.
+- **Modes:** reduced transparency, reduced motion, high contrast (`defined-edges`), and power saver map directly to section 2.4 and section 6.5.
+- **Colour is never the only signal:** selection also hugs and uses semibold (`600`) weight; errors also carry an icon.
+- **Keyboard & assistive technology:** every interactive control is Tab-reachable, activates on Enter/Space, dismisses transient frost on Escape, and exposes role, name, and state.
 
-## 9. Building Meniscus in Rust + GPUI (suite implementation direction)
-
-The suite now targets Rust 2024 and GPUI. Keep the attention/material rule and the existing numeric tokens as the design specification; Qt Quick examples are historical prototypes, not a required runtime or portable API. For the initial crate implementation, evaluate the pinned GPUI Kit 0.9.0 family used by rshell, and verify the resolved GPUI package identity in Cargo.lock before combining components.
+## 9. Building Meniscus in Rust + GPUI
 
 ### 9.1 Ownership and dependency rules
 
-Define immutable typed theme tokens (colors, spacing, radii, opacity, shadows and motion) independently of GPUI. GPUI view entities own interactive state, focus and rendering; domain/application structs remain plain Rust. A root theme provider resolves mode and accessibility overrides and exposes read-only values to views. The suite will now build a reusable meniscus-gpui crate as a dedicated first consumer-facing library. Keep its API intentionally small and ensure the launcher consumes it directly; validate the same components in rshell before widening the stable surface.
+Define immutable typed theme tokens (`colors`, `geometry`, `materials`, `typography`, `motion`) independently of GPUI in `meniscus-gpui`. GPUI view entities own interactive state, pointer coordinates, press/animation tasks, and focus handles; domain structs and `resolve_theme(ThemePreferences)` remain pure Rust. Keep `meniscus-gpui`’s public API small and validate it in both the standalone launcher and `rshell`.
 
 ### 9.2 Surfaces, compositor and rendering
 
-| Meniscus element | GPUI-oriented implementation and verification |
+| Meniscus element | GPUI implementation and verification |
 |---|---|
-| Ambient / utility glass | Draw translucent tint, rims and content in GPUI. Background blur depends on compositor support; test Hyprland layer-shell behavior rather than claiming GPUI blurs wallpaper. |
-| Paper | Use an opaque GPUI surface with the exact color, edge, radius and two-stage shadow tokens. Text input always uses paper. |
-| Frost | A short-lived GPUI overlay/entity with focus scope, anchor geometry and a solid non-blur fallback. Hide on Escape and restore proper focus. |
-| Droplet | Compose the eight visual layers using ordinary GPUI elements or a dedicated custom paint path only where necessary. Distinguish hover, pressed, focused, disabled, loading. |
-| Selection / row | Use stable result IDs, a clear selection backdrop, bold label, keyboard action dispatch and scroll-to-selection; never key selection solely by row index. |
-| Motion | Drive interruptible presentation state from a held entity/task. Profile any custom gradient/shader work, avoid animation requirements in the first functional vertical slice. |
-| Wayland overlay | Treat layer-shell output selection, exclusive-zone and keyboard interactivity as platform integration requiring a real compositor test. A normal GPUI window is not proof of layer-shell support. |
+| Sea-glass / utility glass | Draw translucent base tint, aqua wash, specular rim, and content in GPUI. Background blur and wallpaper edge refraction rely on compositor / wallpaper-layer integration. |
+| Control well (`.edge`) | Opaque-feeling recessed container (`r 12`, `#E8F2F63D`) with static diagonal bevel and pointer-tracked rim. |
+| Paper & paper fields | Opaque GPUI surface (`#FFFEFC` or `#F5F7FAF0`) with exact neutral edge, radius (`14 px` / `8 px`), and two-stage shadow tokens. |
+| Droplet | Borderless mist pill (`#BFD9EB` / `#EBCCD1`) with coupled specular highlight, 3D perspective press (`translateZ(-4px)` + tilt), and `260 ms` light sweep. |
+| Frost | Short-lived GPUI overlay/entity with focus scope, anchor geometry, and solid fallback. Dismisses on Escape and restores prior focus. |
+| Selection / row | Stable result IDs, sliding or hugging selection backdrop, semibold label, keyboard dispatch, and scroll-to-selection. |
+| Motion & pointer light | Driven by entity-held pointer coordinates and interruptible `90 ms` / `260 ms` / `600 ms` tasks, collapsing cleanly under `reduced_motion`. |
 
 ### 9.3 Interaction contract
 
-Use GPUI focus handles and key contexts. Preserve normal text input, IME composition, selection and clipboard behavior. Map navigation and activation to explicit actions rather than intercepting every key globally. A closed popup or launcher must stop receiving input; use compositor focus restoration and verify it with actual keyboard tests.
+Use GPUI focus handles and key contexts. Preserve standard text input, IME composition, selection, and clipboard behavior inside paper fields. Dismissed overlays must stop receiving input and restore compositor/window focus cleanly.
 
 ### 9.4 Token source and portability
 
-Keep a human-reviewed token manifest (for example tokens.toml) with stable semantic names. rshell reads an optional `tokens.toml` beside its `shell.json` that overrides any token by its semantic name and is validated against this document’s rules. Apps can embed or consume the same values through Rust data types; any generated code must be reproducible and checked in or regenerated during a documented build step. No Qt dependency, QML module, Qt shader effect or JavaScript engine is required by the GPUI suite.
+Maintain typed Rust token tables as the canonical compile-time source, with optional runtime overrides via a validated `tokens.toml` manifest in `rshell`. No Qt, QML, or JavaScript runtime is required.
 
 ### 9.5 Release gates and performance
 
-Check dark/light backgrounds, 4/3 and 5/3 scales, blur disabled, high contrast, reduced transparency, reduced motion and user-selected fonts. Screenshots are design evidence only: acceptance also requires keyboard navigation, screen-reader metadata where supported, correct focus cleanup, and measured cold-start and input latency on actual hardware. A solid fallback is mandatory if background blur is unavailable.
-
-To check edge refraction, use a wallpaper with fine lines. Compare the modern HTML panel and the native panel on the same pattern. Check all four edges and both sides of each corner. In the native session, move a window under the edge and then away. The part of the rim that overlaps the window must fall back and recover when the wallpaper is visible again. Repeat on a scaled output and check the wallpaper fit and the reduced-transparency fallback.
-
-### 9.6 First two consumers
-
-rshell remains the practical GPUI/material reference. The standalone launcher is a second consumer: opaque query paper, utility-glass results, clear selected row, optional frost feedback and no mandatory hero animation. Keep launch and stdin-picker semantics separate from presentation. Publish an initial meniscus-gpui crate with stable tokens, paper and glass surfaces, a field, selectable rows and a small focusable picker container; extract additional components only after concrete demand.
+Verify light/dark backdrops, `4/3` and `5/3` fractional scales, blur disabled, high contrast (`defined-edges`), reduced transparency, reduced motion, and user fonts. Acceptance requires keyboard navigation tests, assistive metadata, focus cleanup, and measured cold-start and input latency on hardware.
 
 ## 10. Do and don’t
 
 **Do**
-
 - Decide the material from the attention rule before choosing colours.
-- Let one droplet be the loudest object on screen.
-- Use paper for anything people read or type into for minutes.
-- Make transient things anchored, and let them leave the way they came.
-- Keep layout identical across fallbacks.
+- Keep droplets borderless cool-mist pills (`#BFD9EB` / `#EBCCD1`) and let one primary action lead each view.
+- Use opaque paper (`#FFFEFC` / `#F5F7FAF0`) for anything people read or type into for minutes.
+- Couple button specular highlights to their enclosing panel rim, and dim surrounding rims on button hover.
+- Keep layout geometry identical across all accessibility and power-saver fallbacks.
 
 **Don’t**
-
-- Don’t make working surfaces translucent to look modern.
-- Don’t use a droplet for a secondary action, a toggle, or a toolbar full of icons.
-- Don’t stack glass on glass, or paper on paper without a shadow.
-- Don’t animate paper for decoration, and don’t run motion that explains nothing.
-- Don’t rely on blur being available.
+- Don’t make working surfaces or text inputs translucent.
+- Don’t use saturated `#3584E4` fills for droplets—reserve saturated blue for active slider tracks, workspace indicators, and focus rings.
+- Don’t stack glass on glass without an inset well or transient frost boundary, or paper on paper without a shadow.
+- Don’t animate paper for decoration, and don’t rely on compositor blur being available.
 
 ## 11. Open questions and next steps
 
-1. **Name.** ‘Meniscus’ is only a placeholder.
-2. **Dark theme** is not designed. It needs a decision on what paper becomes at night and how glass tints, while droplets likely keep their light body.
-3. **App identities:** a fixed language with one accent hue per app, while danger, success and warning stay constant.
-4. **App icon language:** a rounded square with a droplet glint, or something more distinct.
-5. **More components:** tables, trees with drag and drop, sub-menus, date pickers, a notification centre.
-6. Build and verify a small Meniscus GPUI reference kit: theme tokens, paper, utility glass, droplet and focused picker field first.
-7. **Real-wallpaper contrast tests** for glass text, and a check that the small (S 24) droplet stays legible.
+1. **Name.** ‘Meniscus’ remains a working title.
+2. **Dark theme.** Define dark-mode sea-glass and paper tokens while verifying contrast targets.
+3. **App accent hues.** Standardize per-app accent tokens while keeping semantic danger, success, and warning fixed.
+4. **Reference implementation.** Complete `meniscus-gpui` theme resolution (`ThemePreferences` → `ResolvedTheme`), core surfaces (`PaperSurface`, `GlassSurface`, `ControlWell`), and interactive controls (`DropletButton`, `PaperField`, `Slider`, `SegmentedControl`, `SelectableRow`).
 
-## Appendix: the specimen sheets
+## Appendix A: Reference Specimens
 
-| File | Contents | Notes |
+| File | Contents | Role |
 |---|---|---|
-| meniscus_1_foundations.svg | the attention rule, shape language, tokens | 1600×1270, 135 KB, no SVG filters |
-| meniscus_2_components.svg | droplets and their anatomy and states, rounded rectangles, controls, paper surfaces, frost and dialog | 1600×1770, 262 KB, no SVG filters; popover backdrops are pre-blurred images |
-| meniscus_3_motion.svg | the six motion studies, looping | 1600×960, 197 KB, SMIL; uses one blur-and-threshold filter for the merge and emerge studies; needs a browser to play |
+| `modern-controls-preview.html` | Side-by-side comparison of legacy (`Previous Meniscus`) vs. canonical (`Meniscus`) surfaces, lighting, 3D press physics, sliders, segmented controls, and edge refraction | Canonical visual and interaction reference |
+| `meniscus_1_foundations.svg` | Attention rule, shape taxonomy, base color/spacing scales | Historical foundation reference |
+| `meniscus_2_components.svg` | Component anatomy and layout proportions | Historical component reference |
+| `meniscus_3_motion.svg` | Merge, emerge, stretch, flow, and pending timing curves | Motion curve reference |
 
-Original specimen provenance: all three SVGs parsed as XML; the two static sheets rendered in resvg and the historical Qt SVG renderer; the motion sheet was inspected as still frames at ten points. This does NOT establish GPUI visual parity. The existing sheets remain design references and are not GPUI components.
-
-## Appendix B: legacy Qt prototype, migration status and GPUI checks
-
-Historical reference only: the earlier meniscus_qt_kit.zip contained Theme.qml, DropletButton.qml, RectButton.qml, Toggle.qml, demo.qml and test_kit.py. Its previous headless Qt 6.12 interaction tests are evidence for the original visual prototypes, not validation of the Rust/GPUI implementation.
+## Appendix B: Migration Status
 
 | Status | Meaning |
 |---|---|
-| Preserved | Material taxonomy, color/radius/motion values, three SVG specimen sheets and the Qt prototype test observations. |
-| Superseded | The Qt Quick module layout, Theme.qml as canonical token source, MultiEffect, ShaderEffectSource, Popup.Item and Qt-specific animation lifecycle. |
-| Planned GPUI equivalents | Plain Rust theme tokens, GPUI entities/components, compositor-aware overlays, explicit focus/action contexts and optional custom paint/shaders after profiling. |
-| Not yet verified | GPUI equivalence of droplet rendering, blur behind layer-shell windows, GNOME/KDE/Hyprland portability, reduced-motion behavior and accessibility on the actual target. |
-
-## Appendix C: launcher specimen checklist
-
-Launcher default: upper-centre compact picker on the focused display; immediate paper query focus; utility glass for results; distinct selected row and scroll feedback; legible empty/error states; Escape dismisses cleanly. Compare at 4/3 and 5/3 scale over bright and dark wallpaper and with blur disabled. Avoid treating any static SVG or screenshot as a functional test.
-
-Implementation notes: GPUI Kit 0.9.0 is a project baseline, not a claim that its stock window API already exposes the necessary Wayland layer-shell protocol. Validate that integration explicitly and keep a normal-window diagnostic path separate from shipping acceptance.
+| Preserved | Attention/material taxonomy, paper/utility-glass hierarchy, concentric geometry, and merge/emerge/stretch/flow motion studies. |
+| Superseded | Legacy warm `#FAFAF9` glass tints, static `1 px` black/white glass borders, 8-layer caustic/glint/refraction-ring droplets, squash-and-stretch button press, and Qt Quick prototypes. |
+| Canonical (v1.0) | Ice-slate sea-glass (`#E7EEF2C9` + `135°` aqua wash), pointer-reactive specular rims, `6 px` edge refraction, `12 px` control wells, borderless `#BFD9EB` / `#EBCCD1` mist droplets with 3D perspective press, glossy `#3584E4 → #2D70C2` gradient tracks, and pure-Rust GPUI tokens. |

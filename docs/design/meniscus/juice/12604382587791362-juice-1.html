@@ -1,0 +1,1505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meniscus Control Comparison &amp; Design Critique</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-slate: #82909c;
+      --bg-mid: #737c88;
+      --bg-stone: #aaa79f;
+      --ink-light: #f5f7fa;
+      --ink-bright: #eef2f6;
+      --ink-muted: #d8e0e8;
+      --ink-dark: #1f2933;
+      --ink-dark-soft: #43505e;
+      --ink-gear: #5c6672;
+      --pill-light-bg: rgba(220, 229, 237, 0.86);
+      --pill-dark-bg: rgba(44, 55, 68, 0.82);
+      --bar-bg: rgba(216, 223, 230, 0.66);
+      --panel-top: rgba(211, 221, 228, 0.74);
+      --panel-bottom: rgba(174, 186, 198, 0.68);
+      --panel-shadow: 0 8px 24px rgba(28, 36, 48, 0.28);
+      --island-shadow: 0 10px 28px rgba(28, 36, 48, 0.45);
+      --track-bg: rgba(130, 144, 156, 0.55);
+      --fill-top: #7fa8d8;
+      --fill-bottom: #3b82f6;
+      --thumb-bg: #f5f7fa;
+      --btn-lock-bg: rgba(220, 229, 237, 0.88);
+      --btn-apply-bg: rgba(220, 229, 237, 0.84);
+      --btn-logout-top: #f8e1e6;
+      --btn-logout-bottom: #e2aebc;
+      --btn-logout-ink: #3b1f2e;
+      --seg-bg: rgba(130, 144, 156, 0.48);
+      --field-bg: rgba(245, 247, 250, 0.94);
+      --radius-panel: 14px;
+      --radius-bar: 12px;
+      --radius-control: 8px;
+      --radius-active: 5px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #2b4454;
+      color: var(--ink-dark);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* Full-bleed ribbed abstract wallpaper canvas */
+    #wallpaper-canvas {
+      position: fixed;
+      inset: -4% -2%;
+      width: 104%;
+      height: 108%;
+      z-index: 0;
+      pointer-events: none;
+      transform: scale(1.03);
+      transition: transform 1.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    body.loaded #wallpaper-canvas {
+      transform: scale(1);
+    }
+
+    .page-shell {
+      position: relative;
+      z-index: 1;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 12px 22px 72px;
+    }
+
+    /* Header */
+    .board-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 52px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .header-left {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .board-title {
+      margin: 0;
+      font-size: 16px;
+      line-height: 22px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+      color: var(--ink-light);
+      text-shadow: 0 1px 6px rgba(15, 23, 34, 0.35);
+    }
+
+    .board-subtitle {
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 400;
+      color: var(--ink-muted);
+      opacity: 0.92;
+    }
+
+    .header-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      opacity: 0;
+      transition: opacity 300ms ease;
+    }
+
+    body.loaded .header-pills {
+      opacity: 1;
+    }
+
+    .header-pill {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      border-radius: var(--radius-control);
+      padding: 7px 11px;
+      font-family: inherit;
+      font-size: 10.5px;
+      line-height: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--pill-light-bg);
+      color: var(--ink-dark);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 2px 10px rgba(28, 36, 48, 0.18);
+      transition: background 150ms ease, transform 120ms ease, box-shadow 150ms ease, color 150ms ease;
+    }
+
+    .header-pill:hover {
+      background: rgba(238, 242, 246, 0.96);
+      box-shadow: 0 3px 14px rgba(28, 36, 48, 0.25);
+    }
+
+    .header-pill:active {
+      transform: scale(0.97);
+    }
+
+    .header-pill.is-dark {
+      background: var(--pill-dark-bg);
+      color: var(--ink-bright);
+      border-color: rgba(238, 242, 246, 0.22);
+    }
+
+    .header-pill.is-dark:hover {
+      background: rgba(54, 68, 84, 0.92);
+    }
+
+    /* Comparison Columns */
+    .comparison-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      align-items: start;
+    }
+
+    .column-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .column-label {
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 500;
+      color: var(--ink-light);
+      margin-bottom: -2px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-shadow: 0 1px 4px rgba(15, 23, 34, 0.35);
+      opacity: 0;
+      transition: opacity 300ms ease;
+    }
+
+    body.loaded .column-label {
+      opacity: 1;
+    }
+
+    .column-badge {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(238, 242, 246, 0.2);
+      color: var(--ink-bright);
+      border: 1px solid rgba(238, 242, 246, 0.3);
+      letter-spacing: 0.02em;
+    }
+
+    /* Frosted Glass Panel Base */
+    .glass-panel {
+      position: relative;
+      border-radius: var(--radius-panel);
+      background: linear-gradient(180deg, var(--panel-top) 0%, var(--panel-bottom) 100%);
+      backdrop-filter: blur(14px) saturate(1.18);
+      -webkit-backdrop-filter: blur(14px) saturate(1.18);
+      box-shadow: var(--panel-shadow);
+      padding: 14px 16px;
+      color: var(--ink-dark);
+      overflow: hidden;
+      transform-style: preserve-3d;
+      perspective: 700px;
+      opacity: 0;
+      transform: translateY(8px);
+      transition:
+        opacity 600ms cubic-bezier(0.16, 1, 0.3, 1),
+        transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        box-shadow 180ms ease;
+      --mx: 50%;
+      --my: 0%;
+      --rim-alpha: 0;
+    }
+
+    .glass-panel.revealed {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Left column: Running slider (subtle defined rim) */
+    .col-left .glass-panel {
+      border: 1px solid rgba(238, 242, 246, 0.42);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.55),
+        inset 1px 0 0 rgba(255, 255, 255, 0.25),
+        var(--panel-shadow);
+    }
+
+    /* Right column: Preferred Meniscus direction */
+    .col-right .glass-panel {
+      border: 1px solid rgba(238, 242, 246, 0.52);
+      box-shadow:
+        inset 0 2px 0 rgba(238, 242, 246, 0.85),
+        inset 1px 0 0 rgba(255, 255, 255, 0.45),
+        inset 0 -1px 1px rgba(44, 55, 68, 0.12),
+        var(--panel-shadow);
+    }
+
+    /* Defined edges toggle mode on right column */
+    body.defined-edges .col-right .glass-panel {
+      border: 1.5px solid rgba(238, 242, 246, 0.72);
+      box-shadow:
+        0 0 0 3px rgba(130, 144, 156, 0.25),
+        0 2px 6px rgba(28, 36, 48, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    }
+
+    /* Meniscus cursor-following perimeter highlight */
+    .glass-panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      padding: 1.5px;
+      background: radial-gradient(
+        180px circle at var(--mx) var(--my),
+        rgba(255, 255, 255, 0.95),
+        rgba(238, 242, 246, 0.45) 40%,
+        transparent 75%
+      );
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      opacity: var(--rim-alpha);
+      pointer-events: none;
+      transition: opacity 180ms ease;
+      z-index: 3;
+    }
+
+    /* Soften nearby rim when hovering a button inside */
+    .glass-panel.button-focused::before {
+      opacity: 0.28 !important;
+    }
+
+    /* Press face-sweep highlight */
+    .glass-panel::after {
+      content: "";
+      position: absolute;
+      inset: -20%;
+      background: linear-gradient(
+        115deg,
+        transparent 35%,
+        rgba(255, 255, 255, 0.48) 50%,
+        transparent 65%
+      );
+      transform: translateX(-100%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    .glass-panel.sweep-active::after {
+      animation: meniscusSweep 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    @keyframes meniscusSweep {
+      0% {
+        transform: translateX(-85%);
+        opacity: 0.9;
+      }
+      100% {
+        transform: translateX(95%);
+        opacity: 0;
+      }
+    }
+
+    /* Desktop Bar */
+    .desktop-bar {
+      border-radius: var(--radius-bar);
+      padding: 8px 10px;
+      background: var(--bar-bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 500;
+    }
+
+    .bar-left, .bar-right {
+      display: flex;
+      align-items: center;
+    }
+
+    .bar-left {
+      gap: 8px;
+    }
+
+    .bar-right {
+      gap: 12px;
+    }
+
+    .ws-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-width: 22px;
+      height: 20px;
+      padding: 2px 6px;
+      border-radius: var(--radius-active);
+      color: var(--ink-dark);
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .ws-pill.active {
+      background: var(--ink-bright);
+      color: var(--ink-dark);
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(28, 36, 48, 0.16);
+    }
+
+    .ws-pill:not(.active):hover {
+      background: rgba(238, 242, 246, 0.45);
+    }
+
+    .bar-date {
+      color: var(--ink-dark-soft);
+      font-weight: 500;
+    }
+
+    .bar-item-strong {
+      color: var(--ink-dark);
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* Panel Headings */
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .panel-title {
+      margin: 0;
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 600;
+      color: var(--ink-dark);
+    }
+
+    .panel-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink-dark-soft);
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      padding: 2px;
+      color: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      transition: background 140ms ease, color 140ms ease;
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.35);
+      color: var(--ink-dark);
+    }
+
+    /* Sliders */
+    .slider-card {
+      background: rgba(238, 242, 246, 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      border-radius: 10px;
+      padding: 10px 12px 12px;
+      margin-bottom: 10px;
+      transition: background 150ms ease;
+    }
+
+    .slider-card:hover {
+      background: rgba(238, 242, 246, 0.34);
+    }
+
+    .slider-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      line-height: 16px;
+      margin-bottom: 8px;
+      color: var(--ink-dark);
+    }
+
+    .slider-val {
+      font-variant-numeric: tabular-nums;
+      font-weight: 500;
+    }
+
+    .slider-wrap {
+      position: relative;
+      height: 18px;
+      display: flex;
+      align-items: center;
+    }
+
+    .slider-track-visual {
+      position: relative;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--track-bg);
+      box-shadow: inset 0 1px 3px rgba(28, 36, 48, 0.3);
+      overflow: visible;
+    }
+
+    body.no-track-shadow .slider-track-visual {
+      box-shadow: none;
+    }
+
+    .slider-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      border-radius: 999px;
+      background: linear-gradient(180deg, var(--fill-top) 0%, var(--fill-bottom) 100%);
+      transition: filter 150ms ease;
+    }
+
+    body.flat-bars .slider-fill {
+      background: #3b82f6;
+    }
+
+    .slider-thumb {
+      position: absolute;
+      top: 50%;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--thumb-bg);
+      border: 1px solid rgba(255, 255, 255, 0.9);
+      box-shadow: 0 1px 4px rgba(28, 36, 48, 0.42);
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      transition: width 150ms ease, height 150ms ease, box-shadow 150ms ease;
+    }
+
+    .slider-card:hover .slider-thumb,
+    .osd-panel:hover .slider-thumb {
+      width: 16px;
+      height: 16px;
+      box-shadow: 0 2px 7px rgba(28, 36, 48, 0.48);
+    }
+
+    .slider-card:hover .slider-fill,
+    .osd-panel:hover .slider-fill {
+      filter: brightness(1.08);
+    }
+
+    .slider-input {
+      position: absolute;
+      inset: -4px 0;
+      width: 100%;
+      height: 26px;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+      z-index: 4;
+    }
+
+    /* Buttons */
+    .button-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 2px 2px;
+      gap: 12px;
+    }
+
+    .meniscus-btn {
+      position: relative;
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.65);
+      border-radius: var(--radius-control);
+      padding: 6px 14px;
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 500;
+      cursor: pointer;
+      overflow: hidden;
+      transition: transform 120ms ease, box-shadow 160ms ease, filter 150ms ease, background 150ms ease;
+      --bx: 50%;
+      --by: 50%;
+    }
+
+    .meniscus-btn::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        70px circle at var(--bx) var(--by),
+        rgba(255, 255, 255, 0.78),
+        transparent 70%
+      );
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease;
+    }
+
+    .meniscus-btn:hover::before {
+      opacity: 1;
+    }
+
+    .meniscus-btn:hover {
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85), 0 4px 12px rgba(28, 36, 48, 0.22);
+    }
+
+    .meniscus-btn:active {
+      transform: scale(0.97);
+    }
+
+    .btn-lock {
+      background: var(--btn-lock-bg);
+      color: var(--ink-dark);
+      box-shadow: 0 1px 3px rgba(28, 36, 48, 0.15);
+    }
+
+    .btn-logout {
+      background: linear-gradient(180deg, var(--btn-logout-top) 0%, var(--btn-logout-bottom) 100%);
+      color: var(--btn-logout-ink);
+      border-color: rgba(255, 232, 238, 0.75);
+      box-shadow: 0 1px 4px rgba(59, 31, 46, 0.18);
+    }
+
+    .btn-apply {
+      background: var(--btn-apply-bg);
+      color: var(--ink-dark);
+      box-shadow: 0 1px 3px rgba(28, 36, 48, 0.16);
+    }
+
+    /* Segmented Control with Sliding Pill */
+    .segmented {
+      position: relative;
+      display: inline-grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 3px;
+      border-radius: var(--radius-control);
+      background: var(--seg-bg);
+      box-shadow: inset 0 1px 2px rgba(28, 36, 48, 0.18);
+      margin-bottom: 12px;
+    }
+
+    .segmented-thumb {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      border-radius: 6px;
+      background: var(--ink-light);
+      box-shadow: 0 1px 4px rgba(28, 36, 48, 0.25);
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+
+    .segmented[data-selected="slideshow"] .segmented-thumb {
+      transform: translateX(100%);
+    }
+
+    .seg-option {
+      position: relative;
+      z-index: 1;
+      appearance: none;
+      border: none;
+      background: transparent;
+      padding: 4px 12px;
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 500;
+      color: var(--ink-dark-soft);
+      cursor: pointer;
+      transition: color 180ms ease;
+    }
+
+    .seg-option[aria-pressed="true"] {
+      color: var(--ink-dark);
+      font-weight: 600;
+    }
+
+    /* Path Field */
+    .field-label {
+      display: block;
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 400;
+      color: var(--ink-dark);
+      margin-bottom: 6px;
+    }
+
+    .path-input {
+      width: 100%;
+      border: 1px solid rgba(130, 144, 156, 0.45);
+      border-radius: var(--radius-control);
+      background: var(--field-bg);
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 11px;
+      line-height: 16px;
+      color: var(--ink-dark);
+      margin-bottom: 12px;
+      outline: none;
+      box-shadow: inset 0 1px 2px rgba(28, 36, 48, 0.08);
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .path-input:focus {
+      border-color: #3b82f6;
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22);
+    }
+
+    /* Brightness OSD Panel */
+    .osd-panel {
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .osd-label {
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 400;
+      white-space: nowrap;
+    }
+
+    .osd-track {
+      flex: 1;
+    }
+
+    .osd-val {
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    /* Notification Panel */
+    .notif-body {
+      margin: 4px 0 0;
+      font-size: 11.5px;
+      line-height: 16px;
+      color: var(--ink-dark-soft);
+    }
+
+    /* Floating Island */
+    .island-wrap {
+      display: flex;
+      justify-content: center;
+      margin-top: 2px;
+    }
+
+    .floating-island {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: var(--radius-bar);
+      background: rgba(220, 229, 237, 0.82);
+      box-shadow: var(--island-shadow);
+    }
+
+    .island-icon {
+      appearance: none;
+      border: none;
+      width: 24px;
+      height: 24px;
+      border-radius: var(--radius-active);
+      background: transparent;
+      color: var(--ink-dark);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 140ms ease, transform 120ms ease;
+    }
+
+    .island-icon.active {
+      background: var(--ink-light);
+      box-shadow: 0 1px 3px rgba(28, 36, 48, 0.2);
+    }
+
+    .island-icon:hover:not(.active) {
+      background: rgba(255, 255, 255, 0.45);
+    }
+
+    .island-icon:active {
+      transform: scale(0.94);
+    }
+
+    /* Critique & Evaluation Section */
+    .critique-section {
+      margin-top: 38px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .critique-header {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 0 2px;
+    }
+
+    .critique-heading {
+      margin: 0;
+      font-size: 15px;
+      line-height: 21px;
+      font-weight: 600;
+      color: var(--ink-light);
+      letter-spacing: -0.15px;
+      text-shadow: 0 1px 6px rgba(15, 23, 34, 0.35);
+    }
+
+    .critique-kicker {
+      font-size: 11px;
+      line-height: 16px;
+      font-weight: 500;
+      color: var(--ink-muted);
+    }
+
+    .critique-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .critique-card {
+      padding: 16px 18px;
+    }
+
+    .critique-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .critique-card-title {
+      margin: 0;
+      font-size: 13px;
+      line-height: 18px;
+      font-weight: 600;
+      color: var(--ink-dark);
+    }
+
+    .score-pill {
+      font-size: 10px;
+      line-height: 14px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(44, 55, 68, 0.12);
+      color: var(--ink-dark);
+      white-space: nowrap;
+    }
+
+    .score-pill.good {
+      background: rgba(59, 130, 246, 0.16);
+      color: #1d4ed8;
+    }
+
+    .score-pill.warn {
+      background: rgba(180, 83, 9, 0.14);
+      color: #92400e;
+    }
+
+    .critique-copy {
+      margin: 0 0 10px;
+      font-size: 12px;
+      line-height: 18px;
+      color: var(--ink-dark-soft);
+    }
+
+    .critique-list {
+      margin: 0;
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 11.5px;
+      line-height: 17px;
+      color: var(--ink-dark);
+    }
+
+    .critique-list strong {
+      font-weight: 600;
+      color: var(--ink-dark);
+    }
+
+    .critique-full {
+      grid-column: 1 / -1;
+    }
+
+    .svg-icon {
+      width: 13px;
+      height: 13px;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 760px) {
+      .page-shell {
+        padding: 12px 14px 56px;
+      }
+      .comparison-grid,
+      .critique-grid {
+        grid-template-columns: 1fr;
+      }
+      .comparison-grid {
+        gap: 32px;
+      }
+    }
+
+    @media (max-width: 420px) {
+      .board-subtitle {
+        display: none;
+      }
+      .glass-panel {
+        padding: 12px;
+      }
+      .desktop-bar {
+        flex-wrap: wrap;
+      }
+      .bar-right {
+        width: 100%;
+        justify-content: flex-end;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #wallpaper-canvas,
+      .glass-panel,
+      .segmented-thumb,
+      .header-pills,
+      .column-label {
+        transition: none !important;
+        animation: none !important;
+      }
+      .glass-panel {
+        opacity: 1;
+        transform: none;
+      }
+      .header-pills,
+      .column-label {
+        opacity: 1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="wallpaper-canvas" role="img" aria-label="Abstract ribbed contour wallpaper in warm stone, cool slate, and deep teal"></canvas>
+
+  <main class="page-shell">
+    <header class="board-header">
+      <div class="header-left">
+        <h1 class="board-title">Meniscus control comparison</h1>
+        <span class="board-subtitle">Move cursor across rims &middot; Sliders stay in sync &middot; Click buttons to test press dip</span>
+      </div>
+      <div class="header-pills">
+        <button type="button" class="header-pill" id="toggle-shadow" aria-pressed="true">Preview track shadow</button>
+        <button type="button" class="header-pill" id="toggle-gradient" aria-pressed="true">Gradient bars</button>
+        <button type="button" class="header-pill is-dark" id="toggle-edges" aria-pressed="false">Defined edges</button>
+      </div>
+    </header>
+
+    <section class="comparison-grid" aria-label="Side-by-side Meniscus control comparison">
+      <!-- LEFT COLUMN: Running slider -->
+      <div class="column-stack col-left" data-column="left">
+        <div class="column-label">
+          <span>Running slider &middot; 56d684f</span>
+          <span class="column-badge">Baseline</span>
+        </div>
+
+        <!-- Desktop Bar -->
+        <div class="glass-panel desktop-bar" data-meniscus>
+          <div class="bar-left">
+            <span class="ws-pill active" role="button" tabindex="0">1</span>
+            <span class="ws-pill" role="button" tabindex="0">2</span>
+            <span class="ws-pill" role="button" tabindex="0">3</span>
+          </div>
+          <div class="bar-right">
+            <span class="bar-date">Fri 4 Dec &middot; 18:42</span>
+            <span class="bar-item-strong">Sensors</span>
+            <span class="bar-item-strong">System</span>
+          </div>
+        </div>
+
+        <!-- System Menu -->
+        <div class="glass-panel" data-meniscus>
+          <div class="panel-head">
+            <h2 class="panel-title">System menu</h2>
+            <div class="panel-actions">
+              <button type="button" class="icon-btn" aria-label="Settings">
+                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
+              </button>
+              <button type="button" class="icon-btn" aria-label="Close">
+                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="slider-card">
+            <div class="slider-meta">
+              <span>Volume</span>
+              <span class="slider-val" data-readout="volume">48%</span>
+            </div>
+            <div class="slider-wrap">
+              <div class="slider-track-visual">
+                <div class="slider-fill" data-fill="volume" style="width: 48%;"></div>
+                <div class="slider-thumb" data-thumb="volume" style="left: 48%;"></div>
+              </div>
+              <input type="range" class="slider-input" data-sync="volume" min="0" max="100" value="48" aria-label="Volume" />
+            </div>
+          </div>
+
+          <div class="slider-card">
+            <div class="slider-meta">
+              <span>Brightness</span>
+              <span class="slider-val" data-readout="brightness">65%</span>
+            </div>
+            <div class="slider-wrap">
+              <div class="slider-track-visual">
+                <div class="slider-fill" data-fill="brightness" style="width: 65%;"></div>
+                <div class="slider-thumb" data-thumb="brightness" style="left: 65%;"></div>
+              </div>
+              <input type="range" class="slider-input" data-sync="brightness" min="0" max="100" value="65" aria-label="Brightness" />
+            </div>
+          </div>
+
+          <div class="button-row">
+            <button type="button" class="meniscus-btn btn-lock">Lock</button>
+            <button type="button" class="meniscus-btn btn-logout">Log Out</button>
+          </div>
+        </div>
+
+        <!-- Wallpaper -->
+        <div class="glass-panel" data-meniscus>
+          <div class="panel-head">
+            <h2 class="panel-title">Wallpaper</h2>
+          </div>
+
+          <div class="segmented" data-selected="static" data-seg-group="wallpaper">
+            <div class="segmented-thumb"></div>
+            <button type="button" class="seg-option" data-choice="static" aria-pressed="true">Static</button>
+            <button type="button" class="seg-option" data-choice="slideshow" aria-pressed="false">Slideshow</button>
+          </div>
+
+          <label class="field-label" for="path-left">Image path</label>
+          <input id="path-left" type="text" class="path-input" value="~/Pictures/wallpaper.jpg" />
+
+          <button type="button" class="meniscus-btn btn-apply">Apply Wallpaper</button>
+        </div>
+
+        <!-- Brightness OSD -->
+        <div class="glass-panel osd-panel" data-meniscus>
+          <span class="osd-label">Brightness</span>
+          <div class="slider-wrap osd-track">
+            <div class="slider-track-visual">
+              <div class="slider-fill" data-fill="brightness" style="width: 65%;"></div>
+            </div>
+          </div>
+          <span class="osd-val" data-readout="brightness">65%</span>
+        </div>
+
+        <!-- Download Complete -->
+        <div class="glass-panel" data-meniscus>
+          <div class="panel-head" style="margin-bottom: 0;">
+            <h2 class="panel-title">Download complete</h2>
+            <button type="button" class="icon-btn" aria-label="Dismiss notification">
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+            </button>
+          </div>
+          <p class="notif-body">The report is ready to open.</p>
+        </div>
+
+        <!-- Floating Island -->
+        <div class="island-wrap">
+          <div class="glass-panel floating-island" data-meniscus>
+            <button type="button" class="island-icon active" aria-label="Applications">
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="4" height="4" rx="0.5"/><rect x="10" y="4" width="4" height="4" rx="0.5"/><rect x="16" y="4" width="4" height="4" rx="0.5"/><rect x="4" y="10" width="4" height="4" rx="0.5"/><rect x="10" y="10" width="4" height="4" rx="0.5"/><rect x="16" y="10" width="4" height="4" rx="0.5"/><rect x="4" y="16" width="4" height="4" rx="0.5"/><rect x="10" y="16" width="4" height="4" rx="0.5"/><rect x="16" y="16" width="4" height="4" rx="0.5"/></svg>
+            </button>
+            <button type="button" class="island-icon" aria-label="Window switcher">
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="2"/></svg>
+            </button>
+            <button type="button" class="island-icon" aria-label="Terminal">
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 8 10 12 5 16"/><line x1="12" y1="16" x2="19" y2="16"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN: Installed slider (Preferred Meniscus direction) -->
+      <div class="column-stack col-right" data-column="right">
+        <div class="column-label">
+          <span>Installed slider &middot; 6b6c526</span>
+          <span class="column-badge">Preferred Meniscus</span>
+        </div>
+
+        <!-- Desktop Bar -->
+        <div class="glass-panel desktop-bar" data-meniscus>
+          <div class="bar-left">
+            <span class="ws-pill active" role="button" tabindex="0">1</span>
+            <span class="ws-pill" role="button" tabindex="0">2</span>
+            <span class="ws-pill" role="button" tabindex="0">3</span>
+          </div>
+          <div class="bar-right">
+            <span class="bar-date">Fri 4 Dec &middot; 18:42</span>
+            <span class="bar-item-strong">Sensors</span>
+            <span class="bar-item-strong">System</span>
+          </div>
+        </div>
+
+        <!-- System Menu -->
+        <div class="glass-panel" data-meniscus>
+          <div class="panel-head">
+            <h2 class="panel-title">System menu</h2>
+            <div class="panel-actions">
+              <button type="button" class="icon-btn" aria-label="Settings">
+                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
+              </button>
+              <button type="button" class="icon-btn" aria-label="Close">
+                <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="slider-card">
+            <div class="slider-meta">
+              <span>Volume</span>
+              <span class="slider-val" data-readout="volume">48%</span>
+            </div>
+            <div class="slider-wrap">
+              <div class="slider-track-visual">
+                <div class="slider-fill" data-fill="volume" style="width: 48%;"></div>
+                <div class="slider-thumb" data-thumb="volume" style="left: 48%;"></div>
+              </div>
+              <input type="range" class="slider-input" data-sync="volume" min="0" max="100" value="48" aria-label="Volume" />
+            </div>
+          </div>
+
+          <div class="slider-card">
+            <div class="slider-meta">
+              <span>Brightness</span>
+              <span class="slider-val" data-readout="brightness">65%</span>
+            </div>
+            <div class="slider-wrap">
+              <div class="slider-track-visual">
+                <div class="slider-fill" data-fill="brightness" style="width: 65%;"></div>
+                <div class="slider-thumb" data-thumb="brightness" style="left: 65%;"></div>
+              </div>
+              <input type="range" class="slider-input" data-sync="brightness" min="0" max="100" value="65" aria-label="Brightness" />
+            </div>
+          </div>
+
+          <div class="button-row">
+            <button type="button" class="meniscus-btn btn-lock">Lock</button>
+            <button type="button" class="meniscus-btn btn-logout">Log Out</button>
+          </div>
+        </div>
+
+        <!-- Wallpaper -->
+        <div class="glass-panel" data-meniscus>
+          <div class="panel-head">
+            <h2 class="panel-title">Wallpaper</h2>
+          </div>
+
+          <div class="segmented" data-selected="static" data-seg-group="wallpaper">
+            <div class="segmented-thumb"></div>
+            <button type="button" class="seg-option" data-choice="static" aria-pressed="true">Static</button>
+            <button type="button" class="seg-option" data-choice="slideshow" aria-pressed="false">Slideshow</button>
+          </div>
+
+          <label class="field-label" for="path-right">Image path</label>
+          <input id="path-right" type="text" class="path-input" value="~/Pictures/wallpaper.jpg" />
+
+          <button type="button" class="meniscus-btn btn-apply">Apply Wallpaper</button>
+        </div>
+
+        <!-- Brightness OSD -->
+        <div class="glass-panel osd-panel" data-meniscus>
+          <span class="osd-label">Brightness</span>
+          <div class="slider-wrap osd-track">
+            <div class="slider-track-visual">
+              <div class="slider-fill" data-fill="brightness" style="width: 65%;"></div>
+            </div>
+          </div>
+          <span class="osd-val" data-readout="brightness">65%</span>
+        </div>
+
+        <!-- Download Complete -->
+        <div class="glass-panel" data-meniscus>
+          <div class="panel-head" style="margin-bottom: 0;">
+            <h2 class="panel-title">Download complete</h2>
+            <button type="button" class="icon-btn" aria-label="Dismiss notification">
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+            </button>
+          </div>
+          <p class="notif-body">The report is ready to open.</p>
+        </div>
+
+        <!-- Floating Island -->
+        <div class="island-wrap">
+          <div class="glass-panel floating-island" data-meniscus>
+            <button type="button" class="island-icon active" aria-label="Applications">
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="4" height="4" rx="0.5"/><rect x="10" y="4" width="4" height="4" rx="0.5"/><rect x="16" y="4" width="4" height="4" rx="0.5"/><rect x="4" y="10" width="4" height="4" rx="0.5"/><rect x="10" y="10" width="4" height="4" rx="0.5"/><rect x="16" y="10" width="4" height="4" rx="0.5"/><rect x="4" y="16" width="4" height="4" rx="0.5"/><rect x="10" y="16" width="4" height="4" rx="0.5"/><rect x="16" y="16" width="4" height="4" rx="0.5"/></svg>
+            </button>
+            <button type="button" class="island-icon" aria-label="Window switcher">
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="12" rx="2"/></svg>
+            </button>
+            <button type="button" class="island-icon" aria-label="Terminal">
+              <svg class="svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 8 10 12 5 16"/><line x1="12" y1="16" x2="19" y2="16"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Design Evaluation & Critique -->
+    <section class="critique-section" aria-label="Meniscus Design Evaluation">
+      <div class="critique-header">
+        <h2 class="critique-heading">Design Evaluation: The &ldquo;Meniscus&rdquo; Direction</h2>
+        <span class="critique-kicker">Critique of the right-column installed direction &middot; Material, readability &amp; dated details</span>
+      </div>
+
+      <div class="critique-grid">
+        <article class="glass-panel critique-card" data-meniscus>
+          <div class="critique-card-head">
+            <h3 class="critique-card-title">1. Material Consistency</h3>
+            <span class="score-pill good">Strong Rim Physics</span>
+          </div>
+          <p class="critique-copy">
+            Calling the style <strong>Meniscus</strong> is apt: the strongest signature in the right column is the surface-tension highlight clinging to the inner top and left edges, paired with cursor-tracking perimeter light.
+          </p>
+          <ul class="critique-list">
+            <li><strong>What works:</strong> Softening the panel rim when a button is hovered creates a believable optical hierarchy&mdash;light shifts from the container to the active control.</li>
+            <li><strong>Where it breaks:</strong> The opaque white <code>Image path</code> input and the solid pastel <code>Log Out</code> pill sit like stickers on top of translucent glass instead of recessed or tinted layers of the same medium.</li>
+          </ul>
+        </article>
+
+        <article class="glass-panel critique-card" data-meniscus>
+          <div class="critique-card-head">
+            <h3 class="critique-card-title">2. Readability &amp; Contrast</h3>
+            <span class="score-pill good">Clean Over Mid-Tones</span>
+          </div>
+          <p class="critique-copy">
+            Dark slate ink (<code>#1f2933</code>) on the 72% frosted veil reads crisply across the teal and warm-stone wallpaper bands, avoiding the washed-out look common to light-on-glass themes.
+          </p>
+          <ul class="critique-list">
+            <li><strong>Watch the track contrast:</strong> The 6px slider track at 55% slate can blend into cool-grey wallpaper contours; keeping the subtle inner track shadow is essential for legibility.</li>
+            <li><strong>Micro-type vulnerability:</strong> 11px status items (<code>Fri 4 Dec &middot; 18:42</code>) and notification body copy lose punch when a bright sand band passes directly behind the frosted bar.</li>
+          </ul>
+        </article>
+
+        <article class="glass-panel critique-card" data-meniscus>
+          <div class="critique-card-head">
+            <h3 class="critique-card-title">3. Details That Still Feel Dated</h3>
+            <span class="score-pill warn">Needs Refinement</span>
+          </div>
+          <p class="critique-copy">
+            A few remnants from older desktop-widget eras pull the right column slightly backward from a contemporary liquid-glass system:
+          </p>
+          <ul class="critique-list">
+            <li><strong>Vertical blue slider gradient:</strong> The top-to-bottom <code>#7fa8d8 &rarr; #3b82f6</code> cylindrical sheen reads slightly 2012 Aqua/Aero compared to the quiet, flat-lit refraction of the panels.</li>
+            <li><strong>Hard-bordered white text field:</strong> A flat opaque white box with a grey stroke feels like a default form control rather than a recessed glass well.</li>
+            <li><strong>Heavy island drop shadow:</strong> The 45% opacity shadow under the floating island looks heavier than the airy translucency of the stack above it.</li>
+          </ul>
+        </article>
+
+        <article class="glass-panel critique-card" data-meniscus>
+          <div class="critique-card-head">
+            <h3 class="critique-card-title">4. Verdict &amp; Next Iteration</h3>
+            <span class="score-pill good">Right Column Wins</span>
+          </div>
+          <p class="critique-copy">
+            The right column is decisively more cohesive than the left baseline&mdash;its softer inner meniscus rim and unified button tints feel calmer and more deliberate.
+          </p>
+          <ul class="critique-list">
+            <li><strong>Recess the path field:</strong> Shift the input to a translucent dark-tinted well (<code>rgba(255,255,255,0.55)</code> with a soft inner top shadow) so it belongs to the glass.</li>
+            <li><strong>Dial back the slider gloss:</strong> Replace the vertical cylindrical gradient with a subtle horizontal luminance shift toward the thumb.</li>
+            <li><strong>Keep the press dip &amp; sweep:</strong> The tactile tilt toward the cursor and brief specular sweep are what make Meniscus feel alive without noisy motion.</li>
+          </ul>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      // 1. Ribbed contour wallpaper renderer (Canvas 2D)
+      const canvas = document.getElementById('wallpaper-canvas');
+      const ctx = canvas.getContext('2d');
+      let scrollOffset = 0;
+
+      function drawWallpaper() {
+        if (!ctx) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = canvas.clientWidth || window.innerWidth;
+        const h = canvas.clientHeight || window.innerHeight;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Base atmospheric gradient: deep teal lower-left -> slate mid -> warm stone upper-right
+        const bg = ctx.createLinearGradient(0, h, w, 0);
+        bg.addColorStop(0, '#1f4f5e');
+        bg.addColorStop(0.32, '#2d5768');
+        bg.addColorStop(0.58, '#536270');
+        bg.addColorStop(0.82, '#8b837d');
+        bg.addColorStop(1, '#a99d91');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Soft ambient color pools
+        const warmPool = ctx.createRadialGradient(w * 0.78, h * 0.14, 10, w * 0.78, h * 0.14, w * 0.55);
+        warmPool.addColorStop(0, 'rgba(218, 198, 176, 0.45)');
+        warmPool.addColorStop(1, 'rgba(218, 198, 176, 0)');
+        ctx.fillStyle = warmPool;
+        ctx.fillRect(0, 0, w, h);
+
+        const indigoPool = ctx.createRadialGradient(w * 0.88, h * 0.72, 10, w * 0.88, h * 0.72, w * 0.48);
+        indigoPool.addColorStop(0, 'rgba(46, 56, 102, 0.55)');
+        indigoPool.addColorStop(1, 'rgba(46, 56, 102, 0)');
+        ctx.fillStyle = indigoPool;
+        ctx.fillRect(0, 0, w, h);
+
+        // Fine parallel contour bands sweeping across the canvas
+        const shift = scrollOffset * 0.14;
+        const lineCount = 58;
+        ctx.lineWidth = 1;
+
+        for (let i = -8; i < lineCount; i++) {
+          const t = i / lineCount;
+          const baseY = t * h * 1.25 - h * 0.12 - shift;
+          const isRib = i % 7 === 0;
+          ctx.beginPath();
+          for (let x = -20; x <= w + 20; x += 24) {
+            const nx = x / w;
+            const wave1 = Math.sin(nx * 3.4 + t * 4.2) * 58;
+            const wave2 = Math.cos(nx * 5.8 - t * 2.6) * 24;
+            const diag = (nx - 0.5) * -140;
+            const y = baseY + wave1 + wave2 + diag;
+            if (x === -20) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = isRib
+            ? 'rgba(20, 34, 46, 0.28)'
+            : 'rgba(238, 242, 246, 0.08)';
+          ctx.lineWidth = isRib ? 2.2 : 0.9;
+          ctx.stroke();
+        }
+      }
+
+      drawWallpaper();
+      window.addEventListener('resize', drawWallpaper, { passive: true });
+      if (!reducedMotion) {
+        let ticking = false;
+        window.addEventListener('scroll', () => {
+          scrollOffset = window.scrollY;
+          if (!ticking) {
+            ticking = true;
+            requestAnimationFrame(() => {
+              drawWallpaper();
+              ticking = false;
+            });
+          }
+        }, { passive: true });
+      }
+
+      // 2. Staggered reveal on load
+      const panels = Array.from(document.querySelectorAll('.glass-panel'));
+      requestAnimationFrame(() => {
+        document.body.classList.add('loaded');
+        if (reducedMotion) {
+          panels.forEach(p => p.classList.add('revealed'));
+        } else {
+          panels.forEach((p, idx) => {
+            setTimeout(() => p.classList.add('revealed'), 140 + (idx % 6) * 55);
+          });
+        }
+      });
+
+      // 3. Meniscus cursor-following rim highlight, button focus softening, and press dip + sweep
+      const meniscusPanels = document.querySelectorAll('[data-meniscus]');
+      meniscusPanels.forEach(panel => {
+        panel.addEventListener('pointermove', e => {
+          const rect = panel.getBoundingClientRect();
+          const x = e.clientX - rect.left;
+          const y = e.clientY - rect.top;
+          panel.style.setProperty('--mx', `${x}px`);
+          panel.style.setProperty('--my', `${y}px`);
+          panel.style.setProperty('--rim-alpha', '1');
+        });
+
+        panel.addEventListener('pointerleave', () => {
+          panel.style.setProperty('--rim-alpha', '0');
+          panel.style.transform = '';
+        });
+
+        panel.addEventListener('pointerdown', e => {
+          if (reducedMotion) return;
+          const rect = panel.getBoundingClientRect();
+          const rx = ((e.clientX - rect.left) / rect.width - 0.5) * 2;
+          const ry = ((e.clientY - rect.top) / rect.height - 0.5) * 2;
+          // Dip the side under the cursor
+          panel.style.transform = `perspective(700px) rotateX(${(-ry * 1.4).toFixed(2)}deg) rotateY(${(rx * 1.4).toFixed(2)}deg) translateY(1px)`;
+          // Trigger brief specular sweep across the face
+          panel.classList.remove('sweep-active');
+          void panel.offsetWidth;
+          panel.classList.add('sweep-active');
+        });
+
+        const resetTilt = () => {
+          panel.style.transform = '';
+        };
+        panel.addEventListener('pointerup', resetTilt);
+        panel.addEventListener('pointercancel', resetTilt);
+      });
+
+      // Hovering a button concentrates light on that button and softens nearby panel rim
+      document.querySelectorAll('.meniscus-btn').forEach(btn => {
+        const parentPanel = btn.closest('.glass-panel');
+        btn.addEventListener('pointermove', e => {
+          const rect = btn.getBoundingClientRect();
+          btn.style.setProperty('--bx', `${e.clientX - rect.left}px`);
+          btn.style.setProperty('--by', `${e.clientY - rect.top}px`);
+        });
+        btn.addEventListener('pointerenter', () => {
+          if (parentPanel) parentPanel.classList.add('button-focused');
+        });
+        btn.addEventListener('pointerleave', () => {
+          if (parentPanel) parentPanel.classList.remove('button-focused');
+        });
+      });
+
+      // 4. Synced Sliders & OSD Meters
+      function syncSlider(name, value) {
+        document.querySelectorAll(`[data-sync="${name}"]`).forEach(input => {
+          input.value = value;
+        });
+        document.querySelectorAll(`[data-fill="${name}"]`).forEach(fill => {
+          fill.style.width = `${value}%`;
+        });
+        document.querySelectorAll(`[data-thumb="${name}"]`).forEach(thumb => {
+          thumb.style.left = `${value}%`;
+        });
+        document.querySelectorAll(`[data-readout="${name}"]`).forEach(out => {
+          out.textContent = `${value}%`;
+        });
+      }
+
+      document.querySelectorAll('.slider-input').forEach(input => {
+        input.addEventListener('input', e => {
+          syncSlider(e.target.dataset.sync, e.target.value);
+        });
+      });
+
+      // 5. Sliding Segmented Control (synced across both columns)
+      document.querySelectorAll('[data-seg-group="wallpaper"] .seg-option').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const choice = btn.dataset.choice;
+          document.querySelectorAll('[data-seg-group="wallpaper"]').forEach(group => {
+            group.dataset.selected = choice;
+            group.querySelectorAll('.seg-option').forEach(opt => {
+              opt.setAttribute('aria-pressed', opt.dataset.choice === choice ? 'true' : 'false');
+            });
+          });
+        });
+      });
+
+      // 6. Workspace pills & Floating Island active toggles
+      document.querySelectorAll('.desktop-bar').forEach(bar => {
+        const pills = bar.querySelectorAll('.ws-pill');
+        pills.forEach(p => {
+          p.addEventListener('click', () => {
+            pills.forEach(x => x.classList.remove('active'));
+            p.classList.add('active');
+          });
+        });
+      });
+
+      document.querySelectorAll('.floating-island').forEach(island => {
+        const icons = island.querySelectorAll('.island-icon');
+        icons.forEach(ic => {
+          ic.addEventListener('click', () => {
+            icons.forEach(x => x.classList.remove('active'));
+            ic.classList.add('active');
+          });
+        });
+      });
+
+      // 7. Header comparison toggles
+      const shadowBtn = document.getElementById('toggle-shadow');
+      const gradBtn = document.getElementById('toggle-gradient');
+      const edgesBtn = document.getElementById('toggle-edges');
+
+      shadowBtn.addEventListener('click', () => {
+        const off = document.body.classList.toggle('no-track-shadow');
+        shadowBtn.setAttribute('aria-pressed', String(!off));
+        shadowBtn.classList.toggle('is-dark', off);
+      });
+
+      gradBtn.addEventListener('click', () => {
+        const flat = document.body.classList.toggle('flat-bars');
+        gradBtn.setAttribute('aria-pressed', String(!flat));
+        gradBtn.classList.toggle('is-dark', flat);
+      });
+
+      edgesBtn.addEventListener('click', () => {
+        const defined = document.body.classList.toggle('defined-edges');
+        edgesBtn.setAttribute('aria-pressed', String(defined));
+        edgesBtn.classList.toggle('is-dark', !defined);
+      });
+    })();
+  </script>
+</body>
+</html>

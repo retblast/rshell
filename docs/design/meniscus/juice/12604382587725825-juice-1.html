@@ -1,0 +1,1501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meniscus — Design Critique &amp; Live Direction 6b6c526</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* Reference Palette */
+    --bg-ground: #253842;
+    --bg-peach: #dfb59b;
+    --bg-streak: #172a34;
+    --ink-primary: #f4f8f8;
+    --ink-white: #ffffff;
+    --ink-muted: rgba(245, 248, 248, 0.68);
+    --ink-subtle: rgba(244, 248, 248, 0.48);
+
+    /* Surface tokens */
+    --nav-rule: rgba(255, 255, 255, 0.09);
+    --btn-fill: #e2e8e8;
+    --btn-ink: #25333b;
+    --badge-fill: #d0d8da;
+    --badge-ink: #25363e;
+
+    /* Meniscus frosted specimen tokens (Right column 6b6c526) */
+    --glass-panel: rgba(173, 186, 196, 0.72);
+    --glass-panel-strong: rgba(174, 188, 199, 0.82);
+    --glass-strip: rgba(174, 185, 188, 0.84);
+    --glass-ink: #202b33;
+    --glass-ink-soft: #3a4750;
+    --glass-subpanel: rgba(255, 255, 255, 0.22);
+    --glass-border: rgba(255, 255, 255, 0.34);
+
+    /* Critique dark-glass card tokens */
+    --critique-bg: rgba(23, 42, 52, 0.56);
+    --critique-border: rgba(255, 255, 255, 0.11);
+
+    /* Shadows */
+    --shadow-btn: 0 2px 5px rgba(52, 67, 75, 0.33);
+    --shadow-strip: 0 5px 12px rgba(39, 56, 63, 0.33);
+    --shadow-panel: 0 12px 28px rgba(23, 37, 44, 0.36);
+
+    /* Accent blue for sliders */
+    --slider-blue-top: #5aa5ff;
+    --slider-blue-bot: #1f6feb;
+    --slider-flat: #2f7cf6;
+
+    /* Radii */
+    --r-panel: 16px;
+    --r-strip: 7px;
+    --r-btn: 8px;
+    --r-pill: 999px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    min-height: 100%;
+    background-color: var(--bg-ground);
+    color: var(--ink-primary);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  /* Continuous topographic backdrop */
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse 68% 62% at 92% 6%, rgba(223, 181, 155, 0.62) 0%, rgba(223, 181, 155, 0.22) 38%, rgba(37, 56, 66, 0) 72%),
+      radial-gradient(ellipse 55% 55% at 12% 88%, rgba(30, 82, 96, 0.55) 0%, rgba(37, 56, 66, 0) 70%),
+      var(--bg-ground);
+    animation: backdropFade 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .backdrop svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+    filter: blur(1.2px);
+    opacity: 0.92;
+  }
+
+  @keyframes backdropFade {
+    from { opacity: 0.45; }
+    to { opacity: 1; }
+  }
+
+  /* Top Workbench Bar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    height: 56px;
+    border-bottom: 1px solid var(--nav-rule);
+    background: rgba(37, 56, 66, 0.58);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
+
+  .topbar-inner {
+    max-width: 1220px;
+    height: 100%;
+    margin: 0 auto;
+    padding: 0 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .wordmark {
+    font-size: 16px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--ink-primary);
+    letter-spacing: -0.01em;
+  }
+
+  .version-badge {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    color: var(--badge-ink);
+    background: var(--badge-fill);
+    padding: 3px 10px;
+    border-radius: 12px;
+  }
+
+  .toolbar-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .toggle-chip {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(23, 42, 52, 0.52);
+    color: var(--ink-primary);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    padding: 6px 12px;
+    border-radius: var(--r-btn);
+    cursor: pointer;
+    transition: background 160ms ease, color 160ms ease, border-color 160ms ease, transform 120ms ease;
+    box-shadow: var(--shadow-btn);
+  }
+
+  .toggle-chip:hover {
+    border-color: rgba(255, 255, 255, 0.34);
+  }
+
+  .toggle-chip[aria-pressed="true"] {
+    background: var(--btn-fill);
+    color: var(--btn-ink);
+    border-color: transparent;
+    font-weight: 500;
+  }
+
+  .toggle-chip:active {
+    transform: translateY(1px);
+  }
+
+  /* Main Two-Column Workbench */
+  .workbench {
+    position: relative;
+    z-index: 10;
+    max-width: 1220px;
+    margin: 0 auto;
+    padding: 36px 28px 72px;
+    display: grid;
+    grid-template-columns: minmax(340px, 430px) minmax(0, 1fr);
+    gap: 44px;
+    align-items: start;
+  }
+
+  /* Left Column: Live Meniscus Specimen */
+  .specimen-col {
+    position: sticky;
+    top: 84px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .specimen-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 2px;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--ink-muted);
+  }
+
+  .specimen-meta strong {
+    color: var(--ink-primary);
+    font-weight: 500;
+  }
+
+  .live-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--ink-muted);
+  }
+
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #8be0c8;
+    box-shadow: 0 0 8px rgba(139, 224, 200, 0.75);
+  }
+
+  /* Meniscus Glass Surface + Cursor-tracked Rim Highlight */
+  .meniscus-surface {
+    --mx: 50%;
+    --my: 0%;
+    --rim-opacity: 0.85;
+    --rim-soften: 1;
+    position: relative;
+    background: var(--glass-panel);
+    backdrop-filter: blur(18px) saturate(135%);
+    -webkit-backdrop-filter: blur(18px) saturate(135%);
+    border-radius: var(--r-panel);
+    box-shadow:
+      var(--shadow-panel),
+      inset 0 1px 0 rgba(255, 255, 255, 0.38),
+      inset 0 -1px 0 rgba(23, 42, 52, 0.14);
+    color: var(--glass-ink);
+    isolation: isolate;
+    transition: box-shadow 220ms ease, transform 220ms ease;
+  }
+
+  /* Subtle internal refraction sheen */
+  .meniscus-surface::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: radial-gradient(
+      260px circle at var(--mx) var(--my),
+      rgba(255, 255, 255, 0.22) 0%,
+      rgba(255, 255, 255, 0.04) 48%,
+      transparent 75%
+    );
+    opacity: calc(var(--rim-opacity) * var(--rim-soften));
+    transition: opacity 220ms ease;
+    z-index: 0;
+  }
+
+  /* Crisp meniscus edge highlight that follows the cursor around rounded corners */
+  .meniscus-surface::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    background: radial-gradient(
+      210px circle at var(--mx) var(--my),
+      rgba(255, 255, 255, 0.96) 0%,
+      rgba(255, 255, 255, 0.45) 38%,
+      rgba(255, 255, 255, 0.12) 72%,
+      rgba(255, 255, 255, 0.06) 100%
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: calc(var(--rim-opacity) * var(--rim-soften));
+    transition: opacity 220ms ease;
+    z-index: 2;
+  }
+
+  /* Defined edges toggle state */
+  body.defined-edges .meniscus-surface {
+    box-shadow:
+      var(--shadow-panel),
+      0 0 0 1px rgba(255, 255, 255, 0.36),
+      inset 0 1px 0 rgba(255, 255, 255, 0.52);
+  }
+
+  /* Soften nearby rim when hovering a liquid button inside */
+  .meniscus-surface.btn-hovering {
+    --rim-soften: 0.36;
+  }
+
+  /* Critique spotlight pulse */
+  .meniscus-surface.spotlight-ping {
+    box-shadow:
+      0 0 0 2px rgba(223, 181, 155, 0.95),
+      0 0 28px rgba(223, 181, 155, 0.42),
+      var(--shadow-panel);
+  }
+
+  .meniscus-surface > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* 1. Menu-bar strip */
+  .menu-strip {
+    border-radius: var(--r-strip);
+    background: var(--glass-strip);
+    padding: 7px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    box-shadow: var(--shadow-strip);
+  }
+
+  .strip-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .ws-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.72);
+    color: #1f5fd6;
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(23, 42, 52, 0.14);
+  }
+
+  .ws-num {
+    color: var(--glass-ink);
+    opacity: 0.78;
+    padding: 0 2px;
+  }
+
+  .strip-center {
+    color: var(--glass-ink);
+    font-weight: 500;
+  }
+
+  .strip-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--glass-ink);
+  }
+
+  .strip-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .strip-icons svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  /* 2. System menu panel */
+  .sys-panel {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .panel-title {
+    font-size: 14px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--glass-ink);
+    letter-spacing: -0.01em;
+  }
+
+  .panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--glass-ink-soft);
+  }
+
+  .icon-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: inherit;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 150ms ease, color 150ms ease;
+  }
+
+  .icon-btn:hover {
+    background: rgba(255, 255, 255, 0.34);
+    color: var(--glass-ink);
+  }
+
+  .icon-btn svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Slider cards inside System menu */
+  .slider-card {
+    background: var(--glass-subpanel);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 12px;
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--glass-ink);
+  }
+
+  .slider-val {
+    font-variant-numeric: tabular-nums;
+    color: var(--glass-ink);
+  }
+
+  /* Custom interactive Meniscus slider */
+  .meniscus-range-wrap {
+    position: relative;
+    height: 18px;
+    display: flex;
+    align-items: center;
+  }
+
+  .meniscus-track {
+    position: relative;
+    width: 100%;
+    height: 5px;
+    border-radius: var(--r-pill);
+    background: rgba(32, 43, 51, 0.18);
+    overflow: hidden;
+    transition: box-shadow 180ms ease;
+  }
+
+  body.track-shadow .meniscus-track {
+    box-shadow:
+      inset 0 1px 2px rgba(23, 37, 44, 0.34),
+      0 1px 0 rgba(255, 255, 255, 0.42);
+  }
+
+  .meniscus-fill {
+    height: 100%;
+    border-radius: var(--r-pill);
+    background: var(--slider-flat);
+    transition: width 40ms linear;
+  }
+
+  body.gradient-bars .meniscus-fill {
+    background: linear-gradient(180deg, var(--slider-blue-top) 0%, var(--slider-blue-bot) 100%);
+  }
+
+  .meniscus-range {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 3;
+  }
+
+  .meniscus-thumb {
+    position: absolute;
+    top: 50%;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffffff 0%, #eef2f5 72%, #d5dee4 100%);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 2px 6px rgba(23, 37, 44, 0.32);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    z-index: 2;
+    transition: transform 140ms ease, box-shadow 140ms ease;
+  }
+
+  .meniscus-range-wrap:hover .meniscus-thumb {
+    transform: translate(-50%, -50%) scale(1.08);
+    box-shadow: 0 3px 9px rgba(23, 37, 44, 0.38);
+  }
+
+  /* Liquid Buttons with 3D dip & highlight sweep */
+  .panel-footer-btns {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 2px;
+  }
+
+  .liquid-btn {
+    --bx: 50%;
+    --by: 50%;
+    --tilt-x: 0deg;
+    --tilt-y: 0deg;
+    position: relative;
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    border-radius: var(--r-pill);
+    padding: 7px 16px;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    cursor: pointer;
+    overflow: hidden;
+    transform-style: preserve-3d;
+    transform: perspective(260px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) translateZ(0);
+    transition:
+      transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 180ms ease,
+      border-color 180ms ease;
+    box-shadow: 0 2px 6px rgba(32, 43, 51, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  }
+
+  .liquid-btn::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(
+      76px circle at var(--bx) var(--by),
+      rgba(255, 255, 255, 0.82) 0%,
+      rgba(255, 255, 255, 0.18) 52%,
+      transparent 78%
+    );
+    opacity: 0;
+    transition: opacity 180ms ease;
+    pointer-events: none;
+  }
+
+  .liquid-btn:hover::before {
+    opacity: 1;
+  }
+
+  .liquid-btn:hover {
+    border-color: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 4px 12px rgba(32, 43, 51, 0.22), 0 0 14px rgba(255, 255, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+
+  /* Sweep layer triggered on press */
+  .liquid-btn .sweep {
+    position: absolute;
+    inset: -20%;
+    background: linear-gradient(
+      110deg,
+      transparent 20%,
+      rgba(255, 255, 255, 0.85) 50%,
+      transparent 80%
+    );
+    transform: translateX(-120%);
+    pointer-events: none;
+  }
+
+  .liquid-btn.sweeping .sweep {
+    animation: btnSweep 440ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes btnSweep {
+    from { transform: translateX(-110%); opacity: 0.95; }
+    to { transform: translateX(115%); opacity: 0; }
+  }
+
+  .btn-lock {
+    background: rgba(210, 229, 245, 0.86);
+    color: #1d3549;
+  }
+
+  .btn-logout {
+    background: rgba(244, 211, 215, 0.86);
+    color: #7c1f2b;
+  }
+
+  .btn-apply {
+    background: rgba(210, 229, 245, 0.86);
+    color: #1d3549;
+    padding: 8px 18px;
+  }
+
+  /* 3. Wallpaper panel */
+  .wallpaper-panel {
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .segmented {
+    position: relative;
+    display: inline-grid;
+    grid-template-columns: 1fr 1fr;
+    align-self: flex-start;
+    background: rgba(32, 43, 51, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 9px;
+    padding: 3px;
+    min-width: 176px;
+  }
+
+  .seg-pill {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: calc(50% - 3px);
+    height: calc(100% - 6px);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 2px 6px rgba(23, 37, 44, 0.16);
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
+  }
+
+  .segmented[data-selected="1"] .seg-pill {
+    transform: translateX(100%);
+  }
+
+  .seg-btn {
+    position: relative;
+    z-index: 1;
+    appearance: none;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--glass-ink-soft);
+    padding: 6px 14px;
+    cursor: pointer;
+    transition: color 180ms ease;
+  }
+
+  .seg-btn[aria-selected="true"] {
+    color: var(--glass-ink);
+  }
+
+  .field-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field-label {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    color: var(--glass-ink-soft);
+  }
+
+  .path-input {
+    width: 100%;
+    border: 1px solid rgba(32, 43, 51, 0.16);
+    background: rgba(250, 252, 252, 0.94);
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    color: #263138;
+    outline: none;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  .path-input:focus {
+    border-color: #2f7cf6;
+    box-shadow: 0 0 0 3px rgba(47, 124, 246, 0.18);
+  }
+
+  /* 4. Brightness OSD meter */
+  .osd-panel {
+    border-radius: var(--r-pill);
+    padding: 10px 16px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 14px;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+  }
+
+  /* 5. Notification panel */
+  .notif-panel {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .notif-body {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--glass-ink-soft);
+  }
+
+  /* 6. Mini dock pill */
+  .dock-pill {
+    align-self: center;
+    border-radius: 14px;
+    padding: 10px 18px;
+    display: inline-flex;
+    align-items: center;
+    gap: 20px;
+    color: var(--glass-ink);
+  }
+
+  .dock-pill svg {
+    width: 16px;
+    height: 16px;
+    opacity: 0.82;
+    transition: opacity 150ms ease, transform 150ms ease;
+    cursor: pointer;
+  }
+
+  .dock-pill svg:hover {
+    opacity: 1;
+    transform: translateY(-1px);
+  }
+
+  /* Right Column: Editorial Design Evaluation & Critique */
+  .critique-col {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .critique-header {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-bottom: 6px;
+  }
+
+  .eyebrow {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--bg-peach);
+  }
+
+  .critique-title {
+    font-size: 36px;
+    line-height: 42px;
+    font-weight: 500;
+    letter-spacing: -0.025em;
+    color: var(--ink-primary);
+  }
+
+  .critique-lead {
+    font-size: 15px;
+    line-height: 24px;
+    color: var(--ink-muted);
+    max-width: 62ch;
+  }
+
+  .critique-lead strong {
+    color: var(--ink-primary);
+    font-weight: 500;
+  }
+
+  /* Critique Cards */
+  .critique-card {
+    background: var(--critique-bg);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--critique-border);
+    border-radius: var(--r-panel);
+    padding: 24px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 10px 24px rgba(15, 28, 34, 0.24);
+  }
+
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .card-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .card-num {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 600;
+    color: var(--bg-peach);
+    background: rgba(223, 181, 155, 0.14);
+    border: 1px solid rgba(223, 181, 155, 0.28);
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+
+  .card-heading {
+    font-size: 18px;
+    line-height: 24px;
+    font-weight: 500;
+    color: var(--ink-primary);
+    letter-spacing: -0.01em;
+  }
+
+  .verdict-pill {
+    font-size: 11px;
+    line-height: 14px;
+    font-weight: 500;
+    padding: 4px 10px;
+    border-radius: var(--r-pill);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: var(--ink-primary);
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  .verdict-warn {
+    color: #f6d5c0;
+    border-color: rgba(223, 181, 155, 0.32);
+    background: rgba(223, 181, 155, 0.12);
+  }
+
+  .card-body {
+    font-size: 14px;
+    line-height: 22px;
+    color: var(--ink-muted);
+  }
+
+  .card-body strong {
+    color: var(--ink-primary);
+    font-weight: 500;
+  }
+
+  .critique-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 2px;
+  }
+
+  .critique-list li {
+    position: relative;
+    padding-left: 18px;
+    font-size: 13.5px;
+    line-height: 21px;
+    color: var(--ink-muted);
+  }
+
+  .critique-list li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 9px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--bg-peach);
+    opacity: 0.8;
+  }
+
+  .critique-list li strong {
+    color: var(--ink-primary);
+    font-weight: 500;
+  }
+
+  .card-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: 4px;
+    flex-wrap: wrap;
+  }
+
+  .inspect-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--ink-primary);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    padding: 6px 12px;
+    border-radius: var(--r-btn);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: background 160ms ease, border-color 160ms ease;
+  }
+
+  .inspect-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.34);
+  }
+
+  .inspect-btn svg {
+    width: 13px;
+    height: 13px;
+  }
+
+  /* Summary Recommendation Strip */
+  .next-steps {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    padding-top: 4px;
+  }
+
+  .step-box {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .step-box h4 {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    color: var(--ink-primary);
+  }
+
+  .step-box p {
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--ink-muted);
+  }
+
+  /* Responsive */
+  @media (max-width: 960px) {
+    .workbench {
+      grid-template-columns: 1fr;
+      gap: 36px;
+      padding: 28px 20px 56px;
+    }
+
+    .specimen-col {
+      position: static;
+      max-width: 440px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .next-steps {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  @media (max-width: 600px) {
+    .topbar {
+      height: auto;
+      padding: 10px 0;
+    }
+
+    .topbar-inner {
+      flex-direction: column;
+      align-items: flex-start;
+      padding: 0 18px;
+    }
+
+    .critique-title {
+      font-size: 28px;
+      line-height: 34px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+</style>
+</head>
+<body class="gradient-bars track-shadow">
+
+  <!-- Continuous Topographic Backdrop -->
+  <div class="backdrop" aria-hidden="true">
+    <svg viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+      <g fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1">
+        <path d="M-80 120 C 260 40, 520 260, 880 140 C 1140 50, 1310 180, 1520 90" />
+        <path d="M-80 190 C 290 110, 540 320, 910 210 C 1170 130, 1320 250, 1520 170" />
+        <path d="M-80 265 C 320 190, 560 390, 930 285 C 1200 205, 1340 320, 1520 250" />
+        <path d="M-80 340 C 310 270, 590 460, 960 360 C 1230 285, 1350 395, 1520 330" />
+        <path d="M-80 420 C 280 360, 620 530, 990 435 C 1250 365, 1360 475, 1520 415" />
+        <path d="M-80 510 C 260 450, 640 610, 1020 515 C 1270 455, 1380 560, 1520 505" />
+        <path d="M-80 600 C 240 545, 650 690, 1050 600 C 1290 545, 1390 645, 1520 595" />
+        <path d="M-80 695 C 220 645, 660 775, 1080 690 C 1310 640, 1410 735, 1520 690" />
+        <path d="M-80 790 C 210 745, 670 860, 1100 785 C 1330 735, 1420 825, 1520 785" />
+      </g>
+      <g fill="none" stroke="#172a34" stroke-opacity="0.48" stroke-width="5.5">
+        <path d="M 880 -40 C 960 180, 1180 260, 1480 410" />
+        <path d="M -40 410 C 240 490, 410 250, 740 360 C 1030 455, 1180 680, 1490 620" />
+        <path d="M 520 940 C 740 730, 1020 760, 1280 520 C 1390 415, 1460 320, 1500 220" />
+      </g>
+    </svg>
+  </div>
+
+  <!-- Top Workbench Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="wordmark">Meniscus</span>
+        <span class="version-badge">Direction 6b6c526 · Critique</span>
+      </div>
+      <div class="toolbar-controls" role="group" aria-label="Specimen material toggles">
+        <button class="toggle-chip" id="toggleGradient" type="button" aria-pressed="true">Gradient bars</button>
+        <button class="toggle-chip" id="toggleShadow" type="button" aria-pressed="true">Track shadow</button>
+        <button class="toggle-chip" id="toggleEdges" type="button" aria-pressed="false">Defined edges</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Two-Column Layout -->
+  <main class="workbench">
+
+    <!-- LEFT: Interactive Meniscus Specimen (Right Column 6b6c526) -->
+    <section class="specimen-col" aria-label="Interactive Meniscus direction 6b6c526 specimen">
+      <div class="specimen-meta">
+        <span><strong>Installed direction</strong> · 6b6c526</span>
+        <span class="live-hint"><span class="live-dot"></span>Move cursor &amp; press controls</span>
+      </div>
+
+      <!-- 1. Menu Bar Strip -->
+      <div class="meniscus-surface menu-strip" data-meniscus id="spec-strip">
+        <div class="strip-left">
+          <span class="ws-pill">1</span>
+          <span class="ws-num">2</span>
+          <span class="ws-num">3</span>
+        </div>
+        <div class="strip-center">Fri 4 Dec · 18:42</div>
+        <div class="strip-right">
+          <span>Sensors</span>
+          <span>System</span>
+          <span class="strip-icons" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="6" rx="3" />
+              <circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none" />
+              <rect x="3" y="13" width="18" height="6" rx="3" />
+              <circle cx="16" cy="16" r="1.5" fill="currentColor" stroke="none" />
+            </svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 12.55a11 11 0 0 1 14.08 0" />
+              <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+              <circle cx="12" cy="19.5" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+        </div>
+      </div>
+
+      <!-- 2. System Menu Panel -->
+      <div class="meniscus-surface sys-panel" data-meniscus id="spec-system">
+        <div class="panel-header">
+          <span class="panel-title">System menu</span>
+          <div class="panel-actions">
+            <button class="icon-btn" type="button" aria-label="Settings">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+            </button>
+            <button class="icon-btn" type="button" aria-label="Close">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Volume Slider -->
+        <div class="slider-card">
+          <div class="slider-row">
+            <label for="volRange">Volume</label>
+            <span class="slider-val" id="volVal">48%</span>
+          </div>
+          <div class="meniscus-range-wrap">
+            <div class="meniscus-track">
+              <div class="meniscus-fill" id="volFill" style="width: 48%;"></div>
+            </div>
+            <div class="meniscus-thumb" id="volThumb" style="left: 48%;"></div>
+            <input class="meniscus-range" id="volRange" type="range" min="0" max="100" value="48" aria-label="Volume">
+          </div>
+        </div>
+
+        <!-- Brightness Slider -->
+        <div class="slider-card">
+          <div class="slider-row">
+            <label for="brightRange">Brightness</label>
+            <span class="slider-val" id="brightVal">65%</span>
+          </div>
+          <div class="meniscus-range-wrap">
+            <div class="meniscus-track">
+              <div class="meniscus-fill" id="brightFill" style="width: 65%;"></div>
+            </div>
+            <div class="meniscus-thumb" id="brightThumb" style="left: 65%;"></div>
+            <input class="meniscus-range" id="brightRange" type="range" min="0" max="100" value="65" aria-label="Brightness">
+          </div>
+        </div>
+
+        <!-- Lock / Log Out Liquid Buttons -->
+        <div class="panel-footer-btns">
+          <button class="liquid-btn btn-lock" type="button" data-liquid-btn>
+            Lock<span class="sweep" aria-hidden="true"></span>
+          </button>
+          <button class="liquid-btn btn-logout" type="button" data-liquid-btn>
+            Log Out<span class="sweep" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. Wallpaper Panel -->
+      <div class="meniscus-surface wallpaper-panel" data-meniscus id="spec-wallpaper">
+        <div class="panel-header">
+          <span class="panel-title">Wallpaper</span>
+        </div>
+
+        <div class="segmented" role="tablist" aria-label="Wallpaper mode" data-selected="0" id="wallpaperSeg">
+          <div class="seg-pill" aria-hidden="true"></div>
+          <button class="seg-btn" type="button" role="tab" aria-selected="true" data-seg="0">Static</button>
+          <button class="seg-btn" type="button" role="tab" aria-selected="false" data-seg="1">Slideshow</button>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="imgPath">Image path</label>
+          <input class="path-input" id="imgPath" type="text" value="~/Pictures/wallpaper.jpg" spellcheck="false">
+        </div>
+
+        <div>
+          <button class="liquid-btn btn-apply" type="button" data-liquid-btn>
+            Apply Wallpaper<span class="sweep" aria-hidden="true"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 4. Brightness OSD Meter (synced) -->
+      <div class="meniscus-surface osd-panel" data-meniscus id="spec-osd">
+        <span>Brightness</span>
+        <div class="meniscus-track">
+          <div class="meniscus-fill" id="osdFill" style="width: 65%;"></div>
+        </div>
+        <span class="slider-val" id="osdVal">65%</span>
+      </div>
+
+      <!-- 5. Download Complete Notification -->
+      <div class="meniscus-surface notif-panel" data-meniscus id="spec-notif">
+        <div class="panel-header">
+          <span class="panel-title">Download complete</span>
+          <button class="icon-btn" type="button" aria-label="Dismiss notification">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+        <p class="notif-body">The report is ready to open.</p>
+      </div>
+
+      <!-- 6. Bottom Dock Pill -->
+      <div class="meniscus-surface dock-pill" data-meniscus id="spec-dock" aria-label="Quick actions">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="Apps">
+          <rect x="4" y="4" width="6" height="6" rx="1" />
+          <rect x="14" y="4" width="6" height="6" rx="1" />
+          <rect x="4" y="14" width="6" height="6" rx="1" />
+          <rect x="14" y="14" width="6" height="6" rx="1" />
+        </svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="Windows">
+          <rect x="4" y="6" width="16" height="12" rx="2" />
+        </svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-label="Terminal">
+          <polyline points="5 17 10 12 5 7" />
+          <line x1="12" y1="17" x2="19" y2="17" />
+        </svg>
+      </div>
+    </section>
+
+    <!-- RIGHT: Design Evaluation & Critique -->
+    <article class="critique-col">
+      <header class="critique-header">
+        <span class="eyebrow">Design Evaluation · Meniscus UI</span>
+        <h1 class="critique-title">Yes — &ldquo;Meniscus&rdquo; is the right name.</h1>
+        <p class="critique-lead">
+          A meniscus is the curved surface of a liquid where it meets a container wall, catching light along the rim. Your <strong>6b6c526</strong> direction earns that name in its <strong>adaptive rim highlight</strong> and <strong>press-dip physics</strong>—but several inner controls still behave like flat 2016 opaque widgets sitting on top of liquid glass.
+        </p>
+      </header>
+
+      <!-- 01: Material Consistency -->
+      <section class="critique-card">
+        <div class="card-top">
+          <div class="card-title-group">
+            <span class="card-num">01</span>
+            <h2 class="card-heading">Material consistency</h2>
+          </div>
+          <span class="verdict-pill">Strong rim · Uneven fills</span>
+        </div>
+        <p class="card-body">
+          The outer shells share a cohesive optical language: uniform frosted translucency, soft wallpaper distortion, and a specular rim that responds to pointer proximity. Where the illusion breaks is <strong>inside the containers</strong>, where three different material eras collide:
+        </p>
+        <ul class="critique-list">
+          <li><strong>Opaque white text field:</strong> The <code>Image path</code> input is a solid, chalky white slab. It blocks the wallpaper entirely and feels pasted onto the glass rather than recessed into it.</li>
+          <li><strong>Pastel-tinted pills:</strong> <code>Lock</code> (baby blue) and <code>Log Out</code> (pastel pink) read as flat semantic chips. Giving them translucent tinted glass with a brighter specular rim would keep them unmistakably part of the same liquid surface.</li>
+          <li><strong>Consistent sub-cards:</strong> The nested Volume and Brightness wells work well—their subtle 22% white wash lets the glass hierarchy step cleanly without heavy borders.</li>
+        </ul>
+        <div class="card-actions">
+          <button class="inspect-btn" type="button" data-spotlight="spec-wallpaper">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><line x1="20" y1="20" x2="16.65" y2="16.65" /></svg>
+            Highlight Wallpaper panel
+          </button>
+          <button class="inspect-btn" type="button" data-spotlight="spec-system">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><line x1="20" y1="20" x2="16.65" y2="16.65" /></svg>
+            Highlight System menu
+          </button>
+        </div>
+      </section>
+
+      <!-- 02: Readability & Contrast -->
+      <section class="critique-card">
+        <div class="card-top">
+          <div class="card-title-group">
+            <span class="card-num">02</span>
+            <h2 class="card-heading">Readability &amp; contrast</h2>
+          </div>
+          <span class="verdict-pill verdict-warn">Vulnerable over warm glow</span>
+        </div>
+        <p class="card-body">
+          Dark ink (<code>#202b33</code>) on cool frosted glass is crisp over the deep slate-teal backdrop, and primary titles (<code>System menu</code>, <code>Wallpaper</code>, <code>65%</code>) pass comfortably. However, translucency creates two predictable legibility weak spots:
+        </p>
+        <ul class="critique-list">
+          <li><strong>Secondary labels lose anchor:</strong> Small 11–12 px labels like <code>Image path</code>, <code>The report is ready to open.</code>, and inactive workspace numbers (<code>2 3</code>) drop in contrast whenever a dark contour streak passes directly behind the glass.</li>
+          <li><strong>Color temperature shift:</strong> In the upper-right warm peach zone, the cool grey frost warms up, making the light blue <code>Lock</code> button and grey slider tracks feel slightly muddy.</li>
+          <li><strong>Fix without losing glass:</strong> Keep the panel frost at 72–82%, but nudge secondary ink darker (<code>#2b3740</code> at 88%+) and add a faint 1 px light halo only on the thinnest 13 px status icons.</li>
+        </ul>
+        <div class="card-actions">
+          <button class="inspect-btn" type="button" data-spotlight="spec-notif">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><line x1="20" y1="20" x2="16.65" y2="16.65" /></svg>
+            Highlight Notification
+          </button>
+          <button class="inspect-btn" type="button" data-spotlight="spec-strip">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><line x1="20" y1="20" x2="16.65" y2="16.65" /></svg>
+            Highlight Menu strip
+          </button>
+        </div>
+      </section>
+
+      <!-- 03: Details That Still Feel Dated -->
+      <section class="critique-card">
+        <div class="card-top">
+          <div class="card-title-group">
+            <span class="card-num">03</span>
+            <h2 class="card-heading">Which details still feel dated</h2>
+          </div>
+          <span class="verdict-pill verdict-warn">3 legacy cues</span>
+        </div>
+        <p class="card-body">
+          The motion model (cursor-tracked rim, press-dip, sliding pill) feels genuinely contemporary. Three static styling choices pull it backward toward early macOS Yosemite / Aqua:
+        </p>
+        <ul class="critique-list">
+          <li><strong>Vertical blue gradient + inset track shadow:</strong> Toggle <em>Gradient bars</em> and <em>Track shadow</em> in the top bar to see the difference. The glossy top-to-bottom blue gradient with a dark carved trough feels skeuomorphic next to the subtle, modern glass shell.</li>
+          <li><strong>Hard-bordered white input box:</strong> A 1 px grey-bordered white rectangle is a classic desktop-form relic. A recessed translucent trough (<code>rgba(255,255,255,0.45)</code> with an inner top edge) would belong to Meniscus.</li>
+          <li><strong>Uniformly rounded pill buttons without optical depth:</strong> <code>Apply Wallpaper</code> and <code>Lock</code> sit a bit flat at rest. Letting their fill stay semi-translucent until hover—when light concentrates on the button—makes the interaction feel earned.</li>
+        </ul>
+        <div class="card-actions">
+          <button class="inspect-btn" type="button" data-spotlight="spec-osd">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><line x1="20" y1="20" x2="16.65" y2="16.65" /></svg>
+            Highlight OSD meter
+          </button>
+        </div>
+      </section>
+
+      <!-- 04: Recommended Next Iteration -->
+      <section class="critique-card">
+        <div class="card-top">
+          <div class="card-title-group">
+            <span class="card-num">04</span>
+            <h2 class="card-heading">How to sharpen Meniscus next</h2>
+          </div>
+          <span class="verdict-pill">Actionable tweaks</span>
+        </div>
+        <div class="next-steps">
+          <div class="step-box">
+            <h4>Recess the inputs</h4>
+            <p>Replace solid white fields with 45% frosted glass wells so the wallpaper softly breathes behind text.</p>
+          </div>
+          <div class="step-box">
+            <h4>Calm the slider bar</h4>
+            <p>Trade the heavy vertical blue gradient for a clean luminous fill with a softer, diffused track shadow.</p>
+          </div>
+          <div class="step-box">
+            <h4>Unify button glass</h4>
+            <p>Use tinted translucency on Lock &amp; Log Out so the cursor-concentrated light reads as liquid, not paint.</p>
+          </div>
+        </div>
+      </section>
+    </article>
+
+  </main>
+
+<script>
+  (function () {
+    // 1. Toolbar toggles (Gradient bars, Track shadow, Defined edges)
+    const toggles = [
+      { id: 'toggleGradient', cls: 'gradient-bars' },
+      { id: 'toggleShadow', cls: 'track-shadow' },
+      { id: 'toggleEdges', cls: 'defined-edges' }
+    ];
+
+    toggles.forEach(({ id, cls }) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.addEventListener('click', () => {
+        const active = document.body.classList.toggle(cls);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+    });
+
+    // 2. Adaptive Meniscus Rim Highlight (follows cursor around edges & rounded corners)
+    const surfaces = document.querySelectorAll('[data-meniscus]');
+    document.addEventListener('pointermove', (e) => {
+      surfaces.forEach((el) => {
+        const rect = el.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        el.style.setProperty('--mx', x + 'px');
+        el.style.setProperty('--my', y + 'px');
+      });
+    }, { passive: true });
+
+    // 3. Liquid Buttons: light concentration, nearby rim softening, 3D press dip & highlight sweep
+    const liquidBtns = document.querySelectorAll('[data-liquid-btn]');
+    liquidBtns.forEach((btn) => {
+      const parentSurface = btn.closest('[data-meniscus]');
+
+      btn.addEventListener('pointerenter', () => {
+        if (parentSurface) parentSurface.classList.add('btn-hovering');
+      });
+
+      btn.addEventListener('pointerleave', () => {
+        if (parentSurface) parentSurface.classList.remove('btn-hovering');
+        btn.style.setProperty('--tilt-x', '0deg');
+        btn.style.setProperty('--tilt-y', '0deg');
+      });
+
+      btn.addEventListener('pointermove', (e) => {
+        const rect = btn.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        btn.style.setProperty('--bx', x + 'px');
+        btn.style.setProperty('--by', y + 'px');
+      });
+
+      btn.addEventListener('pointerdown', (e) => {
+        const rect = btn.getBoundingClientRect();
+        const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;  // -1 to 1
+        const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;  // -1 to 1
+        // Dip the side under the cursor
+        btn.style.setProperty('--tilt-y', (nx * 9).toFixed(2) + 'deg');
+        btn.style.setProperty('--tilt-x', (-ny * 9).toFixed(2) + 'deg');
+
+        // Trigger highlight sweep across the face
+        btn.classList.remove('sweeping');
+        void btn.offsetWidth;
+        btn.classList.add('sweeping');
+      });
+
+      const resetTilt = () => {
+        btn.style.setProperty('--tilt-x', '0deg');
+        btn.style.setProperty('--tilt-y', '0deg');
+      };
+      btn.addEventListener('pointerup', resetTilt);
+      btn.addEventListener('pointercancel', resetTilt);
+    });
+
+    // 4. Sliding Wallpaper Segmented Control
+    const segWrap = document.getElementById('wallpaperSeg');
+    if (segWrap) {
+      const segBtns = segWrap.querySelectorAll('[data-seg]');
+      segBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = btn.getAttribute('data-seg');
+          segWrap.setAttribute('data-selected', idx);
+          segBtns.forEach((b) => b.setAttribute('aria-selected', String(b === btn)));
+        });
+      });
+    }
+
+    // 5. Synced Volume & Brightness Sliders + Brightness OSD Meter
+    const volRange = document.getElementById('volRange');
+    const volVal = document.getElementById('volVal');
+    const volFill = document.getElementById('volFill');
+    const volThumb = document.getElementById('volThumb');
+
+    if (volRange) {
+      volRange.addEventListener('input', () => {
+        const v = volRange.value;
+        volVal.textContent = v + '%';
+        volFill.style.width = v + '%';
+        volThumb.style.left = v + '%';
+      });
+    }
+
+    const brightRange = document.getElementById('brightRange');
+    const brightVal = document.getElementById('brightVal');
+    const brightFill = document.getElementById('brightFill');
+    const brightThumb = document.getElementById('brightThumb');
+    const osdFill = document.getElementById('osdFill');
+    const osdVal = document.getElementById('osdVal');
+
+    if (brightRange) {
+      brightRange.addEventListener('input', () => {
+        const v = brightRange.value;
+        brightVal.textContent = v + '%';
+        brightFill.style.width = v + '%';
+        brightThumb.style.left = v + '%';
+        osdFill.style.width = v + '%';
+        osdVal.textContent = v + '%';
+      });
+    }
+
+    // 6. Critique Spotlight Buttons (highlights the referenced panel in the live specimen)
+    const inspectBtns = document.querySelectorAll('[data-spotlight]');
+    inspectBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetId = btn.getAttribute('data-spotlight');
+        const target = document.getElementById(targetId);
+        if (!target) return;
+        surfaces.forEach((s) => s.classList.remove('spotlight-ping'));
+        target.classList.add('spotlight-ping');
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        setTimeout(() => target.classList.remove('spotlight-ping'), 1800);
+      });
+    });
+  })();
+</script>
+</body>
+</html>
