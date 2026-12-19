@@ -1,6 +1,7 @@
 //! Match display brightness controls to DRM connectors.
 
 use std::{
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     time::Duration,
@@ -8,15 +9,21 @@ use std::{
 
 use super::backlight::{self, BacklightBackend, BacklightDevice};
 use super::display_socket::DisplaySocket;
+use super::hyprland::{self, SocketPaths};
 use super::software_brightness::SoftwareBrightness;
 
 // A bus-specific ddcutil command can take several seconds to initialize the display.
 const DDC_TIMEOUT: Duration = Duration::from_secs(15);
+const HDR_MIN_NITS: u32 = 40;
+const HDR_MAX_NITS: u32 = 240;
+const HDR_STEP_NITS: u32 = (HDR_MAX_NITS - HDR_MIN_NITS) / 100;
+const HDR_RECHECK: Duration = Duration::from_millis(25);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Reading {
     pub percent: u8,
     pub software: bool,
+    pub hdr_nits: Option<u32>,
 }
 
 enum Target {
@@ -25,13 +32,29 @@ enum Target {
     Software,
 }
 
+#[derive(Clone, Copy)]
 enum Operation {
     Read,
     Adjust(i8),
+    Set(u8),
+}
+
+impl Operation {
+    fn target(self, current: u8) -> Option<u8> {
+        match self {
+            Self::Read => None,
+            Self::Adjust(delta) => {
+                Some((i16::from(current) + i16::from(delta)).clamp(0, 100) as u8)
+            }
+            Self::Set(percent) => Some(percent.min(100)),
+        }
+    }
 }
 
 pub(super) struct DisplayBrightness {
     use_ddc: bool,
+    failed_ddc: BTreeMap<String, u32>,
+    compositor: Option<SocketPaths>,
 
     /// The display that software brightness connects to. A shell without a
     /// display has none.
@@ -42,9 +65,11 @@ pub(super) struct DisplayBrightness {
 impl DisplayBrightness {
     /// Brightness controls for the outputs of `display`. `RSHELL_DDC_BRIGHTNESS`
     /// set to `1` turns DDC on.
-    pub(super) fn new(display: Option<DisplaySocket>) -> Self {
+    pub(super) fn new(display: Option<DisplaySocket>, compositor: Option<SocketPaths>) -> Self {
         Self {
             use_ddc: std::env::var("RSHELL_DDC_BRIGHTNESS").as_deref() == Ok("1"),
+            failed_ddc: BTreeMap::new(),
+            compositor,
             display,
             software: None,
         }
@@ -67,6 +92,19 @@ impl DisplayBrightness {
         self.operate(output, backend, Operation::Adjust(delta))
     }
 
+    pub(super) fn set(
+        &mut self,
+        output: &str,
+        backend: &dyn BacklightBackend,
+        percent: u8,
+    ) -> crate::Result<Reading> {
+        self.operate(output, backend, Operation::Set(percent))
+    }
+
+    pub(super) fn retain_outputs(&mut self, names: &[String]) {
+        self.failed_ddc.retain(|name, _| names.contains(name));
+    }
+
     fn software(&mut self, output: &str, operation: Operation) -> crate::Result<u8> {
         if let Some(software) = &mut self.software
             && !software.disconnected()
@@ -85,43 +123,80 @@ impl DisplayBrightness {
         backend: &dyn BacklightBackend,
         operation: Operation,
     ) -> crate::Result<Reading> {
-        let target = target(output, backend, self.use_ddc);
-        let software = matches!(target, Target::Software);
-        self.apply(target, output, backend, operation)
-            .map(|percent| Reading { percent, software })
-    }
+        if let Some(paths) = &self.compositor
+            && let Some(nits) = hdr_level(paths, output)
+        {
+            if let Some(software) = &mut self.software
+                && !software.disconnected()
+            {
+                // The software dimmer is optional here. A failure to read
+                // or reset it must not take the HDR path down with it.
+                match software.read(output) {
+                    Ok(level) if level < 100 => {
+                        if let Err(error) = software.set(output, 100) {
+                            log::warn!(
+                                "could not reset the software brightness for {output}: {error}"
+                            );
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        log::warn!("could not read the software brightness for {output}: {error}");
+                    }
+                }
+            }
+            let nits = match operation.target(hdr_percent(nits)) {
+                Some(percent) if percent != hdr_percent(nits) => set_hdr_level(
+                    paths,
+                    output,
+                    HDR_MIN_NITS + u32::from(percent) * HDR_STEP_NITS,
+                )?,
+                _ => nits,
+            };
+            return Ok(Reading {
+                percent: hdr_percent(nits),
+                software: true,
+                hdr_nits: Some(nits),
+            });
+        }
 
-    fn apply(
-        &mut self,
-        target: Target,
-        output: &str,
-        backend: &dyn BacklightBackend,
-        operation: Operation,
-    ) -> crate::Result<u8> {
-        match target {
+        let fallback = |percent| Reading {
+            percent,
+            software: true,
+            hdr_nits: None,
+        };
+        let hardware = |percent| Reading {
+            percent,
+            software: false,
+            hdr_nits: None,
+        };
+        match target(output, backend, self.use_ddc) {
             Target::Native(device) => {
-                if let Operation::Adjust(delta) = operation {
-                    backend.write_level(&device.name, level_after_delta(&device, delta))?;
+                if let Some(level) = requested_level(&device, operation)
+                    && level != device.current
+                {
+                    backend.write_level(&device.name, level)?;
                     return backlight::discover_with(backend)
                         .into_iter()
                         .find(|updated| updated.name == device.name)
-                        .map(|updated| updated.percentage())
+                        .map(|updated| hardware(updated.percentage()))
                         .ok_or_else(|| "Backlight disconnected".into());
                 }
-                Ok(device.percentage())
+                Ok(hardware(device.percentage()))
             }
             Target::Ddc(bus) => {
-                let device = read_ddc(bus)?;
-                if let Operation::Adjust(delta) = operation {
-                    let level = level_after_delta(&device, delta);
-                    if level != device.current {
-                        ddc(bus, &["setvcp", "10", &level.to_string()])?;
-                        return confirm_ddc_level(level, &read_ddc(bus)?);
+                if self.failed_ddc.get(output) != Some(&bus) {
+                    match read_ddc(bus) {
+                        Ok(device) => return apply_ddc(bus, &device, operation).map(hardware),
+                        Err(error) => {
+                            log::warn!("DDC brightness unavailable for {output}: {error}");
+                            self.failed_ddc.insert(output.to_owned(), bus);
+                        }
                     }
                 }
-                Ok(device.percentage())
+                self.software(output, operation).map(fallback)
             }
-            Target::Software => self.software(output, operation),
+            Target::Software => self.software(output, operation).map(fallback),
         }
     }
 }
@@ -134,6 +209,7 @@ fn run_software(
     match operation {
         Operation::Read => software.read(output),
         Operation::Adjust(delta) => software.adjust(output, delta),
+        Operation::Set(percent) => software.set(output, percent),
     }
 }
 
@@ -148,9 +224,61 @@ fn confirm_ddc_level(requested: u32, reading: &BacklightDevice) -> crate::Result
     Ok(reading.percentage())
 }
 
-fn level_after_delta(device: &BacklightDevice, delta: i8) -> u32 {
-    let percentage = (i16::from(device.percentage()) + i16::from(delta)).clamp(0, 100) as u8;
-    backlight::percentage_to_level(device, percentage)
+fn requested_level(device: &BacklightDevice, operation: Operation) -> Option<u32> {
+    let percent = operation.target(device.percentage())?;
+    Some(backlight::percentage_to_level(device, percent))
+}
+
+fn apply_ddc(bus: u32, device: &BacklightDevice, operation: Operation) -> crate::Result<u8> {
+    if let Some(level) = requested_level(device, operation)
+        && level != device.current
+    {
+        ddc(bus, &["setvcp", "10", &level.to_string()])?;
+        return confirm_ddc_level(level, &read_ddc(bus)?);
+    }
+    Ok(device.percentage())
+}
+
+fn hdr_percent(nits: u32) -> u8 {
+    let nits = nits.clamp(HDR_MIN_NITS, HDR_MAX_NITS) - HDR_MIN_NITS;
+    ((nits + HDR_STEP_NITS / 2) / HDR_STEP_NITS) as u8
+}
+
+fn hdr_level(paths: &SocketPaths, output: &str) -> Option<u32> {
+    let nits = hyprland::hdr_white_level(paths, output).ok().flatten()?;
+    // Only simple connector names can appear in the Lua literal.
+    if output.is_empty()
+        || !output
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return None;
+    }
+    // The config knows the rule selector. The connector need not be the selector.
+    let probe = format!(
+        "/repl type(rshell_sdr_white) == 'function' and rshell_sdr_white('{output}') == true"
+    );
+    (hyprland::request(paths, &probe).ok()?.trim() == "true").then_some(nits)
+}
+
+fn set_hdr_level(paths: &SocketPaths, output: &str, nits: u32) -> crate::Result<u32> {
+    let command = format!(
+        "/eval assert(rshell_sdr_white('{output}', {nits}) == true, 'SDR white level unavailable')"
+    );
+    let reply = hyprland::request(paths, &command)?;
+    if reply.trim() != "ok" {
+        return Err(format!("Could not set SDR white level: {}", reply.trim()).into());
+    }
+
+    // Hyprland applies a monitor rule on its render loop. Give it time to
+    // apply and read the actual value back on the backlight worker.
+    for _ in 0..10 {
+        if hyprland::hdr_white_level(paths, output)? == Some(nits) {
+            return Ok(nits);
+        }
+        std::thread::park_timeout(HDR_RECHECK);
+    }
+    Err("Hyprland did not confirm the SDR white level".into())
 }
 
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 9")]
@@ -261,7 +389,7 @@ mod tests {
     {
         // -- Setup & Fixtures
         // A shell built for a test has no display to hand over.
-        let mut displays = DisplayBrightness::new(None);
+        let mut displays = DisplayBrightness::new(None, None);
 
         // -- Exec
         let reading = displays.read(OUTPUT_WITHOUT_CONNECTOR, &backlight::SysfsBackend);
@@ -285,7 +413,7 @@ mod tests {
         // The read waits for the compositor's answer, so it runs on a thread
         // while the decoy takes the connection and closes it.
         let reading = std::thread::Builder::new().spawn(move || {
-            DisplayBrightness::new(Some(socket))
+            DisplayBrightness::new(Some(socket), None)
                 .read(OUTPUT_WITHOUT_CONNECTOR, &backlight::SysfsBackend)
                 .map_err(|error| error.to_string())
         })?;
@@ -295,6 +423,36 @@ mod tests {
         // -- Check
         assert!(connected, "Should connect to the display it was handed");
         assert!(reading.is_err(), "Should fail when the display goes away");
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_display_brightness_hdr_percent_spans_the_white_level_range() -> Result<()> {
+        // -- Exec & Check
+        assert_eq!(hdr_percent(10), 0);
+        assert_eq!(hdr_percent(40), 0);
+        assert_eq!(hdr_percent(80), 20);
+        assert_eq!(hdr_percent(203), 82);
+        assert_eq!(hdr_percent(240), 100);
+        assert_eq!(hdr_percent(300), 100);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_display_brightness_requested_level_sets_absolute_percent() -> Result<()> {
+        // -- Setup & Fixtures
+        let device = BacklightDevice {
+            name: "panel".into(),
+            current: 480,
+            max_brightness: 19200,
+        };
+
+        // -- Exec & Check
+        assert_eq!(requested_level(&device, Operation::Set(20)), Some(3840));
+        assert_eq!(requested_level(&device, Operation::Adjust(20)), Some(4416));
+        assert_eq!(requested_level(&device, Operation::Read), None);
 
         Ok(())
     }

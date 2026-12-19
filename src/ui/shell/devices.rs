@@ -69,8 +69,6 @@ impl ShellApp {
             .collect();
         self.display_brightness
             .retain(|name, _| outputs.contains(name));
-        self.display_brightness_request
-            .retain(|name, _| outputs.contains(name));
         if let Some(worker) = &self.backlight_worker {
             let _ = worker
                 .cmd_tx
@@ -92,44 +90,29 @@ impl ShellApp {
         {
             return;
         }
-        self.display_brightness_request.remove(output);
-        self.send_display_brightness(output, steps.saturating_mul(10));
-    }
-
-    /// Set one output's brightness to `percent`, from 0 to 100.
-    ///
-    /// The worker takes a step from the level it last read, so this sends the
-    /// difference between the asked value and the last value asked for. With
-    /// several steps in flight, they add up to the asked value instead of
-    /// overshooting it.
-    pub(in crate::ui) fn set_display_brightness(&mut self, output: &str, percent: u8) {
-        if !self.shell_config.shell.show_brightness {
-            return;
-        }
-        let Some(Ok(reading)) = self.display_brightness.get(output) else {
-            return;
-        };
-        let target = percent.min(100);
-        let base = self
-            .display_brightness_request
-            .get(output)
-            .copied()
-            .unwrap_or(reading.percent);
-        let delta = i16::from(target) - i16::from(base);
-        if delta != 0 {
-            self.display_brightness_request
-                .insert(output.to_owned(), target);
-            self.send_display_brightness(output, delta as i8);
-        }
-    }
-
-    /// Ask the brightness worker for a step on one output.
-    fn send_display_brightness(&mut self, output: &str, delta: i8) {
         if let Some(worker) = &self.backlight_worker {
             let _ = worker.cmd_tx.send(
                 crate::services::backlight_worker::BacklightCommand::AdjustOutput {
                     output: output.to_owned(),
-                    delta,
+                    delta: steps.saturating_mul(10),
+                },
+            );
+        }
+    }
+
+    /// Set one output's brightness to an absolute percentage.
+    pub(in crate::ui) fn set_display_brightness(&mut self, output: &str, percent: u8) {
+        if self.shell_config.shell.show_brightness
+            && self
+                .display_brightness
+                .get(output)
+                .is_some_and(Result::is_ok)
+            && let Some(worker) = &self.backlight_worker
+        {
+            let _ = worker.cmd_tx.send(
+                crate::services::backlight_worker::BacklightCommand::SetOutput {
+                    output: output.to_owned(),
+                    percent,
                 },
             );
         }

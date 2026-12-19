@@ -483,6 +483,31 @@ fn option_value(reply: &serde_json::Value) -> Option<f64> {
         .or_else(|| Some(f64::from(u8::from(reply.get("bool")?.as_bool()?))))
 }
 
+/// The SDR white level reported for one HDR output, in nits.
+pub(super) fn hdr_white_level(paths: &SocketPaths, output: &str) -> Result<Option<u32>, IpcError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Output {
+        name: String,
+        color_management_preset: Option<String>,
+        sdr_max_luminance: Option<u32>,
+    }
+
+    let monitors: Vec<Output> = query_json(paths, "monitors")?;
+    Ok(monitors
+        .into_iter()
+        .find_map(|monitor| {
+            (monitor.name == output
+                && matches!(
+                    monitor.color_management_preset.as_deref(),
+                    Some("hdr" | "hdredid")
+                ))
+            .then_some(monitor.sdr_max_luminance)
+            .flatten()
+        })
+        .filter(|&nits| nits > 0))
+}
+
 /// Query the current monitor geometry and focus state.
 pub fn fetch_monitors(paths: &SocketPaths) -> Result<Vec<Monitor>, IpcError> {
     let raw_monitors: Vec<RawMonitor> = query_json(paths, "monitors")?;
