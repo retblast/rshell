@@ -18,6 +18,7 @@
 //! backend itself, so they fail when an update gives it another target,
 //! level, or wording.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::ThreadId;
 
 use env_logger::{Builder, Env};
@@ -51,6 +52,7 @@ pub fn init() {
         inner: logger,
         display_thread: std::thread::current().id(),
         on_loss: exit_without_display,
+        reported: AtomicBool::new(false),
     };
     if let Err(error) = log::set_boxed_logger(Box::new(watch)) {
         panic!("logging::init should be called once: {error}");
@@ -69,6 +71,7 @@ struct DisplayWatch<L, F> {
     display_thread: ThreadId,
 
     on_loss: F,
+    reported: AtomicBool,
 }
 
 impl<L, F> Log for DisplayWatch<L, F>
@@ -83,7 +86,11 @@ where
     fn log(&self, record: &Record<'_>) {
         let on_display_thread = std::thread::current().id() == self.display_thread;
         match lost_display(record, on_display_thread) {
-            Some(cause) => (self.on_loss)(&cause),
+            Some(cause) => {
+                if !self.reported.swap(true, Ordering::AcqRel) {
+                    (self.on_loss)(&cause);
+                }
+            }
             None => self.inner.log(record),
         }
     }
@@ -323,6 +330,7 @@ mod tests {
                 let losses = losses.clone();
                 move |cause: &str| lock(&losses).push(cause.to_owned())
             },
+            reported: AtomicBool::new(false),
         };
         (watch, kept, losses)
     }
