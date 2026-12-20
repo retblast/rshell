@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Run with verify-rshell run -- bash scripts/test-replace in a disposable session.
+set -euo pipefail
+: "${RSHELL_VERIFY_RUN:?Use verify-rshell run}"
+: "${RSV_EVIDENCE:?Missing verification directory}"
+[[ $XDG_RUNTIME_DIR == /tmp/rsv.* ]]
+shell=$PWD/target/debug/rshell
+peer() {
+    python3 - <<'PY'
+import os, socket, struct
+with socket.socket(socket.AF_UNIX) as stream:
+    stream.connect(os.environ["XDG_RUNTIME_DIR"] + "/rshell.sock")
+    pid, uid, _ = struct.unpack("3i", stream.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    assert uid == os.getuid()
+    with open(f"/proc/{pid}/environ", "rb") as env:
+        assert b"RSHELL_VERIFY_RUN=" + os.environb[b"RSHELL_VERIFY_RUN"] in env.read().split(b"\0")
+    print(pid)
+PY
+}
+old=$(peer)
+if WAYLAND_DISPLAY=unrelated "$shell" --replace; then exit 1; fi
+test "$(peer)" = "$old"
+echo DISPLAY_REJECTED
+# Stop only the new process before it can open the bar.
+python3 - "$shell" >"$RSV_EVIDENCE/bad-start" 2>&1 <<'PYTHON'
+import os, pathlib, signal, subprocess, sys, time
+with subprocess.Popen([sys.argv[1], "--replace"]) as launcher:
+    tasks = pathlib.Path(f"/proc/{launcher.pid}/task")
+    deadline = time.monotonic() + 5
+    while launcher.poll() is None and time.monotonic() < deadline:
+        children = [int(pid) for file in tasks.glob("*/children") for pid in file.read_text().split()]
+        if children:
+            child, = children
+            fd = os.pidfd_open(child)
+            assert os.path.samefile(f"/proc/{child}/exe", sys.argv[1])
+            assert int(pathlib.Path(f"/proc/{child}/stat").read_text().split()[3]) == launcher.pid
+            signal.pidfd_send_signal(fd, signal.SIGKILL)
+            os.close(fd)
+            break
+        time.sleep(0.005)
+    else:
+        raise RuntimeError("No candidate process")
+    assert launcher.wait(timeout=15) == 1
+PYTHON
+test "$(peer)" = "$old"
+test "$("$shell" ping)" = pong
+echo INCUMBENT_PRESERVED
+"$shell" --replace >"$RSV_EVIDENCE/handoff" 2>&1
+new=$(peer)
+test "$new" != "$old"
+test "$("$shell" ping)" = pong
+echo REPLACED "$new"
+sleep 2
+hyprctl -j layers | python3 -c 'import json,sys
+names = [layer["namespace"] for output in json.load(sys.stdin).values()
+         for layers in output["levels"].values() for layer in layers]
+print(names)
+assert names.count("rshell-bar") == 1'
+busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+    GetConnectionUnixProcessID s org.freedesktop.Notifications | grep -Fx "u $new"
+
+# Block the bind through the candidate deadline. Release it during recovery.
+python3 - "$shell" "$new" "$RSV_EVIDENCE/rollback" <<'PYTHON'
+import fcntl, os, select, subprocess, sys, time
+shell, previous, log = sys.argv[1:]
+poll = select.poll()
+poll.register(os.pidfd_open(int(previous)), select.POLLIN)
+with open(os.environ["XDG_RUNTIME_DIR"] + "/rshell.sock.lock", "r+") as lock, open(log, "w") as output:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    launcher = subprocess.Popen([shell, "--replace"], stdout=output, stderr=output)
+    assert poll.poll(15000), "incumbent did not exit"
+    time.sleep(6.5)
+    fcntl.flock(lock, fcntl.LOCK_UN)
+    assert launcher.wait(timeout=12) == 1
+with open(log) as output:
+    assert "Previous shell restored" in output.read()
+PYTHON
+test "$(peer)" != "$new"
+test "$("$shell" ping)" = pong
+echo ROLLBACK_OK
