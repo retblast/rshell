@@ -1,4 +1,4 @@
-//! Long-lived Hyprland session runtime.
+//! Long-lived compositor session runtime.
 //!
 //! Three worker threads keep all socket work off the GPUI thread:
 //!
@@ -186,7 +186,7 @@ impl SessionConfig {
 
 /// A typed request from the view to the command worker.
 #[derive(Clone, Debug)]
-enum Command {
+pub(super) enum Command {
     FocusWorkspace {
         session: u64,
         action: ActionId,
@@ -273,6 +273,41 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn from_env() -> crate::Result<Self> {
+        if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|value| {
+            value
+                .split(':')
+                .any(|name| name.eq_ignore_ascii_case("rcomp"))
+        }) {
+            return Self::start_rcomp();
+        }
+        Self::start(SessionConfig::from_env())
+    }
+
+    fn start_rcomp() -> crate::Result<Self> {
+        let mut display = std::env::var_os("WAYLAND_DISPLAY").ok_or("Missing WAYLAND_DISPLAY")?;
+        display.push("-ipc");
+        let path = std::path::PathBuf::from(
+            std::env::var_os("XDG_RUNTIME_DIR").ok_or("Missing XDG_RUNTIME_DIR")?,
+        )
+        .join(display);
+
+        let (updates, receiver) = async_channel::bounded(32);
+        let (commands, requests) = async_channel::bounded(COMMAND_QUEUE_CAPACITY);
+        let session = Session {
+            updates: receiver,
+            commands,
+            surfaces: mpsc::sync_channel(1).0,
+            surface_poll: Default::default(),
+            stop: Default::default(),
+            inert: false,
+        };
+        thread::Builder::new()
+            .name(crate::services::thread_name::RCOMP.into())
+            .spawn(move || async_io::block_on(super::rcomp::run(path, requests, updates)))?;
+        Ok(session)
+    }
+
     /// Start the event and command workers.
     ///
     /// If a worker thread cannot be spawned, `start` returns the error and
@@ -571,6 +606,7 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        self.commands.close();
         // The surface worker may be waiting for a wake with no timeout.
         let _ = self.surfaces.try_send(());
     }
