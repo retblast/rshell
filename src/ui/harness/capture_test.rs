@@ -7,7 +7,7 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, Bounds, Context, Render, Subscription, Window,
     WindowBackgroundAppearance, WindowBounds, WindowOptions, div, img, prelude::*, px, rgba, size,
 };
@@ -26,7 +26,7 @@ const CAPTURE_PREVIEW_SIZE: (f32, f32) = (720., 400.);
 pub struct CaptureTestApp {
     controller: CaptureController,
     _visibility_subscription: Subscription,
-    image: Option<Arc<gpui_kit::RenderImage>>,
+    image: Option<Arc<gpui::RenderImage>>,
     route: Option<CaptureRoute>,
     status: String,
     frame_count: u64,
@@ -103,7 +103,7 @@ impl CaptureTestApp {
     fn accept_frame(
         &mut self,
         (dropped, width, height): (u64, u32, u32),
-        image: Result<Arc<gpui_kit::RenderImage>>,
+        image: Result<Arc<gpui::RenderImage>>,
         cx: &mut Context<Self>,
     ) {
         self.dropped_frames += dropped;
@@ -198,9 +198,9 @@ impl CaptureTestApp {
 impl Render for CaptureTestApp {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let preview = match self.image.clone() {
-            Some(image) => img(gpui_kit::ImageSource::Render(image))
+            Some(image) => img(gpui::ImageSource::Render(image))
                 .size_full()
-                .object_fit(gpui_kit::ObjectFit::Contain)
+                .object_fit(gpui::ObjectFit::Contain)
                 .into_any_element(),
             None => div()
                 .size_full()
@@ -277,10 +277,10 @@ pub fn open(
     let visible = Arc::clone(&controller.visible);
     let window_options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-            gpui_kit::point(px(0.), px(0.)),
+            gpui::point(px(0.), px(0.)),
             size(px(CAPTURE_WINDOW_SIZE.0), px(CAPTURE_WINDOW_SIZE.1)),
         ))),
-        titlebar: Some(gpui_kit::TitlebarOptions {
+        titlebar: Some(gpui::TitlebarOptions {
             title: Some("rshell capture test".into()),
             ..Default::default()
         }),
@@ -292,7 +292,7 @@ pub fn open(
     };
 
     let handle = cx
-        .open_window(window_options, move |window, cx| {
+        .open_window_sync(window_options, move |window, cx| {
             let visibility_subscription =
                 window.observe_window_visibility(move |visibility, _, _| {
                     visible.store(visibility.is_visible(), Ordering::Release);

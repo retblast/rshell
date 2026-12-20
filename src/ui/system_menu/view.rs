@@ -4,15 +4,13 @@ use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use crate::services::bluetooth_agent::Prompt;
-use gpui_kit::assets::IconName;
-use gpui_kit::{
+use crate::ui::icons::IconName;
+use crate::ui::text_input::{Input, InputState};
+use gpui::Focusable;
+use gpui::{
     App, Bounds, Context, Entity, FocusHandle, IntoElement, MouseButton, Pixels, Point, Render,
     Role, ScrollDelta, ScrollEvent, Subscription, Svg, Window, WindowBounds, WindowOptions, div,
     img, prelude::*, px, size,
-};
-use gpui_kit::{
-    Focusable,
-    component::input::{Input, InputState},
 };
 
 use crate::services::network::{ConnectionKind, NetworkStatus};
@@ -34,11 +32,8 @@ use super::{calendar, capture_tools};
 /// The layer-shell namespace of the system menu and the panels it shows.
 pub(in crate::ui) const NAMESPACE: &str = "rshell-system-menu";
 
-pub(in crate::ui) fn icon(name: IconName, ink: gpui_kit::Rgba) -> Svg {
-    gpui_kit::svg()
-        .path(name.path())
-        .size(px(15.))
-        .text_color(ink)
+pub(in crate::ui) fn icon(name: IconName, ink: gpui::Rgba) -> Svg {
+    gpui::svg().path(name.path()).size(px(15.)).text_color(ink)
 }
 
 fn volume_icon(value: Option<u8>, muted: bool) -> IconName {
@@ -87,8 +82,8 @@ fn battery_icon(battery: &crate::services::device_state::BatteryState) -> IconNa
 pub(super) fn battery_indicator(
     id: &'static str,
     battery: &crate::services::device_state::BatteryState,
-    ink: gpui_kit::Rgba,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+    ink: gpui::Rgba,
+) -> gpui::Stateful<gpui::Div> {
     let symbol = battery_icon(battery);
     let label = if battery.charging {
         format!("Battery {}% · Charging", battery.percentage)
@@ -328,7 +323,7 @@ impl ShellApp {
             (305. + (well_height + 12.) * wells as f32 + 38. * trays.div_ceil(10) as f32).max(400.);
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                gpui_kit::point(px(0.), px(0.)),
+                gpui::point(px(0.), px(0.)),
                 size(px(384.), px(height)),
             ))),
             focus: true,
@@ -399,18 +394,18 @@ impl ShellApp {
 fn tray_icon(
     shell: &ShellApp,
     entry: &crate::services::tray_dock_state::TrayEntry,
-    ink: gpui_kit::Rgba,
-) -> gpui_kit::AnyElement {
+    ink: gpui::Rgba,
+) -> gpui::AnyElement {
     let source = shell
         .tray_images
         .get(&entry.identity())
         .cloned()
-        .map(gpui_kit::ImageSource::Render)
-        .or_else(|| entry.icon_path.clone().map(gpui_kit::ImageSource::from));
+        .map(gpui::ImageSource::Render)
+        .or_else(|| entry.icon_path.clone().map(gpui::ImageSource::from));
     match source {
         Some(source) => img(source)
             .size(px(17.))
-            .object_fit(gpui_kit::ObjectFit::Contain)
+            .object_fit(gpui::ObjectFit::Contain)
             .into_any_element(),
         None => icon(IconName::AppWindow, ink).into_any_element(),
     }
@@ -549,10 +544,10 @@ pub(in crate::ui) fn render_trigger(
                     .aria_label("Clipboard history")
                     .on_mouse_down(
                         MouseButton::Right,
-                        cx.listener(|shell, event: &gpui_kit::MouseDownEvent, window, cx| {
+                        cx.listener(|shell, event: &gpui::MouseDownEvent, window, cx| {
                             cx.stop_propagation();
                             let bounds = Bounds::new(
-                                gpui_kit::point(event.position.x - px(8.), px(4.)),
+                                gpui::point(event.position.x - px(8.), px(4.)),
                                 size(px(16.), px(28.)),
                             );
                             shell.toggle_clipboard_history(
@@ -608,7 +603,7 @@ pub(in crate::ui) fn render_trigger(
                 .flex()
                 .items_center()
                 .gap_1()
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(shell.time())
                 .children(date),
             tokens,
@@ -802,7 +797,7 @@ impl SystemMenu {
         cx.defer(move |cx| shell.update(cx, |shell, cx| shell.retract_system_menu(false, cx)));
     }
 
-    fn open_sensors(&mut self, bounds: Bounds<gpui_kit::Pixels>, cx: &mut Context<Self>) {
+    fn open_sensors(&mut self, bounds: Bounds<gpui::Pixels>, cx: &mut Context<Self>) {
         self.showing_sensors = true;
         self.page_motion = emerge::Emerge::new(Some(self.motion.local_origin(bounds.center())));
         cx.notify();
@@ -946,7 +941,7 @@ impl SystemMenu {
                 div()
                     .mt_2()
                     .flex_shrink_0()
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(group),
             );
             for (label, value) in readings {
@@ -962,7 +957,7 @@ impl SystemMenu {
                     .child(
                         div()
                             .text_color(if value.is_some() { ink } else { secondary })
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .child(value.unwrap_or_else(|| "Unavailable".to_owned())),
                     );
                 list = list.child(row);
@@ -974,7 +969,7 @@ impl SystemMenu {
     fn open_quick_controls(
         &mut self,
         page: DevicePage,
-        bounds: Bounds<gpui_kit::Pixels>,
+        bounds: Bounds<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
         self.device_page = page;
@@ -1140,7 +1135,7 @@ impl SystemMenu {
         tokens: &Tokens,
         window: &Window,
         cx: &Context<Self>,
-    ) -> gpui_kit::Div {
+    ) -> gpui::Div {
         let mut panel = div()
             .flex()
             .flex_col()
@@ -1176,13 +1171,9 @@ impl SystemMenu {
         if let Some(input) = &pairing.input {
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
             panel = panel.child(
-                controls::field(
-                    gpui_kit::ElementId::View(input.entity_id()),
-                    focused,
-                    tokens,
-                )
-                .w_full()
-                .child(Input::new(input).appearance(false).w_full()),
+                controls::field(gpui::ElementId::View(input.entity_id()), focused, tokens)
+                    .w_full()
+                    .child(Input::new(input).appearance(false).w_full()),
             );
         }
         if pairing.invalid {
@@ -1222,7 +1213,7 @@ impl SystemMenu {
         state: &quick_controls::State,
         tokens: &Tokens,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::Div {
+    ) -> gpui::Div {
         use quick_controls::{Action, DeviceAction, RadioOrPower};
 
         let enabled = !self.quick_pending;
@@ -1393,7 +1384,7 @@ impl SystemMenu {
                 list = list.child(
                     div()
                         .mt_2()
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child("Power profile"),
                 );
                 if state.profiles.is_empty() && !pending {
@@ -1455,14 +1446,14 @@ impl SystemMenu {
                 .child(
                     div()
                         .mt_2()
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child("Session"),
                 )
                 .child(self.session_actions(tokens, cx))
                 .child(
                     div()
                         .mt_2()
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child("System"),
                 )
                 .child(self.system_power_actions(tokens, cx));
@@ -1470,7 +1461,7 @@ impl SystemMenu {
         list
     }
 
-    fn session_actions(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn session_actions(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui::Div {
         let mut actions = div().flex().flex_col().gap_2().child(
             div()
                 .flex()
@@ -1679,7 +1670,7 @@ impl SystemMenu {
                     )
                     .child(
                         div()
-                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_size(px(14.))
                             .child(summary),
                     )
@@ -1739,7 +1730,7 @@ impl SystemMenu {
             .child(list)
     }
 
-    fn shortcuts_and_tray(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn shortcuts_and_tray(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui::Div {
         let (_, ink, _) = materials::frost_palette(tokens);
         let shell = self.shell.read(cx);
         let mut devices = div().w_full().flex().items_center().gap_1();
@@ -2000,7 +1991,7 @@ impl SystemMenu {
         groups
     }
 
-    fn tray_menu(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn tray_menu(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui::Div {
         let shell = self.shell.read(cx);
         let Some(menu) = &shell.tray_menu else {
             return div();
@@ -2104,7 +2095,7 @@ impl SystemMenu {
         div().flex_1().min_h(px(0.)).flex().flex_col().child(list)
     }
 
-    fn utilities(&self, tokens: &Tokens, cx: &Context<Self>) -> gpui_kit::Div {
+    fn utilities(&self, tokens: &Tokens, cx: &Context<Self>) -> gpui::Div {
         let shell = self.shell.read(cx);
         let (_, ink, _) = materials::frost_palette(tokens);
         let mut row = div().flex().items_center().gap_1();
@@ -2157,7 +2148,7 @@ impl SystemMenu {
         output: Option<&str>,
         tokens: &Tokens,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    ) -> gpui::Stateful<gpui::Div> {
         let shell_state = self.shell.read(cx);
         let (symbol, mut value, muted) = control.reading(shell_state);
         let mut name = control.label().to_owned();
@@ -2231,12 +2222,12 @@ impl SystemMenu {
             .when(value.is_some(), |slider| {
                 let pointed_slider = slider_id.clone();
                 slider
-                    .on_mouse_move(cx.listener(
-                        move |view, event: &gpui_kit::MouseMoveEvent, _, _| {
+                    .on_mouse_move(
+                        cx.listener(move |view, event: &gpui::MouseMoveEvent, _, _| {
                             view.scrolls.level_pointer =
                                 Some((pointed_slider.clone(), event.position));
-                        },
-                    ))
+                        }),
+                    )
                     .on_scroll(cx.listener(move |view, event: &ScrollEvent, _, cx| {
                         // Scrolling can bring the track under a stationary pointer.
                         // Wait for a pointer move onto that track before adjusting it.
@@ -2278,14 +2269,14 @@ impl SystemMenu {
                 .w_full()
                 .px(px(tokens.controls.slider.header_inset))
                 .text_size(px(tokens.controls.slider.label_size))
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .gap_2()
                 .child(div().flex_shrink_0().child(icon(symbol, ink)))
                 .child(div().flex_1().min_w(px(0.)).truncate().child(title))
                 .child(
                     div()
                         .flex_shrink_0()
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(secondary)
                         .child(label),
                 )
@@ -2388,30 +2379,28 @@ impl Render for SystemMenu {
             .flex_col()
             .gap_3()
             .track_focus(&self.focus)
-            .on_key_down(
-                cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
-                    let key = event.keystroke.key.as_str();
-                    if key.eq_ignore_ascii_case("escape") {
-                        view.close(cx);
-                    } else if key.eq_ignore_ascii_case("tab") {
-                        // Tab reaches every control of the menu and its pages.
-                        if event.keystroke.modifiers.shift {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
-                    } else if view.calendar.is_some() {
-                        let months = match key.to_ascii_lowercase().as_str() {
-                            "pageup" => -1,
-                            "pagedown" => 1,
-                            "home" => 0,
-                            _ => return,
-                        };
-                        view.move_calendar_month(months, cx);
-                        cx.stop_propagation();
+            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
+                let key = event.keystroke.key.as_str();
+                if key.eq_ignore_ascii_case("escape") {
+                    view.close(cx);
+                } else if key.eq_ignore_ascii_case("tab") {
+                    // Tab reaches every control of the menu and its pages.
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
                     }
-                }),
-            )
+                } else if view.calendar.is_some() {
+                    let months = match key.to_ascii_lowercase().as_str() {
+                        "pageup" => -1,
+                        "pagedown" => 1,
+                        "home" => 0,
+                        _ => return,
+                    };
+                    view.move_calendar_month(months, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .child(
                 div()
                     .flex()
@@ -2442,7 +2431,7 @@ impl Render for SystemMenu {
                                 .aria_level(1)
                                 .flex_1()
                                 .text_size(px(17.))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(title),
                         )
                     })
@@ -2466,7 +2455,7 @@ impl Render for SystemMenu {
                                 .role(Role::Heading)
                                 .aria_level(1)
                                 .text_size(px(23.))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(time),
                         )
                         .child(
@@ -2661,7 +2650,7 @@ mod tests {
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     use super::*;
-    use gpui_kit::point;
+    use gpui::point;
 
     #[test]
     fn test_ui_system_menu_pairing_drop_cancels_and_rejects_prompt() -> Result<()> {

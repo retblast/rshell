@@ -4,7 +4,7 @@ type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
 use std::time::Duration;
 
-use gpui_kit::{AnyWindowHandle, Bounds, TestAppContext, prelude::*, px, size};
+use gpui::{AnyWindowHandle, Bounds, TestAppContext, prelude::*, px, size};
 
 use super::support::{
     connect_with_windows, create_shell, move_pointer_away, open_dock, remove_scenario_files,
@@ -13,11 +13,10 @@ use super::support::{
 use crate::theme::{MaterialType, materials};
 use crate::ui::{dock, tooltip};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_dock_tooltip_is_drawn_whole_on_its_own_surface_over_the_dock(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("dock-tooltip");
         let shell = create_shell(cx, &config_path)?;
         connect_with_windows(cx, &shell, &[]);
@@ -28,7 +27,7 @@ fn test_ui_dock_tooltip_is_drawn_whole_on_its_own_surface_over_the_dock(cx: &mut
         });
         let dock = open_dock(cx, &shell)?;
         let dock_size = cx.update_window(dock, |_, window, _| window.viewport_size())?;
-        let tile = gpui_kit::VisualTestContext::from_window(dock, cx)
+        let tile = gpui::VisualTestContext::from_window(dock, cx)
             .debug_bounds("tooltip-trigger-dock-apps")
             .ok_or("Should draw the Apps tile")?;
 
@@ -78,14 +77,13 @@ fn test_ui_dock_tooltip_is_drawn_whole_on_its_own_surface_over_the_dock(cx: &mut
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
 fn test_ui_dock_sync_dock_is_utility_glass_and_frost_only_with_edge_reveal(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("dock-material");
         let shell = create_shell(cx, &config_path)?;
         connect_with_windows(cx, &shell, &[("0x1", "foot")]);
@@ -110,11 +108,11 @@ fn test_ui_dock_sync_dock_is_utility_glass_and_frost_only_with_edge_reveal(
         assert!(
             dock::drawn(edge, cx).is_ok_and(|(material, _, _)| material == MaterialType::Frost)
         );
-        let mut edge_cx = gpui_kit::VisualTestContext::from_window(edge, cx);
+        let mut edge_cx = gpui::VisualTestContext::from_window(edge, cx);
         edge_cx.simulate_mouse_move(
-            gpui_kit::point(px(4.), px(1.)),
+            gpui::point(px(4.), px(1.)),
             None,
-            gpui_kit::Modifiers::default(),
+            gpui::Modifiers::default(),
         );
         cx.run_until_parked();
         std::thread::sleep(tokens.motion.dock.reveal_delay + Duration::from_millis(20));
@@ -132,14 +130,13 @@ fn test_ui_dock_sync_dock_is_utility_glass_and_frost_only_with_edge_reveal(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
 fn test_ui_dock_edge_reveal_hides_after_the_pointer_leaves_and_stays_while_it_rests(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("dock-edge-hide");
         let shell = create_shell(cx, &config_path)?;
         connect_with_windows(cx, &shell, &[]);
@@ -159,10 +156,10 @@ fn test_ui_dock_edge_reveal_hides_after_the_pointer_leaves_and_stays_while_it_re
         let reveal = |cx: &mut TestAppContext| -> Result<AnyWindowHandle> {
             let edge = open_dock(cx, &shell)?;
             assert_eq!(shown(cx), Some(dock::Surface::Edge));
-            gpui_kit::VisualTestContext::from_window(edge, cx).simulate_mouse_move(
-                gpui_kit::point(px(4.), px(1.)),
+            gpui::VisualTestContext::from_window(edge, cx).simulate_mouse_move(
+                gpui::point(px(4.), px(1.)),
                 None,
-                gpui_kit::Modifiers::default(),
+                gpui::Modifiers::default(),
             );
             cx.run_until_parked();
             std::thread::sleep(timing.reveal_delay + margin);
@@ -175,11 +172,11 @@ fn test_ui_dock_edge_reveal_hides_after_the_pointer_leaves_and_stays_while_it_re
         // The dock stays while the pointer rests on a tile, past the time
         // the pointer has to reach it and past the hide delay.
         let dock = reveal(cx)?;
-        let mut dock_cx = gpui_kit::VisualTestContext::from_window(dock, cx);
+        let mut dock_cx = gpui::VisualTestContext::from_window(dock, cx);
         let tile = dock_cx
             .debug_bounds("tooltip-trigger-dock-apps")
             .ok_or("Should draw the Apps tile")?;
-        dock_cx.simulate_mouse_move(tile.center(), None, gpui_kit::Modifiers::default());
+        dock_cx.simulate_mouse_move(tile.center(), None, gpui::Modifiers::default());
         cx.run_until_parked();
         std::thread::sleep(timing.enter_timeout + margin);
         assert_eq!(open_dock(cx, &shell)?, dock);
@@ -193,17 +190,17 @@ fn test_ui_dock_edge_reveal_hides_after_the_pointer_leaves_and_stays_while_it_re
         // pointer left from.
         let leaves = [
             ("a tile", tile.center()),
-            ("the padding", gpui_kit::point(px(3.), tile.center().y)),
-            ("the top edge", gpui_kit::point(tile.center().x, px(0.))),
+            ("the padding", gpui::point(px(3.), tile.center().y)),
+            ("the top edge", gpui::point(tile.center().x, px(0.))),
         ];
         let mut dock = dock;
         for (name, position) in leaves {
-            let mut dock_cx = gpui_kit::VisualTestContext::from_window(dock, cx);
-            dock_cx.simulate_mouse_move(position, None, gpui_kit::Modifiers::default());
-            dock_cx.simulate_event(gpui_kit::MouseExitEvent {
+            let mut dock_cx = gpui::VisualTestContext::from_window(dock, cx);
+            dock_cx.simulate_mouse_move(position, None, gpui::Modifiers::default());
+            dock_cx.simulate_event(gpui::MouseExitEvent {
                 position,
                 pressed_button: None,
-                modifiers: gpui_kit::Modifiers::default(),
+                modifiers: gpui::Modifiers::default(),
             });
             cx.run_until_parked();
             // The dock's next frame tests hover against the place the

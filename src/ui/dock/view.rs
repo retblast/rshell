@@ -5,8 +5,8 @@
 
 use std::time::Instant;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{
+use crate::ui::icons::IconName;
+use gpui::{
     Bounds, Context, Div, Entity, IntoElement, MouseButton, Render, Stateful, Subscription, Window,
     WindowBackgroundAppearance, WindowBounds, WindowOptions, div, img, layer_shell, prelude::*, px,
     size,
@@ -129,7 +129,7 @@ impl ShellApp {
             } else {
                 materials::glass_window_background(&self.tokens)
             },
-            kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+            kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: if surface == Surface::Edge {
                     "rshell-dock-edge"
                 } else {
@@ -220,9 +220,9 @@ struct Dock {
 /// What the dock is drawn with: its fill, the ink of its symbols, and its
 /// rim.
 struct Palette {
-    fill: gpui_kit::Rgba,
-    ink: gpui_kit::Rgba,
-    rim: (gpui_kit::Rgba, Option<gpui_kit::Rgba>),
+    fill: gpui::Rgba,
+    ink: gpui::Rgba,
+    rim: (gpui::Rgba, Option<gpui::Rgba>),
 }
 
 impl Dock {
@@ -406,9 +406,9 @@ impl Render for Dock {
                 });
             let tile = match path {
                 Some(path) => tile.child(controls::press_content(
-                    img(gpui_kit::ImageSource::from(path))
+                    img(gpui::ImageSource::from(path))
                         .size(px(28.))
-                        .object_fit(gpui_kit::ObjectFit::Contain),
+                        .object_fit(gpui::ObjectFit::Contain),
                     &tokens,
                 )),
                 None => tile.child(controls::press_content(
@@ -441,7 +441,7 @@ impl Render for Dock {
                     let anchor = emerge::OverlayAnchor::new(bounds, window, cx, app.read(cx)).map(
                         |anchor| {
                             anchor.offset(|output| {
-                                gpui_kit::point(
+                                gpui::point(
                                     (output.width - viewport.width) / 2.,
                                     output.height - viewport.height - px(bottom),
                                 )
@@ -452,7 +452,7 @@ impl Render for Dock {
                 },
             ));
         }
-        let bounds = Bounds::new(gpui_kit::point(px(0.), px(0.)), window.viewport_size());
+        let bounds = Bounds::new(gpui::point(px(0.), px(0.)), window.viewport_size());
         let refraction = self.refraction.image(
             shell.refraction_backdrop(NAMESPACE, &tokens),
             Card {
@@ -501,10 +501,9 @@ impl Render for Dock {
 /// material, its fill, and the ink of its symbols.
 #[cfg(test)]
 pub(in crate::ui) fn drawn(
-    window: gpui_kit::AnyWindowHandle,
-    cx: &mut gpui_kit::TestAppContext,
-) -> core::result::Result<(MaterialType, gpui_kit::Rgba, gpui_kit::Rgba), Box<dyn std::error::Error>>
-{
+    window: gpui::AnyWindowHandle,
+    cx: &mut gpui::TestAppContext,
+) -> core::result::Result<(MaterialType, gpui::Rgba, gpui::Rgba), Box<dyn std::error::Error>> {
     let dock = window.downcast::<Dock>().ok_or("Should be the dock")?;
     Ok(dock.update(cx, |dock, _, cx| {
         let tokens = dock.shell.read(cx).tokens().clone();

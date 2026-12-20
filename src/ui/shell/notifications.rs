@@ -2,7 +2,7 @@
 
 use std::sync::PoisonError;
 
-use gpui_kit::Context;
+use gpui::Context;
 
 use crate::domain::NotificationId;
 use crate::services::dbus_notification::NotificationCommand;

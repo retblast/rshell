@@ -58,7 +58,7 @@ impl Publisher {
         (Self(tx), rx)
     }
 
-    pub fn start(tokens: &Tokens, executor: &gpui_kit::BackgroundExecutor) -> Self {
+    pub fn start(tokens: &Tokens, executor: &gpui::BackgroundExecutor) -> Self {
         let (publisher, rx) = Self::channel();
         executor.spawn(run(tokens.session_accent(), rx)).detach();
         publisher

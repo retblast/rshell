@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::{AnyWindowHandle, App, Context, Entity, Render, Window, WindowOptions, layer_shell};
+use gpui::{AnyWindowHandle, App, Context, Entity, Render, Window, WindowOptions, layer_shell};
 use log::error;
 
 use crate::ui::shell::ShellApp;
@@ -55,7 +55,7 @@ pub(in crate::ui) fn defer_window_open<V: Render + 'static>(
 ) {
     // Layer surfaces receive pointer input and animate without keyboard focus.
     // Let the compositor pace their requested frames in that state.
-    if matches!(&options.kind, gpui_kit::WindowKind::LayerShell(_)) {
+    if matches!(&options.kind, gpui::WindowKind::LayerShell(_)) {
         options.inactive_frame_interval = None;
     }
     let shell = cx.entity();
@@ -63,10 +63,10 @@ pub(in crate::ui) fn defer_window_open<V: Render + 'static>(
         if !request.is_active() {
             return;
         }
-        let dismiss_outside = matches!(&options.kind, gpui_kit::WindowKind::LayerShell(layer)
+        let dismiss_outside = matches!(&options.kind, gpui::WindowKind::LayerShell(layer)
             if layer.layer == layer_shell::Layer::Overlay
                 && layer.keyboard_interactivity == layer_shell::KeyboardInteractivity::Exclusive);
-        match cx.open_window(options, build_root_view) {
+        match cx.open_window_sync(options, build_root_view) {
             Ok(handle) => {
                 let handle = AnyWindowHandle::from(handle);
                 shell.update(cx, |shell, cx| {

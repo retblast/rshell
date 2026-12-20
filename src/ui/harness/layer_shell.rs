@@ -1,10 +1,9 @@
 use std::{collections::HashMap, rc::Rc};
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, Bounds, Context, DisplayEvent, DisplayId, Entity, FocusHandle, Focusable,
     Global, PlatformDisplay, Render, Subscription, Window, WindowBackgroundAppearance,
-    WindowBounds, WindowOptions, component::button::ButtonVariants, div, layer_shell, point,
-    prelude::*, px, rgba, size,
+    WindowBounds, WindowOptions, div, layer_shell, point, prelude::*, px, rgba, size,
 };
 
 use crate::Result;
@@ -225,7 +224,7 @@ impl LayerShellTestApp {
                 bounds.origin,
                 bounds.size,
             ))),
-            titlebar: Some(gpui_kit::TitlebarOptions {
+            titlebar: Some(gpui::TitlebarOptions {
                 title: Some("rshell underlay".into()),
                 ..Default::default()
             }),
@@ -235,7 +234,7 @@ impl LayerShellTestApp {
         };
 
         let handle = cx
-            .open_window(options, |window, cx| {
+            .open_window_sync(options, |window, cx| {
                 let view = cx.new(UnderlayView::new);
                 window.focus(&view.focus_handle(cx), cx);
                 view
@@ -312,7 +311,7 @@ impl LayerShellTestApp {
             ))),
             focus: false,
             show: true,
-            kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+            kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Top,
                 anchor: layer_shell::Anchor::TOP | layer_shell::Anchor::LEFT,
@@ -328,7 +327,7 @@ impl LayerShellTestApp {
         };
 
         let handle = cx
-            .open_window(options, |window, cx| {
+            .open_window_sync(options, |window, cx| {
                 let view = cx.new(|cx| {
                     LayerSurfaceView::new(cx, output_label.clone(), underlay, underlay_focus)
                 });
@@ -452,8 +451,8 @@ struct LayerSurfaceView {
     output: String,
     underlay: Option<AnyWindowHandle>,
     underlay_focus: Option<FocusHandle>,
-    control_region: Bounds<gpui_kit::Pixels>,
-    last_bounds: Option<Bounds<gpui_kit::Pixels>>,
+    control_region: Bounds<gpui::Pixels>,
+    last_bounds: Option<Bounds<gpui::Pixels>>,
     clicks: usize,
 }
 
@@ -549,29 +548,40 @@ impl Render for LayerSurfaceView {
                         .flex()
                         .gap_2()
                         .child(
-                            gpui_kit::component::button::Button::new(format!(
-                                "record-{}-click",
-                                self.output
-                            ))
-                            .primary()
-                            .label("Record click")
-                            .on_click(on_record_click),
+                            div()
+                                .id(format!("record-{}-click", self.output))
+                                .px_3()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgba(0x3584e4ff))
+                                .text_color(rgba(0xffffffff))
+                                .cursor_pointer()
+                                .child("Record click")
+                                .on_click(on_record_click),
                         )
                         .child(
-                            gpui_kit::component::button::Button::new(format!(
-                                "focus-{}-underlay",
-                                self.output
-                            ))
-                            .label("Focus underlay")
-                            .on_click(on_focus_underlay),
+                            div()
+                                .id(format!("focus-{}-underlay", self.output))
+                                .px_3()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgba(0x414f63ff))
+                                .text_color(rgba(0xf2f4f8ff))
+                                .cursor_pointer()
+                                .child("Focus underlay")
+                                .on_click(on_focus_underlay),
                         )
                         .child(
-                            gpui_kit::component::button::Button::new(format!(
-                                "resize-{}-surface",
-                                self.output
-                            ))
-                            .label("Resize surface")
-                            .on_click(on_resize),
+                            div()
+                                .id(format!("resize-{}-surface", self.output))
+                                .px_3()
+                                .py_1()
+                                .rounded_md()
+                                .bg(rgba(0x414f63ff))
+                                .text_color(rgba(0xf2f4f8ff))
+                                .cursor_pointer()
+                                .child("Resize surface")
+                                .on_click(on_resize),
                         ),
                 )
                 .child(

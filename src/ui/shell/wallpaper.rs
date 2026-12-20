@@ -1,6 +1,6 @@
 //! The wallpaper: applying one, the slideshow, and the background surface of each output.
 
-use gpui_kit::{
+use gpui::{
     Bounds, Context, WindowBackgroundAppearance, WindowBounds, WindowOptions, layer_shell,
     prelude::*, px, size,
 };
@@ -220,7 +220,7 @@ impl ShellApp {
                 window_bounds: Some(WindowBounds::Windowed(target.bounds)),
                 focus: false,
                 show: true,
-                kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+                kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                     namespace: "rshell.wallpaper".to_owned(),
                     layer: layer_shell::Layer::Background,
                     anchor: layer_shell::Anchor::TOP
@@ -245,7 +245,7 @@ impl ShellApp {
                     fit,
                 )
             });
-            match cx.open_window(options, |_, _cx| entity.clone()) {
+            match cx.open_window_sync(options, |_, _cx| entity.clone()) {
                 Ok(handle) => {
                     self.background_surfaces
                         .insert(output_name.clone(), (handle.into(), entity, *target));

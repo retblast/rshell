@@ -2,7 +2,7 @@
 
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
-use gpui_kit::{Bounds, TestAppContext, prelude::*, px, size};
+use gpui::{Bounds, TestAppContext, prelude::*, px, size};
 
 use super::support::{
     assert_toast_hidden_and_history_kept, click_toast_body, connect_with_windows, create_shell,
@@ -11,13 +11,12 @@ use super::support::{
 use crate::domain::{Notification, NotificationAction, NotificationId};
 use crate::ui::{bar, toast};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_toast_activate_notification_toast_click_focuses_the_matched_sender(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("toast-matched");
         let shell = create_shell(cx, &config_path)?;
         let queue = connect_with_windows(
@@ -46,13 +45,12 @@ fn test_ui_toast_activate_notification_toast_click_focuses_the_matched_sender(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_toast_activate_notification_toast_click_hides_an_unmatched_toast(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("toast-unmatched");
         let shell = create_shell(cx, &config_path)?;
         let queue = connect_with_windows(cx, &shell, &[("0x1", "org.test.Editor")]);
@@ -77,13 +75,12 @@ fn test_ui_toast_activate_notification_toast_click_hides_an_unmatched_toast(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_toast_sync_notification_toast_card_keeps_its_size_on_a_surface_with_shadow_room(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("toast-depth");
         let shell = create_shell(cx, &config_path)?;
         connect_with_windows(cx, &shell, &[]);
@@ -109,14 +106,14 @@ fn test_ui_toast_sync_notification_toast_card_keeps_its_size_on_a_surface_with_s
         assert_eq!(
             card,
             Some(Bounds::new(
-                gpui_kit::point(px(32.), px(20.)),
+                gpui::point(px(32.), px(20.)),
                 size(px(352.), px(132.))
             ))
         );
         assert_eq!(
             surface,
             Bounds::new(
-                gpui_kit::point(px(1920. - 12. - 352. - 32.), px(bar::BAR_HEIGHT + 8. - 20.)),
+                gpui::point(px(1920. - 12. - 352. - 32.), px(bar::BAR_HEIGHT + 8. - 20.)),
                 size(px(396.), px(196.))
             )
         );
@@ -127,13 +124,12 @@ fn test_ui_toast_sync_notification_toast_card_keeps_its_size_on_a_surface_with_s
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_toast_sync_notification_toast_long_body_is_clamped_to_two_lines_with_an_ellipsis(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("toast-ellipsis");
         let shell = create_shell(cx, &config_path)?;
         connect_with_windows(cx, &shell, &[]);
@@ -141,7 +137,7 @@ fn test_ui_toast_sync_notification_toast_long_body_is_clamped_to_two_lines_with_
                     still feels heavy and the body runs on for far longer than two lines hold.";
 
         let body_bounds = |cx: &mut TestAppContext, toast| {
-            gpui_kit::VisualTestContext::from_window(toast, cx)
+            gpui::VisualTestContext::from_window(toast, cx)
                 .debug_bounds("notification-toast-body")
                 .ok_or("Should draw the body")
         };
@@ -178,11 +174,10 @@ fn test_ui_toast_sync_notification_toast_long_body_is_clamped_to_two_lines_with_
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_toast_sync_notification_toast_reserves_actions_when_replaced(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("toast-action-body");
         let shell = create_shell(cx, &config_path)?;
         connect_with_windows(cx, &shell, &[]);
@@ -193,7 +188,7 @@ fn test_ui_toast_sync_notification_toast_reserves_actions_when_replaced(cx: &mut
             "The first line of this notification has enough text to wrap onto a second line and end with an ellipsis.",
         );
         let plain = post_notification(cx, &shell, message.clone())?;
-        let lines = gpui_kit::VisualTestContext::from_window(plain, cx)
+        let lines = gpui::VisualTestContext::from_window(plain, cx)
             .debug_bounds("notification-toast-body")
             .ok_or("Should show the plain body")?;
 
@@ -224,7 +219,7 @@ fn test_ui_toast_sync_notification_toast_reserves_actions_when_replaced(cx: &mut
                 Ok(view.read(cx).card())
             })??
             .ok_or("Should place the action card")?;
-        let mut view = gpui_kit::VisualTestContext::from_window(toast, cx);
+        let mut view = gpui::VisualTestContext::from_window(toast, cx);
         let body = view
             .debug_bounds("notification-toast-body")
             .ok_or("Should show the message")?;
@@ -253,7 +248,7 @@ fn test_ui_toast_sync_notification_toast_reserves_actions_when_replaced(cx: &mut
             })??
             .ok_or("Should restore the plain card")?;
         assert_eq!(restored.size.height, px(132.));
-        let mut plain = gpui_kit::VisualTestContext::from_window(plain, cx);
+        let mut plain = gpui::VisualTestContext::from_window(plain, cx);
         assert!(plain.debug_bounds("notification-toast-actions").is_none());
         assert_eq!(plain.debug_bounds("notification-toast-body"), Some(lines));
         remove_scenario_files(&config_path);

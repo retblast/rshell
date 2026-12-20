@@ -2,14 +2,14 @@
 
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
-use gpui_kit::{TestAppContext, px, size};
+use gpui::{TestAppContext, px, size};
 
 use super::support::{
     create_shell, remove_scenario_files, run_scenario, scenario_path, wait_for_wallpaper_result,
 };
 use crate::ui::background::{wallpaper_overscan, wallpaper_size};
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 8")]
 fn test_ui_background_show_wallpaper_result_failed_apply_keeps_shown_image(
     cx: &mut TestAppContext,
@@ -19,7 +19,6 @@ fn test_ui_background_show_wallpaper_result_failed_apply_keeps_shown_image(
         use crate::services::wallpaper_runtime::ApplyResult;
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("wallpaper-failure");
         let shell = create_shell(cx, &config_path)?;
         let image_path = config_path.with_extension("png");

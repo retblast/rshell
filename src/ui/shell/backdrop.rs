@@ -521,7 +521,7 @@ mod tests {
         // -- Setup & Fixtures
         let tokens = Tokens::default();
         let wallpaper = DecodedWallpaper {
-            render_image: std::sync::Arc::new(gpui_kit::RenderImage::new(vec![image::Frame::new(
+            render_image: std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(
                 image::RgbaImage::from_fn(64, 64, |x, y| image::Rgba([x as u8, y as u8, 0, 255])),
             )])),
             width: 64,

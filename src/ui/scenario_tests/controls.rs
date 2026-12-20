@@ -2,7 +2,7 @@
 
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
-use gpui_kit::{
+use gpui::{
     Context, Div, InteractiveElement, IntoElement, Modifiers, MouseButton, ParentElement, Pixels,
     Point, Render, Stateful, StatefulInteractiveElement, Styled, TestAppContext, VisualTestContext,
     Window, div, point, px, size,
@@ -106,7 +106,7 @@ fn middle(window: &mut VisualTestContext, name: &'static str) -> Result<Point<Pi
 }
 
 /// Draw the probe controls in a window of their own.
-fn probe(cx: &mut TestAppContext) -> Result<(VisualTestContext, gpui_kit::Entity<Probe>)> {
+fn probe(cx: &mut TestAppContext) -> Result<(VisualTestContext, gpui::Entity<Probe>)> {
     // The press settles at once, so a scenario does not wait on a clock.
     let mut meniscus = Meniscus::default();
     meniscus.motion.durations.micro = Duration::ZERO;
@@ -122,7 +122,7 @@ fn probe(cx: &mut TestAppContext) -> Result<(VisualTestContext, gpui_kit::Entity
 /// Draw the controls again, so the scene shows the settled press.
 fn settle<V: 'static>(
     cx: &mut TestAppContext,
-    view: &gpui_kit::Entity<V>,
+    view: &gpui::Entity<V>,
     window: &mut VisualTestContext,
 ) {
     cx.update(|cx| view.update(cx, |_, cx| cx.notify()));
@@ -133,7 +133,7 @@ fn settle<V: 'static>(
 /// Press the mouse at a point and let the press settle.
 fn press(
     cx: &mut TestAppContext,
-    view: &gpui_kit::Entity<Probe>,
+    view: &gpui::Entity<Probe>,
     window: &mut VisualTestContext,
     at: Point<Pixels>,
 ) {
@@ -141,7 +141,7 @@ fn press(
     settle(cx, view, window);
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_controls_every_item_moves_with_a_pressed_face(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
@@ -186,7 +186,7 @@ fn test_ui_controls_every_item_moves_with_a_pressed_face(cx: &mut TestAppContext
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_controls_an_icon_only_button_moves_its_icon(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
@@ -209,7 +209,7 @@ fn test_ui_controls_an_icon_only_button_moves_its_icon(cx: &mut TestAppContext) 
     })
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_controls_projective_press_preserves_bounds_and_clicks(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
@@ -271,7 +271,7 @@ struct PanelProbe {
 
 impl Render for PanelProbe {
     fn render(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let card = gpui_kit::Bounds::new(Point::default(), window.viewport_size());
+        let card = gpui::Bounds::new(Point::default(), window.viewport_size());
         let tokens = &self.tokens;
         let content = div()
             .flex()
@@ -307,7 +307,7 @@ impl Render for PanelProbe {
     }
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_controls_press_panel_only_responds_to_empty_space(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures

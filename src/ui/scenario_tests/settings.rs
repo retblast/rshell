@@ -5,7 +5,7 @@ type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{TestAppContext, px};
+use gpui::{TestAppContext, px};
 
 use super::support::{
     answered_default_app_rows, apply_settings, click_control, connect_folder_chooser, create_shell,
@@ -22,12 +22,11 @@ use crate::theme::{ControlState, MaterialType, controls, materials};
 use crate::ui::osd;
 use crate::ui::osd::Mishap;
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 8")]
 fn test_ui_settings_toggle_settings_open_close_and_apply_round_trip(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings");
         let shell = create_shell(cx, &config_path)?;
 
@@ -88,14 +87,13 @@ fn test_ui_settings_toggle_settings_open_close_and_apply_round_trip(cx: &mut Tes
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 8")]
 fn test_ui_settings_toggle_settings_tuning_knobs_apply_to_the_tokens_and_save(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-knobs");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| shell.update(cx, |shell, cx| shell.toggle_settings(cx)));
@@ -148,15 +146,14 @@ fn test_ui_settings_toggle_settings_tuning_knobs_apply_to_the_tokens_and_save(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_page_list_returns_focus_to_the_page_row(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-pages");
         let shell = create_shell(cx, &config_path)?;
         let (menu, _) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
 
         // -- Exec & Check
         let mut previous = px(0.);
@@ -195,15 +192,14 @@ fn test_ui_settings_page_list_returns_focus_to_the_page_row(cx: &mut TestAppCont
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_ranged_slider_keeps_auto_and_accepts_keyboard_steps(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-ranged-sliders");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         click_control(&mut menu, "page-appearance")?;
         scroll_to_control(&mut menu, "min-corner-radius-auto")?;
 
@@ -211,7 +207,7 @@ fn test_ui_settings_ranged_slider_keeps_auto_and_accepts_keyboard_steps(cx: &mut
         click_control(&mut menu, "min-corner-radius-auto")?;
         press_key(&mut menu, "tab");
         press_key(&mut menu, "end");
-        let radius = |menu: &mut gpui_kit::VisualTestContext| {
+        let radius = |menu: &mut gpui::VisualTestContext| {
             menu.read(|cx| panel.read(cx).appearance.min_corner_radius)
         };
         let maximum = crate::services::shell_config::MAX_MIN_CORNER_RADIUS;
@@ -229,17 +225,16 @@ fn test_ui_settings_ranged_slider_keeps_auto_and_accepts_keyboard_steps(cx: &mut
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_ranged_slider_drag_updates_only_its_source(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        use gpui_kit::{Modifiers, MouseButton, point};
+        use gpui::{Modifiers, MouseButton, point};
 
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-slider-drag");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         click_control(&mut menu, "page-appearance")?;
         scroll_to_control(&mut menu, "frost-opacity")?;
         let bounds = menu
@@ -271,20 +266,18 @@ fn test_ui_settings_ranged_slider_drag_updates_only_its_source(cx: &mut TestAppC
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_click_and_key_press_each_flip_a_toggle_and_the_setting_changes(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-toggle");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         click_control(&mut menu, "page-appearance")?;
-        let appearance =
-            |cx: &mut gpui_kit::VisualTestContext| cx.read(|cx| panel.read(cx).appearance);
+        let appearance = |cx: &mut gpui::VisualTestContext| cx.read(|cx| panel.read(cx).appearance);
 
         // -- Exec & Check
         // A click flips the toggle under the pointer.
@@ -321,15 +314,14 @@ fn test_ui_settings_toggle_settings_click_and_key_press_each_flip_a_toggle_and_t
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_appearance_preset_updates_saved_palette(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-accent");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
 
         // -- Exec
         click_control(&mut menu, "page-appearance")?;
@@ -347,19 +339,18 @@ fn test_ui_settings_appearance_preset_updates_saved_palette(cx: &mut TestAppCont
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_choosing_a_segment_changes_the_setting(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-segment");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         click_control(&mut menu, "page-shell")?;
-        let clock = |cx: &mut gpui_kit::VisualTestContext| {
+        let clock = |cx: &mut gpui::VisualTestContext| {
             cx.read(|cx| shell.read(cx).shell_config.shell.clock_format)
         };
         assert_eq!(clock(&mut menu), ClockFormat::TwentyFourHour);
@@ -386,13 +377,12 @@ fn test_ui_settings_toggle_settings_choosing_a_segment_changes_the_setting(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_selected_tab_and_focused_control_draw_different_signals(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-signals");
         let shell = create_shell(cx, &config_path)?;
         let tokens = cx.read(|cx| shell.read(cx).tokens().clone());
@@ -436,13 +426,12 @@ fn test_ui_settings_toggle_settings_selected_tab_and_focused_control_draw_differ
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_stale_child_window_request_is_cancelled(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("stale-window");
         let shell = create_shell(cx, &config_path)?;
 
@@ -471,14 +460,13 @@ fn test_ui_settings_toggle_settings_stale_child_window_request_is_cancelled(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 8")]
 fn test_ui_settings_toggle_settings_teardown_closes_windows_and_releases_command_socket(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("teardown");
         let shell = create_shell(cx, &config_path)?;
 
@@ -513,13 +501,12 @@ fn test_ui_settings_toggle_settings_teardown_closes_windows_and_releases_command
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_open_default_apps_lists_five_categories_with_current_defaults(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("default-apps-list");
         let shell = create_shell(cx, &config_path)?;
 
@@ -556,13 +543,12 @@ fn test_ui_settings_open_default_apps_lists_five_categories_with_current_default
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_choose_default_app_sends_change_and_shows_confirmed_default(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("default-apps-change");
         let shell = create_shell(cx, &config_path)?;
         let backend = desktop_defaults();
@@ -601,13 +587,12 @@ fn test_ui_settings_choose_default_app_sends_change_and_shows_confirmed_default(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_choose_default_app_failed_change_shows_failure_and_keeps_old_default(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("default-apps-change-failed");
         let shell = create_shell(cx, &config_path)?;
         let backend = desktop_defaults().with_failing_changes();
@@ -635,13 +620,12 @@ fn test_ui_settings_choose_default_app_failed_change_shows_failure_and_keeps_old
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_open_default_apps_missing_gio_is_unavailable_without_command_output(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("default-apps-missing-gio");
         let shell = create_shell(cx, &config_path)?;
         let backend = desktop_defaults().with_missing_tool();
@@ -665,13 +649,12 @@ fn test_ui_settings_open_default_apps_missing_gio_is_unavailable_without_command
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_open_default_apps_offline_shell_starts_no_worker_and_is_unavailable(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("default-apps-offline");
         let shell = create_shell(cx, &config_path)?;
 
@@ -701,25 +684,23 @@ fn test_ui_settings_open_default_apps_offline_shell_starts_no_worker_and_is_unav
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_browse_sends_one_request_and_the_chosen_folder_fills_the_field(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-browse");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         let portal = file_chooser::fake::FakeBackend::default().with_reply(
             file_chooser::RESPONSE_CHOSEN,
             &["file:///srv/wall%20papers"],
         );
         let worker = connect_folder_chooser(&mut menu, &panel, portal.clone());
-        let folder = |cx: &mut gpui_kit::VisualTestContext| {
-            cx.read(|cx| panel.read(cx).slideshow_folder(cx))
-        };
+        let folder =
+            |cx: &mut gpui::VisualTestContext| cx.read(|cx| panel.read(cx).slideshow_folder(cx));
         assert_eq!(folder(&mut menu), "");
         click_control(&mut menu, "page-wallpaper")?;
         click_control(&mut menu, "wallpaper-mode-slideshow")?;
@@ -755,17 +736,16 @@ fn test_ui_settings_toggle_settings_browse_sends_one_request_and_the_chosen_fold
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_apply_slideshow_missing_folder_fails_when_the_worker_answers(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-slideshow-missing-folder");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         let portal = file_chooser::fake::FakeBackend::default().with_reply(
             file_chooser::RESPONSE_CHOSEN,
             &["file:///definitely/missing/rshell-slideshow"],
@@ -776,7 +756,7 @@ fn test_ui_settings_apply_slideshow_missing_folder_fails_when_the_worker_answers
         scroll_to_control(&mut menu, "browse-slideshow")?;
         click_control(&mut menu, "browse-slideshow")?;
         worker.answer_requests()?;
-        let status = |cx: &mut gpui_kit::VisualTestContext| {
+        let status = |cx: &mut gpui::VisualTestContext| {
             cx.read(|cx| {
                 let panel = panel.read(cx);
                 (panel.status.clone(), panel.pending)
@@ -821,20 +801,19 @@ fn test_ui_settings_apply_slideshow_missing_folder_fails_when_the_worker_answers
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_browse_click_outside_while_the_chooser_is_open_leaves_settings_open(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-browse-click");
         let shell = create_shell(cx, &config_path)?;
         let (handle, panel) = open_settings(cx, &shell)?;
         let system_menu = handle
             .downcast::<crate::ui::system_menu::SystemMenu>()
             .ok_or("Should hold the system menu")?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(handle, cx);
+        let mut menu = gpui::VisualTestContext::from_window(handle, cx);
         let portal = file_chooser::fake::FakeBackend::default().with_reply(
             file_chooser::RESPONSE_CHOSEN,
             &["file:///srv/wall%20papers"],
@@ -843,11 +822,11 @@ fn test_ui_settings_toggle_settings_browse_click_outside_while_the_chooser_is_op
         // A press on the click target that lies behind the menu, which is
         // where a click on the chooser's window lands while the target is
         // there.
-        let click_outside = |cx: &mut gpui_kit::VisualTestContext| {
+        let click_outside = |cx: &mut gpui::VisualTestContext| {
             cx.update(|_, cx| shell.update(cx, |shell, cx| shell.outside_click(handle, cx)));
             cx.run_until_parked();
         };
-        let closing = |cx: &mut gpui_kit::VisualTestContext| -> Result<bool> {
+        let closing = |cx: &mut gpui::VisualTestContext| -> Result<bool> {
             cx.read(|cx| {
                 Ok(shell.read(cx).system_menu_window.is_none()
                     || system_menu.read(cx)?.retracting())
@@ -888,13 +867,12 @@ fn test_ui_settings_toggle_settings_browse_click_outside_while_the_chooser_is_op
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_closing_settings_closes_the_open_chooser_and_fills_nothing_later(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-browse-close");
         let shell = create_shell(cx, &config_path)?;
         let portal = file_chooser::fake::FakeBackend::default().with_reply(
@@ -905,7 +883,7 @@ fn test_ui_settings_toggle_settings_closing_settings_closes_the_open_chooser_and
         // until the worker runs.
         let browse = |cx: &mut TestAppContext| -> Result<_> {
             let (handle, panel) = open_settings(cx, &shell)?;
-            let mut menu = gpui_kit::VisualTestContext::from_window(handle, cx);
+            let mut menu = gpui::VisualTestContext::from_window(handle, cx);
             let worker = connect_folder_chooser(&mut menu, &panel, portal.clone());
             click_control(&mut menu, "page-wallpaper")?;
             click_control(&mut menu, "wallpaper-mode-slideshow")?;
@@ -966,17 +944,16 @@ fn test_ui_settings_toggle_settings_closing_settings_closes_the_open_chooser_and
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_browse_without_a_portal_tells_the_person_to_type_the_path(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-browse-failed");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         let portal =
             file_chooser::fake::FakeBackend::default().with_failure(file_chooser::fake::NO_PORTAL);
         let worker = connect_folder_chooser(&mut menu, &panel, portal.clone());
@@ -1024,17 +1001,16 @@ fn test_ui_settings_toggle_settings_browse_without_a_portal_tells_the_person_to_
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_browse_offline_shell_starts_no_worker_and_shows_the_sentence(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-browse-offline");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         click_control(&mut menu, "page-wallpaper")?;
         click_control(&mut menu, "wallpaper-mode-slideshow")?;
         scroll_to_control(&mut menu, "browse-slideshow")?;
@@ -1066,30 +1042,29 @@ fn test_ui_settings_toggle_settings_browse_offline_shell_starts_no_worker_and_sh
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_scroll_wheel_yields_to_precise_input(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-wheel");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         click_control(&mut menu, "page-wallpaper")?;
         click_control(&mut menu, "wallpaper-mode-slideshow")?;
         menu.run_until_parked();
         let position = menu.read(|cx| panel.read(cx).scroll.bounds().center());
 
         // -- Exec & Check
-        menu.simulate_event(gpui_kit::ScrollEvent {
+        menu.simulate_event(gpui::ScrollEvent {
             position,
-            delta: gpui_kit::ScrollDelta::Lines(gpui_kit::point(0., -3.)),
+            delta: gpui::ScrollDelta::Lines(gpui::point(0., -3.)),
             ..Default::default()
         });
         assert!(menu.read(|cx| panel.read(cx).scroll.is_animating()));
-        menu.simulate_event(gpui_kit::ScrollEvent {
+        menu.simulate_event(gpui::ScrollEvent {
             position,
-            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-12.))),
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(-12.))),
             ..Default::default()
         });
         menu.read(|cx| {
@@ -1103,27 +1078,26 @@ fn test_ui_settings_scroll_wheel_yields_to_precise_input(cx: &mut TestAppContext
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_tab_scrolls_the_control_it_reaches_into_view(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-tab-scroll");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         click_control(&mut menu, "page-wallpaper")?;
         click_control(&mut menu, "wallpaper-mode-slideshow")?;
         // The page's viewport and how far its contents are scrolled.
-        let page = |cx: &mut gpui_kit::VisualTestContext| {
+        let page = |cx: &mut gpui::VisualTestContext| {
             cx.read(|cx| {
                 let scroll = &panel.read(cx).scroll;
                 (scroll.bounds(), scroll.offset().y)
             })
         };
-        let last = |cx: &mut gpui_kit::VisualTestContext| {
+        let last = |cx: &mut gpui::VisualTestContext| {
             cx.debug_bounds("apply-wallpaper")
                 .ok_or("Should draw Apply Wallpaper")
         };
@@ -1157,7 +1131,7 @@ fn test_ui_settings_toggle_settings_tab_scrolls_the_control_it_reaches_into_view
 
         // Shift+Tab back to the page's first control scrolls it into view
         // again, and the last control leaves.
-        let first = |cx: &mut gpui_kit::VisualTestContext| {
+        let first = |cx: &mut gpui::VisualTestContext| {
             cx.debug_bounds("wallpaper-mode-slideshow")
                 .ok_or("Should draw the Slideshow mode")
         };
@@ -1178,7 +1152,7 @@ fn test_ui_settings_toggle_settings_tab_scrolls_the_control_it_reaches_into_view
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_focused_droplet_draws_two_rings_and_other_controls_one(
     cx: &mut TestAppContext,
 ) {
@@ -1186,7 +1160,6 @@ fn test_ui_settings_toggle_settings_focused_droplet_draws_two_rings_and_other_co
         use crate::theme::controls::FocusShape;
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-focus-shapes");
         let shell = create_shell(cx, &config_path)?;
         let tokens = cx.read(|cx| shell.read(cx).tokens().clone());
@@ -1227,7 +1200,7 @@ fn test_ui_settings_toggle_settings_focused_droplet_draws_two_rings_and_other_co
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_settings_toggle_settings_night_light_failure_shows_a_sentence_and_logs_the_raw_error(
     cx: &mut TestAppContext,
 ) {
@@ -1235,17 +1208,16 @@ fn test_ui_settings_toggle_settings_night_light_failure_shows_a_sentence_and_log
         use crate::services::night_light::{State, Update};
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("settings-night-light");
         let shell = create_shell(cx, &config_path)?;
         let (menu, panel) = open_settings(cx, &shell)?;
-        let mut menu = gpui_kit::VisualTestContext::from_window(menu, cx);
+        let mut menu = gpui::VisualTestContext::from_window(menu, cx);
         click_control(&mut menu, "page-displays")?;
         assert!(menu.debug_bounds("settings-night-light-note").is_none());
         // What the worker reports when the service manager is not installed.
         let raw = crate::Failure::from(crate::Error::from(std::io::Error::from_raw_os_error(2)));
         assert!(raw.to_string().contains("os error 2"));
-        let recorded = |cx: &mut gpui_kit::VisualTestContext| {
+        let recorded = |cx: &mut gpui::VisualTestContext| {
             cx.read(|cx| {
                 shell
                     .read(cx)

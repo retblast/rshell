@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{App, Context, DisplayId};
+use gpui::{App, Context, DisplayId};
 use log::{debug, warn};
 
 use crate::domain::{Action, ActionResult, ShellState, WindowId, WorkspaceId};

@@ -2,7 +2,7 @@
 
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, Bounds, TestAppContext, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 
@@ -13,13 +13,12 @@ use super::support::{
 use crate::theme::Tokens;
 use crate::ui::{emerge, system_menu};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_emerge_finish_popup_removes_the_retracted_menu_after_its_last_frame(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("menu-close-after-frame");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| shell.update(cx, |shell, cx| shell.toggle_system_menu(None, cx)));
@@ -49,13 +48,12 @@ fn test_ui_emerge_finish_popup_removes_the_retracted_menu_after_its_last_frame(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_emerge_finish_popup_menu_reopened_before_its_removal_stays_open(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("menu-reopen-before-removal");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| shell.update(cx, |shell, cx| shell.toggle_system_menu(None, cx)));
@@ -91,16 +89,15 @@ fn test_ui_emerge_finish_popup_menu_reopened_before_its_removal_stays_open(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_emerge_panel_configured_larger_shrinks_surface_to_panel(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let panel = size(px(520.), px(440.));
         let window = cx.update(|cx| -> Result<_> {
             let mut options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    gpui_kit::point(px(240.), px(160.)),
+                    gpui::point(px(240.), px(160.)),
                     panel,
                 ))),
                 ..Default::default()
@@ -114,7 +111,7 @@ fn test_ui_emerge_panel_configured_larger_shrinks_surface_to_panel(cx: &mut Test
                 &Tokens::default(),
             )
             .without_blur();
-            let window = cx.open_window(options, |_, cx| {
+            let window = cx.open_window_sync(options, |_, cx| {
                 cx.new(|_| EmptyPanel {
                     motion,
                     tokens: Tokens::default(),
@@ -145,7 +142,7 @@ fn test_ui_emerge_panel_configured_larger_shrinks_surface_to_panel(cx: &mut Test
         })??;
         assert_eq!(
             region,
-            Some(Bounds::new(gpui_kit::point(px(32.), px(20.)), panel))
+            Some(Bounds::new(gpui::point(px(32.), px(20.)), panel))
         );
 
         Ok(())

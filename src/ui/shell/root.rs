@@ -18,7 +18,7 @@ use std::rc::Rc;
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, Bounds, Context, DisplayId, Entity, IntoElement, PlatformDisplay, Render,
     Subscription, Task, Window, WindowBackgroundAppearance, div, prelude::*,
 };
@@ -72,7 +72,7 @@ pub(in crate::ui) struct BarTarget {
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::ui) struct WallpaperOutput {
     pub(super) display_id: DisplayId,
-    pub(super) bounds: Bounds<gpui_kit::Pixels>,
+    pub(super) bounds: Bounds<gpui::Pixels>,
 }
 
 /// The rshell application root.
@@ -166,7 +166,7 @@ pub struct ShellApp {
     pub(in crate::ui) tray_menu_request: u64,
     pub(in crate::ui) tray_images: std::collections::BTreeMap<
         crate::services::tray_dock_state::TrayItemIdentity,
-        std::sync::Arc<gpui_kit::RenderImage>,
+        std::sync::Arc<gpui::RenderImage>,
     >,
     pub(in crate::ui) tray_worker: Option<crate::services::tray_worker::TrayWorker>,
 

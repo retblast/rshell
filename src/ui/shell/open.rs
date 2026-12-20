@@ -1,6 +1,6 @@
 //! Opens the shell: its entity and the bar surface.
 
-use gpui_kit::{AnyWindowHandle, App, Entity, prelude::*};
+use gpui::{AnyWindowHandle, App, Entity, prelude::*};
 use log::{error, info, warn};
 
 use crate::services::session::{Session, SessionConfig};
@@ -30,7 +30,7 @@ pub(super) fn open_bar_surface(entity: &Entity<ShellApp>, cx: &mut App) {
         .as_ref()
         .and_then(|target| target.monitor_name.clone());
 
-    match cx.open_window(options, move |_window, _cx| entity.clone()) {
+    match cx.open_window_sync(options, move |_window, _cx| entity.clone()) {
         Ok(handle) => {
             let handle = AnyWindowHandle::from(handle);
             entity.update(cx, |shell, _cx| {

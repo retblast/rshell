@@ -1,15 +1,14 @@
 //! Scenarios of the fonts the views draw with.
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 
 use super::support::{run_scenario, scenario_path};
 use crate::theme::materials;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_fonts_ui_font_lists_emoji_fallback_once_font_is_available(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let fallbacks = |cx: &mut TestAppContext| cx.update(|cx| materials::ui_font(cx).fallbacks);
         assert_eq!(fallbacks(cx), None);
 
@@ -24,7 +23,7 @@ fn test_ui_fonts_ui_font_lists_emoji_fallback_once_font_is_available(cx: &mut Te
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_fonts_load_emoji_fallback_needs_installed_family_or_readable_font_file(
     cx: &mut TestAppContext,
 ) {

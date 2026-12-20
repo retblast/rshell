@@ -1,6 +1,6 @@
 //! The overview panel.
 
-use gpui_kit::{
+use gpui::{
     Context, Entity, FocusHandle, IntoElement, Render, Subscription, Window, div, img, prelude::*,
     px,
 };
@@ -20,7 +20,7 @@ pub struct OverviewPanel {
     /// Where the list is scrolled to. The list brings the control that
     /// takes the keyboard into view.
     pub(in crate::ui) scroll: controls::PageScroll,
-    pub(in crate::ui) frame: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+    pub(in crate::ui) frame: Option<std::sync::Arc<gpui::RenderImage>>,
     pub(in crate::ui) motion: emerge::Emerge,
     pub(in crate::ui) preview: Option<WindowId>,
     pub(in crate::ui) preview_status: String,
@@ -202,7 +202,7 @@ impl OverviewPanel {
             .child(
                 div()
                     .truncate()
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(preview_title),
             )
             .child(
@@ -214,9 +214,9 @@ impl OverviewPanel {
                     .justify_center()
                     .when_some(self.frame.clone(), |pane, frame| {
                         pane.child(
-                            img(gpui_kit::ImageSource::Render(frame))
+                            img(gpui::ImageSource::Render(frame))
                                 .size_full()
-                                .object_fit(gpui_kit::ObjectFit::Contain),
+                                .object_fit(gpui::ObjectFit::Contain),
                         )
                     })
                     .when(self.frame.is_none(), |pane| {
@@ -236,7 +236,7 @@ impl OverviewPanel {
             .flex_col()
             .gap_3()
             .track_focus(&self.focus_handle)
-            .on_key_down(move |event: &gpui_kit::KeyDownEvent, window, cx| {
+            .on_key_down(move |event: &gpui::KeyDownEvent, window, cx| {
                 let popup = window.window_handle();
                 let handle = handle.clone();
                 match event.keystroke.key.as_str() {
@@ -270,7 +270,7 @@ impl OverviewPanel {
             })
             .child(
                 div()
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child("Overview"),
             )
             .child(

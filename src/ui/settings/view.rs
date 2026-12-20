@@ -1,9 +1,7 @@
 //! Settings pages and form state.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{
-    Context, Entity, Focusable, IntoElement, Render, Role, Window, div, prelude::*, px,
-};
+use crate::ui::icons::IconName;
+use gpui::{Context, Entity, Focusable, IntoElement, Render, Role, Window, div, prelude::*, px};
 use log::{error, warn};
 
 use super::default_apps_page::DefaultAppsPage;
@@ -45,13 +43,13 @@ pub(in crate::ui) struct SettingsPanel {
 
     /// The page link and its source row share one keyboard stop. Only one
     /// is in the tree at once, so returning restores focus to the source.
-    navigation_focus: gpui_kit::FocusHandle,
+    navigation_focus: gpui::FocusHandle,
 
-    static_path_state: Entity<gpui_kit::component::input::InputState>,
-    slideshow_folder_state: Entity<gpui_kit::component::input::InputState>,
-    interval_state: Entity<gpui_kit::component::input::InputState>,
-    accent_state: Entity<gpui_kit::component::input::InputState>,
-    bar_output_state: Entity<gpui_kit::component::input::InputState>,
+    static_path_state: Entity<crate::ui::text_input::InputState>,
+    slideshow_folder_state: Entity<crate::ui::text_input::InputState>,
+    interval_state: Entity<crate::ui::text_input::InputState>,
+    accent_state: Entity<crate::ui::text_input::InputState>,
+    bar_output_state: Entity<crate::ui::text_input::InputState>,
 
     /// The pending wallpaper fit.
     wallpaper_fit: crate::services::wallpaper::WallpaperFit,
@@ -97,25 +95,25 @@ pub(in crate::ui) struct SettingsPanel {
 impl SettingsPanel {
     pub fn new(
         shell: Entity<ShellApp>,
-        window: &mut gpui_kit::Window,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
         settings: crate::services::wallpaper::WallpaperSettings,
         config: crate::services::shell_config::ShellConfig,
     ) -> Self {
         let static_path_state = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
+            crate::ui::text_input::InputState::new(window, cx)
                 .default_value(settings.static_path.unwrap_or_default())
         });
         let slideshow_folder_state = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
+            crate::ui::text_input::InputState::new(window, cx)
                 .default_value(settings.slideshow_folder.unwrap_or_default())
         });
         let interval_state = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
+            crate::ui::text_input::InputState::new(window, cx)
                 .default_value(settings.interval_seconds.to_string())
         });
         let accent_state = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx).default_value(
+            crate::ui::text_input::InputState::new(window, cx).default_value(
                 config
                     .appearance
                     .accent
@@ -124,7 +122,7 @@ impl SettingsPanel {
             )
         });
         let bar_output_state = cx.new(|cx| {
-            gpui_kit::component::input::InputState::new(window, cx)
+            crate::ui::text_input::InputState::new(window, cx)
                 .default_value(config.shell.bar_output.clone().unwrap_or_default())
         });
         let mut night_light_mishap = None;
@@ -221,11 +219,7 @@ impl SettingsPanel {
     }
 
     /// Keep the menu's narrow column for the form or its list of pages.
-    fn page_list(
-        &self,
-        tokens: &Tokens,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    fn page_list(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let (_, ink, secondary) = materials::frost_palette(tokens);
         let mut list = div()
             .id("settings-pages")
@@ -294,11 +288,7 @@ impl SettingsPanel {
                         .items_center()
                         .gap_2()
                         .child(icon(symbol, ink))
-                        .child(
-                            div()
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                .child(name),
-                        )
+                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(name))
                         .child(
                             div()
                                 .flex_1()
@@ -602,15 +592,15 @@ impl Render for SettingsPanel {
 /// A text input in its paper field, which draws the input's keyboard focus:
 /// an accent border and the input's ring.
 fn text_field(
-    state: &Entity<gpui_kit::component::input::InputState>,
+    state: &Entity<crate::ui::text_input::InputState>,
     tokens: &Tokens,
     window: &Window,
-    cx: &gpui_kit::App,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+    cx: &gpui::App,
+) -> gpui::Stateful<gpui::Div> {
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
-    let id = gpui_kit::ElementId::View(state.entity_id());
+    let id = gpui::ElementId::View(state.entity_id());
     controls::field(id, focused, tokens).w_full().child(
-        gpui_kit::component::input::Input::new(state)
+        crate::ui::text_input::Input::new(state)
             .appearance(false)
             .w_full(),
     )
@@ -622,7 +612,7 @@ fn report_night_light(
     shell: &Entity<ShellApp>,
     mishap: Mishap,
     detail: &crate::Failure,
-    cx: &mut gpui_kit::App,
+    cx: &mut gpui::App,
 ) -> Mishap {
     let action = mishap.action();
     warn!("{action} failed: {detail}");
@@ -739,7 +729,7 @@ impl SettingsPanel {
 
     /// The text in the slideshow folder field.
     #[cfg(test)]
-    pub(in crate::ui) fn slideshow_folder(&self, cx: &gpui_kit::App) -> String {
+    pub(in crate::ui) fn slideshow_folder(&self, cx: &gpui::App) -> String {
         self.slideshow_folder_state.read(cx).value().to_string()
     }
 
@@ -1111,7 +1101,7 @@ impl SettingsPanel {
                 div()
                     .text_color(secondary)
                     .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child("Appearance"),
             )
             .child(toggle_row(
@@ -1170,7 +1160,7 @@ impl SettingsPanel {
                 div()
                     .text_color(secondary)
                     .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child("Materials"),
             )
             .child(self.tuning_row(Tuning::GlassOpacity, tokens, ink, secondary, cx))
@@ -1194,8 +1184,8 @@ impl SettingsPanel {
         &self,
         tuning: Tuning,
         tokens: &Tokens,
-        ink: gpui_kit::Rgba,
-        secondary: gpui_kit::Rgba,
+        ink: gpui::Rgba,
+        secondary: gpui::Rgba,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let knob = tuning.knob(&self.appearance);
@@ -1332,7 +1322,7 @@ impl SettingsPanel {
                     .flex_col()
                     .gap_2()
                     .child(
-                        div().text_color(ink).font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        div().text_color(ink).font_weight(gpui::FontWeight::SEMIBOLD)
                             .child("Bar output"),
                     )
                     .child(
@@ -1522,7 +1512,7 @@ impl SettingsPanel {
                 div()
                     .text_color(secondary)
                     .text_size(px(13.0))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child("Shell"),
             )
             .child(
@@ -1777,7 +1767,7 @@ impl Tuning {
 fn toggle_row(
     label: &str,
     value: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
     controls::projective_press(
@@ -1791,7 +1781,7 @@ fn output_choice(
     id: String,
     label: String,
     selected: bool,
-    on_click: impl Fn(&gpui_kit::ClickEvent, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
     let state = if selected {

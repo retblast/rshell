@@ -58,7 +58,7 @@ pub enum TrayResult {
 #[derive(Clone, Debug)]
 pub struct TrayItem {
     pub entry: TrayEntry,
-    pub image: Option<Arc<gpui_kit::RenderImage>>,
+    pub image: Option<Arc<gpui::RenderImage>>,
 }
 
 impl From<NotifierItem> for TrayItem {
@@ -67,7 +67,7 @@ impl From<NotifierItem> for TrayItem {
         let image = item
             .pixmap
             .and_then(|(width, height, bytes)| image::RgbaImage::from_raw(width, height, bytes))
-            .map(|pixels| Arc::new(gpui_kit::RenderImage::new(vec![image::Frame::new(pixels)])));
+            .map(|pixels| Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)])));
         Self { entry, image }
     }
 }

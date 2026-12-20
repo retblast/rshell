@@ -23,7 +23,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, Bounds, Context, DisplayId, Div, Entity, IntoElement, Pixels, Render,
     SharedString, Size, Stateful, Subscription, TextRun, Window, WindowBackgroundAppearance,
     WindowBounds, WindowOptions, WindowTextSystem, canvas, div, layer_shell, prelude::*, px, size,
@@ -123,7 +123,7 @@ struct Tooltip {
 
     /// The size of the card. The surface is larger by the rise on each side.
     card: Size<Pixels>,
-    surface_origin: gpui_kit::Point<Pixels>,
+    surface_origin: gpui::Point<Pixels>,
     light: materials::SurfaceLight,
     pointer: Option<(Rc<PassivePointer>, Subscription)>,
 
@@ -241,7 +241,7 @@ pub(in crate::ui) fn on_pointer<V: 'static>(
 
 /// A tooltip that says `label`, drawn by GPUI's `tooltip` inside the surface
 /// of a frost panel, which is large enough to show it whole.
-pub(in crate::ui) fn inline(label: String, tokens: &Tokens, cx: &mut App) -> gpui_kit::AnyView {
+pub(in crate::ui) fn inline(label: String, tokens: &Tokens, cx: &mut App) -> gpui::AnyView {
     let label = SharedString::from(label);
     let card = card_size(&label, tokens, None, cx);
     cx.new(|_| Inline {
@@ -410,7 +410,7 @@ impl ShellApp {
             focus: false,
             display_id: Some(anchor.display_id),
             window_background: WindowBackgroundAppearance::Transparent,
-            kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+            kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Overlay,
                 anchor: layer_shell::Anchor::TOP | layer_shell::Anchor::LEFT,
@@ -508,7 +508,7 @@ impl Anchor {
             self.edge + gap
         };
         Bounds::new(
-            gpui_kit::point(left.round() - rise, top.round() - rise),
+            gpui::point(left.round() - rise, top.round() - rise),
             size(card.width + rise * 2., card.height + rise * 2.),
         )
     }
@@ -592,7 +592,7 @@ impl Render for Tooltip {
         let rise = px(entrance.rise);
         if let Some((source, _)) = &self.pointer {
             let bounds = Bounds::new(
-                self.surface_origin + gpui_kit::point(rise, rise + px(pose.offset)),
+                self.surface_origin + gpui::point(rise, rise + px(pose.offset)),
                 self.card,
             );
             self.light
@@ -758,7 +758,7 @@ pub(in crate::ui) struct Drawn {
 #[cfg(test)]
 pub(in crate::ui) fn drawn(
     window: AnyWindowHandle,
-    cx: &mut gpui_kit::TestAppContext,
+    cx: &mut gpui::TestAppContext,
 ) -> core::result::Result<Drawn, Box<dyn std::error::Error>> {
     let tooltip = window.downcast::<Tooltip>().ok_or("Should be a tooltip")?;
     Ok(tooltip.update(cx, |tooltip, _, cx| {
@@ -768,7 +768,7 @@ pub(in crate::ui) fn drawn(
         let first = entrance.pose(0.);
         Drawn {
             label: tooltip.label.to_string(),
-            card: Bounds::new(gpui_kit::point(rise, rise), tooltip.card),
+            card: Bounds::new(gpui::point(rise, rise), tooltip.card),
             first_offset: first.offset,
             first_opacity: first.opacity,
             duration: entrance.duration,
@@ -808,7 +808,7 @@ mod tests {
         assert_eq!(
             surface,
             Bounds::new(
-                gpui_kit::point(px(610. - 4.), px(42. - 4.)),
+                gpui::point(px(610. - 4.), px(42. - 4.)),
                 size(px(68.), px(38.))
             )
         );

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{Bounds, Context, MouseButton, TestAppContext, prelude::*, px, size};
+use gpui::{Bounds, Context, MouseButton, TestAppContext, prelude::*, px, size};
 
 use super::support::{
     create_shell, move_pointer_away, open_bar, remove_scenario_files, rest_pointer_on,
@@ -11,13 +11,12 @@ use super::support::{
 use crate::ui::shell::ShellApp;
 use crate::ui::{bar, tooltip};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_tooltip_closes_the_moment_the_launcher_a_panel_or_the_overview_opens(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("tooltip-closes");
         let shell = create_shell(cx, &config_path)?;
         let bar = open_bar(cx, &shell)?;
@@ -74,13 +73,12 @@ fn test_ui_tooltip_closes_the_moment_the_launcher_a_panel_or_the_overview_opens(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_tooltip_second_tooltip_replaces_the_first_and_leaves_with_its_trigger(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("tooltip-replace");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| {
@@ -118,7 +116,7 @@ fn test_ui_tooltip_second_tooltip_replaces_the_first_and_leaves_with_its_trigger
         assert_eq!(
             drawn.card,
             Bounds::new(
-                gpui_kit::point(px(4.), px(4.)),
+                gpui::point(px(4.), px(4.)),
                 surface.size - size(px(8.), px(8.))
             )
         );
@@ -143,14 +141,14 @@ fn test_ui_tooltip_second_tooltip_replaces_the_first_and_leaves_with_its_trigger
         // trigger, and the bar's next frames do not bring it back.
         rest_pointer_on(cx, &shell, bar, "tooltip-trigger-network")?;
         let left = shown_tooltip(cx, &shell).ok_or("Should show the tooltip again")?;
-        let mut bar_cx = gpui_kit::VisualTestContext::from_window(bar, cx);
+        let mut bar_cx = gpui::VisualTestContext::from_window(bar, cx);
         let trigger = bar_cx
             .debug_bounds("tooltip-trigger-network")
             .ok_or("Should draw the trigger")?;
-        bar_cx.simulate_event(gpui_kit::MouseExitEvent {
+        bar_cx.simulate_event(gpui::MouseExitEvent {
             position: trigger.center(),
             pressed_button: None,
-            modifiers: gpui_kit::Modifiers::default(),
+            modifiers: gpui::Modifiers::default(),
         });
         cx.run_until_parked();
         assert!(!cx.windows().contains(&left));
@@ -169,14 +167,14 @@ fn test_ui_tooltip_second_tooltip_replaces_the_first_and_leaves_with_its_trigger
         // pointer stays on the trigger.
         rest_pointer_on(cx, &shell, bar, "tooltip-trigger-network")?;
         let pressed = shown_tooltip(cx, &shell).ok_or("Should show the tooltip again")?;
-        let mut bar_cx = gpui_kit::VisualTestContext::from_window(bar, cx);
+        let mut bar_cx = gpui::VisualTestContext::from_window(bar, cx);
         let trigger = bar_cx
             .debug_bounds("tooltip-trigger-network")
             .ok_or("Should draw the trigger")?;
         bar_cx.simulate_mouse_down(
             trigger.center(),
             MouseButton::Left,
-            gpui_kit::Modifiers::default(),
+            gpui::Modifiers::default(),
         );
         cx.run_until_parked();
         assert!(!cx.windows().contains(&pressed));
@@ -189,11 +187,10 @@ fn test_ui_tooltip_second_tooltip_replaces_the_first_and_leaves_with_its_trigger
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_tooltip_reduced_motion_crossfades_in_place(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("tooltip-reduced-motion");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| {
@@ -220,13 +217,12 @@ fn test_ui_tooltip_reduced_motion_crossfades_in_place(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_tooltip_closes_when_its_surface_draws_a_frame_without_its_control(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("tooltip-control-gone");
         let shell = create_shell(cx, &config_path)?;
         // The weather is on the bar only while there is a reading.
@@ -266,11 +262,11 @@ fn test_ui_tooltip_closes_when_its_surface_draws_a_frame_without_its_control(
         // The control comes back under the resting pointer and goes again
         // before the tooltip delay has passed: nothing opens.
         set_weather(cx, true);
-        let mut bar_cx = gpui_kit::VisualTestContext::from_window(bar, cx);
+        let mut bar_cx = gpui::VisualTestContext::from_window(bar, cx);
         let trigger = bar_cx
             .debug_bounds("tooltip-trigger-weather")
             .ok_or("Should draw the weather")?;
-        bar_cx.simulate_mouse_move(trigger.center(), None, gpui_kit::Modifiers::default());
+        bar_cx.simulate_mouse_move(trigger.center(), None, gpui::Modifiers::default());
         cx.run_until_parked();
         set_weather(cx, false);
         let delay = cx.read(|cx| shell.read(cx).tokens().motion.tooltip_delay);

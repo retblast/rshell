@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use gpui_kit::{
+use gpui::{
     App, Bounds, Context, DisplayChanges, DisplayEvent, DisplayId, PlatformDisplay, WindowBounds,
     WindowOptions, layer_shell, px, size,
 };
@@ -50,7 +50,7 @@ impl ShellApp {
             show: true,
             // The bar never takes keyboard focus, but it animates under the pointer.
             inactive_frame_interval: None,
-            kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+            kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: BAR_NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Top,
                 anchor: layer_shell::Anchor::TOP
@@ -129,7 +129,7 @@ impl ShellApp {
     pub(in crate::ui) fn logical_display_size(
         &self,
         display: &dyn PlatformDisplay,
-    ) -> gpui_kit::Size<gpui_kit::Pixels> {
+    ) -> gpui::Size<gpui::Pixels> {
         // Wayland's integer buffer scale is not the compositor's output scale.
         let uuid = display.uuid().ok();
         let route = self.output_router.outputs().find(|route| {

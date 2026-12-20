@@ -1,6 +1,6 @@
 //! Clipboard history: the page, and the panel that shows it on its own.
 
-use gpui_kit::{
+use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, Render, Role, Subscription, Window,
     div, prelude::*, px,
 };
@@ -59,27 +59,25 @@ impl Render for ClipboardHistoryWindow {
             .flex()
             .flex_col()
             .gap_3()
-            .on_key_down(
-                cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
-                    let key = event.keystroke.key.as_str();
-                    if key.eq_ignore_ascii_case("escape") {
-                        view.request_close(cx);
-                    } else if key.eq_ignore_ascii_case("tab") {
-                        // Tab reaches every entry and the button, as it does
-                        // in the system menu.
-                        if event.keystroke.modifiers.shift {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
+            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
+                let key = event.keystroke.key.as_str();
+                if key.eq_ignore_ascii_case("escape") {
+                    view.request_close(cx);
+                } else if key.eq_ignore_ascii_case("tab") {
+                    // Tab reaches every entry and the button, as it does
+                    // in the system menu.
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
                     }
-                }),
-            )
+                }
+            }))
             .child(
                 div()
                     .text_color(ink)
                     .text_size(px(18.0))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child("Clipboard History"),
             )
             .child(div().flex_1().min_h(px(0.)).child(self.page.clone()));

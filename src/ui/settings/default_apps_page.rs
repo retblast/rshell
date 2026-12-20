@@ -2,7 +2,7 @@
 
 use std::sync::mpsc::SyncSender;
 
-use gpui_kit::{Context, Entity, FontWeight, IntoElement, Render, Window, div, prelude::*, px};
+use gpui::{Context, Entity, FontWeight, IntoElement, Render, Window, div, prelude::*, px};
 use log::error;
 
 use crate::services::default_apps::{self, Category, Command, Reading, Update};
@@ -144,7 +144,7 @@ impl DefaultAppsPage {
     }
 
     /// What the page shows, one row per category.
-    pub(in crate::ui) fn rows(&self, cx: &gpui_kit::App) -> Vec<Row> {
+    pub(in crate::ui) fn rows(&self, cx: &gpui::App) -> Vec<Row> {
         let catalog = self.shell.read(cx).app_catalog();
         let name = |id: &str| {
             catalog

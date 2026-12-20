@@ -4,8 +4,8 @@ use std::rc::Rc;
 use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{
+use crate::ui::icons::IconName;
+use gpui::{
     Bounds, Context, Entity, IntoElement, Render, Subscription, Window, WindowBounds,
     WindowOptions, div, layer_shell, prelude::*, px, size,
 };
@@ -139,14 +139,14 @@ impl ShellApp {
             .or_else(|| cx.primary_display());
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                gpui_kit::point(px(0.), px(0.)),
+                gpui::point(px(0.), px(0.)),
                 card,
             ))),
             display_id,
             titlebar: None,
             focus: false,
             window_background: materials::glass_window_background(&self.tokens),
-            kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+            kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Overlay,
                 anchor: layer_shell::Anchor::TOP | layer_shell::Anchor::RIGHT,
@@ -169,7 +169,7 @@ impl ShellApp {
                     self.display_socket.as_ref(),
                     output,
                     Bounds::new(
-                        gpui_kit::point(output.width - px(TOAST_RIGHT) - card.width, px(TOAST_TOP)),
+                        gpui::point(output.width - px(TOAST_RIGHT) - card.width, px(TOAST_TOP)),
                         card,
                     ),
                     &self.tokens,
@@ -296,7 +296,7 @@ impl ToastView {
     /// The card's rectangle on the toast's surface, which is also the
     /// surface's input region.
     #[cfg(test)]
-    pub(in crate::ui) fn card(&self) -> Option<Bounds<gpui_kit::Pixels>> {
+    pub(in crate::ui) fn card(&self) -> Option<Bounds<gpui::Pixels>> {
         self.motion.input_region()
     }
 }
@@ -311,7 +311,7 @@ impl Render for ToastView {
         {
             let width = shell.logical_display_size(&*display).width;
             let card = Bounds::new(
-                gpui_kit::point(width - px(TOAST_RIGHT + TOAST_WIDTH), px(TOAST_TOP)),
+                gpui::point(width - px(TOAST_RIGHT + TOAST_WIDTH), px(TOAST_TOP)),
                 size(px(TOAST_WIDTH), px(toast_height(&toast.notice, &tokens))),
             );
             self.motion.follow_output_light(
@@ -328,7 +328,7 @@ impl Render for ToastView {
 }
 
 impl ToastView {
-    fn content(&self, tokens: &Tokens, cx: &Context<Self>) -> gpui_kit::Div {
+    fn content(&self, tokens: &Tokens, cx: &Context<Self>) -> gpui::Div {
         let shell = self.shell.read(cx);
         let (_, ink, muted) = materials::frost_palette(tokens);
         let card = div()
@@ -421,7 +421,7 @@ impl ToastView {
                         .child(
                             div()
                                 .text_size(px(15.))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .truncate()
                                 .child(summary),
                         )

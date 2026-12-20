@@ -3,27 +3,27 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui_kit::{Bounds, Context, Entity, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{Bounds, Context, Entity, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use crate::ui::emerge;
 use crate::ui::launcher::LauncherView;
 use crate::ui::osd::{Mishap, mishap};
 use crate::ui::shell::{DeferredWindowRequest, LAUNCHER_NAMESPACE, ShellApp, defer_window_open};
 
-fn launcher_size() -> gpui_kit::Size<gpui_kit::Pixels> {
+fn launcher_size() -> gpui::Size<gpui::Pixels> {
     size(px(534.), px(440.))
 }
 
 /// Meniscus §7.2. Keep the keyboard launcher near the top of the focused
 /// output. A launcher opened from the bar still emerges from its control.
-pub(super) fn launcher_card(output: gpui_kit::Size<gpui_kit::Pixels>) -> Bounds<gpui_kit::Pixels> {
+pub(super) fn launcher_card(output: gpui::Size<gpui::Pixels>) -> Bounds<gpui::Pixels> {
     let desired = launcher_size();
     let panel = size(
         desired.width.min(output.width * 0.94),
         desired.height.min(output.height * 0.80),
     );
     Bounds::new(
-        gpui_kit::point((output.width - panel.width) / 2., output.height * 0.12),
+        gpui::point((output.width - panel.width) / 2., output.height * 0.12),
         panel,
     )
 }
@@ -118,10 +118,10 @@ impl ShellApp {
         let shell_entity = cx.entity();
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                gpui_kit::point(px(240.), px(160.)),
+                gpui::point(px(240.), px(160.)),
                 launcher_size(),
             ))),
-            titlebar: Some(gpui_kit::TitlebarOptions {
+            titlebar: Some(gpui::TitlebarOptions {
                 title: Some(if windows_only { "Windows" } else { "Apps" }.into()),
                 ..Default::default()
             }),
@@ -240,7 +240,7 @@ mod tests {
         let card = launcher_card(size(px(1600.), px(1000.)));
 
         // -- Check
-        assert_eq!(card.origin, gpui_kit::point(px(533.), px(120.)));
+        assert_eq!(card.origin, gpui::point(px(533.), px(120.)));
         assert_eq!(card.size, size(px(534.), px(440.)));
         Ok(())
     }
@@ -251,7 +251,7 @@ mod tests {
         let card = launcher_card(size(px(500.), px(500.)));
 
         // -- Check
-        assert_eq!(card.origin, gpui_kit::point(px(15.), px(60.)));
+        assert_eq!(card.origin, gpui::point(px(15.), px(60.)));
         assert_eq!(card.size, size(px(470.), px(400.)));
         Ok(())
     }

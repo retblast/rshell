@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{App, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{App, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use crate::services::session::{Session, SessionConfig};
 use crate::ui::shell::{ShellApp, StartupRuntimes, StartupSettings};
@@ -14,8 +14,8 @@ use crate::ui::shell::{ShellApp, StartupRuntimes, StartupSettings};
 )]
 pub fn open_smoke_window(cx: &mut App, seconds: u64) {
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::centered(size(px(960.), px(120.)), cx)),
-        titlebar: Some(gpui_kit::TitlebarOptions {
+        window_bounds: Some(WindowBounds::centered(None, size(px(960.), px(120.)), cx)),
+        titlebar: Some(gpui::TitlebarOptions {
             title: Some("rshell".into()),
             ..Default::default()
         }),
@@ -43,7 +43,7 @@ pub fn open_smoke_window(cx: &mut App, seconds: u64) {
             }
         };
         cx.update(|cx| {
-            if let Err(error) = gpui_kit::open_window(options, cx, |_, cx| {
+            if let Err(error) = cx.open_window_sync(options, |_, cx| {
                 cx.new(|cx| ShellApp::new(cx, startup, session, runtimes))
             }) {
                 eprintln!("failed to open rshell window: {error:#}");

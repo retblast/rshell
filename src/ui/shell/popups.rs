@@ -1,6 +1,6 @@
 //! The popups: how one closes, its click target, and where a frost overlay sits and moves.
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, App, Bounds, Context, DisplayId, WindowBackgroundAppearance, WindowOptions,
     layer_shell, px, size,
 };
@@ -154,7 +154,7 @@ impl ShellApp {
         } else {
             (layer_shell::Anchor::empty(), None)
         };
-        options.kind = gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+        options.kind = gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
             namespace: namespace.to_owned(),
             layer: layer_shell::Layer::Overlay,
             anchor,
@@ -199,7 +199,7 @@ impl ShellApp {
                         .min((output.height - top - px(12.)).max(px(1.))),
                 );
                 let card = Bounds::new(
-                    gpui_kit::point(output.width - px(12.) - panel.width, top),
+                    gpui::point(output.width - px(12.) - panel.width, top),
                     panel,
                 );
                 emerge::Emerge::placed(

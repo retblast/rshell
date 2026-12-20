@@ -4,7 +4,6 @@ use gpui::{
     BorderStyle, Bounds, ContentMask, Corners, DevicePixels, Edges, Hsla, PlatformHeadlessRenderer,
     Point, ProjectiveLayer, ProjectivePass, Quad, Scene, Size,
 };
-use gpui_test_support as gpui;
 use gpui_wgpu::WgpuHeadlessRenderer;
 
 mod tests_projective_renderer {

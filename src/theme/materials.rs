@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui_kit::{
+use gpui::{
     Background, Bounds, Corners, Div, IntoElement, PathBuilder, Pixels, Point, RenderImage, Rgba,
     Role, Size, Stateful, Window, WindowBackgroundAppearance, canvas, div, linear_color_stop,
     linear_gradient, point, prelude::*, px,
@@ -35,29 +35,37 @@ pub const EMOJI_FONT_FAMILY: &str = "Noto Color Emoji";
 /// `ui_font` names only a fallback the text system has.
 pub struct EmojiFallback;
 
-impl gpui_kit::Global for EmojiFallback {}
+impl gpui::Global for EmojiFallback {}
 
 /// The font every shell surface draws its text in.
 ///
 /// It names `EMOJI_FONT_FAMILY` as a fallback once that family is available,
 /// so that an emoji the UI font lacks comes from the colour font, before the
 /// text system looks through the other installed fonts. GPUI keeps the
+/// Resolved interface font family stored at startup.
+pub struct UiFont(pub gpui::SharedString);
+
+impl gpui::Global for UiFont {}
+
 /// fallback only because the shell loads its own copy of the font
 /// (`emoji_font::fallback_copy`).
-pub fn ui_font(cx: &gpui_kit::App) -> gpui_kit::Font {
-    static FALLBACKS: std::sync::LazyLock<gpui_kit::FontFallbacks> =
-        std::sync::LazyLock::new(|| {
-            gpui_kit::FontFallbacks::from_fonts(vec![EMOJI_FONT_FAMILY.to_owned()])
-        });
-    let mut font = gpui_kit::font(gpui_kit::component::Theme::global(cx).font_family.clone());
+pub fn ui_font(cx: &gpui::App) -> gpui::Font {
+    static FALLBACKS: std::sync::LazyLock<gpui::FontFallbacks> = std::sync::LazyLock::new(|| {
+        gpui::FontFallbacks::from_fonts(vec![EMOJI_FONT_FAMILY.to_owned()])
+    });
+    let family = cx
+        .try_global::<UiFont>()
+        .map(|font| font.0.clone())
+        .unwrap_or_else(|| "sans-serif".into());
+    let mut font = gpui::font(family);
     font.features = tabular_numbers();
     font.fallbacks = cx.has_global::<EmojiFallback>().then(|| FALLBACKS.clone());
     font
 }
 
-pub fn tabular_numbers() -> gpui_kit::FontFeatures {
-    static FEATURES: std::sync::LazyLock<gpui_kit::FontFeatures> = std::sync::LazyLock::new(|| {
-        gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+pub fn tabular_numbers() -> gpui::FontFeatures {
+    static FEATURES: std::sync::LazyLock<gpui::FontFeatures> = std::sync::LazyLock::new(|| {
+        gpui::FontFeatures::new([(gpui::FontFeatureTag::expect_valid(*b"tnum"), 1)])
     });
     FEATURES.clone()
 }
@@ -162,10 +170,10 @@ pub fn paper_card(tokens: &Tokens) -> Div {
 /// Build a Utility control whose complete subtree is pressed by the shared
 /// projective surface wrapper.
 pub(crate) fn projective_control(
-    id: impl Into<gpui_kit::ElementId>,
+    id: impl Into<gpui::ElementId>,
     tokens: &Tokens,
     state: ControlState,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+) -> gpui::Stateful<gpui::Div> {
     let kind = MaterialType::Utility;
     let (background, edge, ink) = resolve_style(state, kind, tokens);
     let (hovered, _, _) = resolve_style(ControlState::Hovered, kind, tokens);
@@ -201,7 +209,7 @@ pub(crate) fn projective_control(
         .focusable()
         .tab_index(0)
         .when(selected, |control| {
-            control.font_weight(gpui_kit::FontWeight::BOLD)
+            control.font_weight(gpui::FontWeight::BOLD)
         })
         .when(state == ControlState::Disabled, |control| {
             control.bg(background)
@@ -677,7 +685,7 @@ pub(super) fn lit_edge(
     tokens: &Tokens,
     hover_only: bool,
     thumb: Option<ThumbLight>,
-    paint: impl Fn(Bounds<Pixels>, &SurfaceLight, f32, &mut Window, &mut gpui_kit::App) + 'static,
+    paint: impl Fn(Bounds<Pixels>, &SurfaceLight, f32, &mut Window, &mut gpui::App) + 'static,
 ) -> Stateful<Div> {
     let preferences = tokens.preferences();
     if preferences.high_contrast {
@@ -803,10 +811,7 @@ fn drawn_surface_rim(
     .size_full()
 }
 
-fn outline_points(
-    origin: gpui_kit::Point<Pixels>,
-    outline: &[[f32; 2]],
-) -> Vec<gpui_kit::Point<Pixels>> {
+fn outline_points(origin: gpui::Point<Pixels>, outline: &[[f32; 2]]) -> Vec<gpui::Point<Pixels>> {
     outline
         .iter()
         .map(|&[x, y]| origin + point(px(x), px(y)))
@@ -814,10 +819,10 @@ fn outline_points(
 }
 
 fn outline_path(
-    origin: gpui_kit::Point<Pixels>,
+    origin: gpui::Point<Pixels>,
     outline: &[[f32; 2]],
     mut path: PathBuilder,
-) -> gpui_kit::Result<gpui_kit::Path<Pixels>> {
+) -> gpui::Result<gpui::Path> {
     path.add_polygon(&outline_points(origin, outline), true);
     path.build()
 }
@@ -838,7 +843,7 @@ impl RimLight {
             return;
         }
         let inset = depth::inset(outline, width);
-        let mut paths: [Option<gpui_kit::Path<Pixels>>; LEVELS] = std::array::from_fn(|_| None);
+        let mut builders: [Option<PathBuilder>; LEVELS] = std::array::from_fn(|_| None);
         let point_at =
             |a: [f32; 2], b: [f32; 2], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         for (index, &a) in outline.iter().enumerate() {
@@ -863,17 +868,14 @@ impl RimLight {
                     inner(from),
                 ];
                 let polygon = polygon.map(|[x, y]| self.origin + point(px(x), px(y)));
-                // Every strip is already a quad. Avoid a general polygon
-                // tessellation pass for each light level on every frame.
-                let [a, b, c, d] = polygon;
-                let path = paths[level - 1].get_or_insert_with(|| gpui_kit::Path::new(a));
-                let fill = point(0., 1.);
-                path.push_triangle((a, b, c), (fill, fill, fill));
-                path.push_triangle((a, c, d), (fill, fill, fill));
+                let builder = builders[level - 1].get_or_insert_with(PathBuilder::fill);
+                builder.add_polygon(&polygon, true);
             }
         }
-        for (index, path) in paths.into_iter().enumerate() {
-            if let Some(path) = path {
+        for (index, builder) in builders.into_iter().enumerate() {
+            if let Some(builder) = builder
+                && let Ok(path) = builder.build()
+            {
                 window.paint_path(
                     path,
                     Rgba {
@@ -888,7 +890,7 @@ impl RimLight {
 
 fn paint_tint(
     window: &mut Window,
-    origin: gpui_kit::Point<Pixels>,
+    origin: gpui::Point<Pixels>,
     outline: &[[f32; 2]],
     tint: Rgba,
     band: Option<f32>,
@@ -921,7 +923,7 @@ pub fn rimmed(
     edge_band: Option<f32>,
     refraction: Option<Arc<RenderImage>>,
     content: impl IntoElement,
-) -> gpui_kit::Div {
+) -> gpui::Div {
     let (dark, light) = match (edge_band, light) {
         (Some(_), Some(light)) => {
             let (dark, light) = soften_rim((dark, light));
@@ -1016,7 +1018,7 @@ impl CursorHalo {
             window,
             Bounds::new(
                 origin + point(px(card.left), px(card.top)),
-                gpui_kit::size(px(card.width), px(card.height)),
+                gpui::size(px(card.width), px(card.height)),
             ),
             card.radius,
             position,
@@ -1045,7 +1047,7 @@ pub(super) fn paint_soft_light(
     }
     let light = Background::radial_light(color, position, [reach[0] / width, reach[1] / height]);
     let corner = radius.min(width.min(height) / 2.);
-    window.paint_quad(gpui_kit::fill(bounds, light).corner_radii(px(corner)));
+    window.paint_quad(gpui::fill(bounds, light).corner_radii(px(corner)));
 }
 
 /// The depth of one frost card: its two-stage shadow, its tint, its inner
@@ -1099,7 +1101,7 @@ impl FrostDepth {
         window: &mut Window,
         press: Option<Rc<Cell<controls::PressVisual>>>,
         refraction: Option<Arc<RenderImage>>,
-        cx: &mut gpui_kit::Context<V>,
+        cx: &mut gpui::Context<V>,
     ) -> impl IntoElement + use<V> {
         let (card, surface) = geometry;
         let frost = tokens.meniscus().frost;
@@ -1177,7 +1179,7 @@ impl FrostDepth {
                             &direction,
                             Bounds::new(
                                 bounds.origin + point(px(card.left), px(card.top)),
-                                gpui_kit::size(px(card.width), px(card.height)),
+                                gpui::size(px(card.width), px(card.height)),
                             ),
                             position,
                             light_travel,
@@ -1227,7 +1229,7 @@ impl FrostDepth {
         surface: Size<Pixels>,
         shadow: Shadow,
         window: &mut Window,
-        cx: &mut gpui_kit::Context<V>,
+        cx: &mut gpui::Context<V>,
     ) -> Option<Arc<RenderImage>> {
         let (wide, tall) = (f32::from(surface.width), f32::from(surface.height));
         let room = card.left > 0.
@@ -1298,7 +1300,7 @@ impl FrostDepth {
 }
 
 /// Use the same corner radius for the frost panel and its compositor blur.
-pub fn set_frost_backdrop(window: &mut gpui_kit::Window, tokens: &Tokens) {
+pub fn set_frost_backdrop(window: &mut gpui::Window, tokens: &Tokens) {
     window.set_client_corner_radii(px(radius(MaterialType::Frost, tokens)).into());
     window.set_background_appearance(glass_window_background(tokens));
 }
@@ -1330,7 +1332,7 @@ mod tests {
     fn test_theme_materials_thumb_aim_follows_the_moving_thumb() -> Result<()> {
         // -- Setup & Fixtures
         let center = point(px(110.), px(30.));
-        let bounds = Bounds::centered_at(center, gpui_kit::size(px(18.), px(18.)));
+        let bounds = Bounds::centered_at(center, gpui::size(px(18.), px(18.)));
 
         // -- Exec & Check
         for (offset, expected) in [

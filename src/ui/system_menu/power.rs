@@ -1,6 +1,6 @@
 //! Logind actions on the Power page.
 
-use gpui_kit::{Context, div, prelude::*};
+use gpui::{Context, div, prelude::*};
 
 use crate::services::power_actions::{self, Action, Capabilities, Capability};
 use crate::theme::{ControlState, Tokens, controls, materials};
@@ -85,7 +85,7 @@ impl SystemMenu {
         &self,
         tokens: &Tokens,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::Div {
+    ) -> gpui::Div {
         let (_, _, secondary) = materials::frost_palette(tokens);
         let power = &self.power_actions;
         let busy = power.checking || power.executing;

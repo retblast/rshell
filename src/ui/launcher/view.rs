@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{
+use gpui::{
     App, Context, Entity, FocusHandle, Focusable, IntoElement, MouseButton, Role, Subscription,
     Task, Window, div, prelude::*, px,
 };
@@ -17,10 +17,10 @@ use crate::ui::shell::{LAUNCHER_NAMESPACE, ShellApp};
 pub struct LauncherView {
     shell: Entity<ShellApp>,
     pub(in crate::ui) motion: emerge::Emerge,
-    pub(in crate::ui) search: Entity<gpui_kit::component::input::InputState>,
+    pub(in crate::ui) search: Entity<crate::ui::text_input::InputState>,
     pub(in crate::ui) query: String,
     pub(in crate::ui) selected_id: Option<String>,
-    scroll: gpui_kit::UniformListScrollHandle,
+    scroll: gpui::UniformListScrollHandle,
     wheel: controls::PageScroll,
     supplemental: Vec<LauncherItem>,
     plugins: Vec<Plugin>,
@@ -124,7 +124,7 @@ enum LauncherKey {
 }
 
 impl LauncherKey {
-    fn from_keystroke(keystroke: &gpui_kit::Keystroke) -> Option<Self> {
+    fn from_keystroke(keystroke: &gpui::Keystroke) -> Option<Self> {
         match keystroke.key.to_ascii_lowercase().as_str() {
             "down" | "arrowdown" => Some(Self::Down),
             "up" | "arrowup" => Some(Self::Up),
@@ -159,12 +159,12 @@ pub(in crate::ui) fn next_selection_index(current: usize, len: usize, delta: isi
 impl LauncherView {
     pub(in crate::ui) fn new(
         shell: Entity<ShellApp>,
-        window: &mut gpui_kit::Window,
+        window: &mut gpui::Window,
         cx: &mut Context<Self>,
         motion: emerge::Emerge,
         windows_only: bool,
     ) -> Self {
-        let search = cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx));
+        let search = cx.new(|cx| crate::ui::text_input::InputState::new(window, cx));
         search.update(cx, |state, cx| {
             let placeholder = if windows_only {
                 "Search open windows"
@@ -176,7 +176,7 @@ impl LauncherView {
         });
         cx.subscribe(
             &search,
-            |view, state, _event: &gpui_kit::component::input::InputEvent, cx| {
+            |view, state, _event: &crate::ui::text_input::InputEvent, cx| {
                 let query = state.read(cx).value().to_string();
                 view.set_query(query, cx);
             },
@@ -199,7 +199,7 @@ impl LauncherView {
             })
         };
 
-        let scroll = gpui_kit::UniformListScrollHandle::new();
+        let scroll = gpui::UniformListScrollHandle::new();
         Self {
             shell,
             motion,
@@ -229,7 +229,7 @@ impl LauncherView {
         self.query = query;
         self.selected_id = None;
         self.wheel.cancel();
-        self.scroll.scroll_to_item(0, gpui_kit::ScrollStrategy::Top);
+        self.scroll.scroll_to_item(0, gpui::ScrollStrategy::Top);
         self.start_searches(cx);
         cx.notify();
     }
@@ -251,7 +251,7 @@ impl LauncherView {
     fn backspace_in_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |state, cx| state.focus(window, cx));
         let query = self.search.read(cx).focus_handle(cx);
-        query.dispatch_action(&gpui_kit::component::input::Backspace, window, cx);
+        query.dispatch_action(&crate::ui::text_input::Backspace, window, cx);
     }
 
     fn start_searches(&mut self, cx: &mut Context<Self>) {
@@ -366,7 +366,7 @@ impl LauncherView {
         cx.notify();
     }
 
-    pub(in crate::ui) fn matching_items(&self, cx: &gpui_kit::App) -> Vec<LauncherItem> {
+    pub(in crate::ui) fn matching_items(&self, cx: &gpui::App) -> Vec<LauncherItem> {
         let query = self.query.trim();
         if self.windows_only || query.starts_with("windows:") {
             return self.matching_windows(query.strip_prefix("windows:").unwrap_or(query), cx);
@@ -484,7 +484,7 @@ impl LauncherView {
         self.selected_id = Some(item.id.clone());
         self.wheel.cancel();
         self.scroll
-            .scroll_to_item(row, gpui_kit::ScrollStrategy::Nearest);
+            .scroll_to_item(row, gpui::ScrollStrategy::Nearest);
         let query = self.search.read(cx).focus_handle(cx);
         self.rows.resize(items.len(), &query, window, cx);
         if focus && let Some(handle) = self.rows.handles.get(row) {
@@ -516,7 +516,7 @@ impl LauncherView {
                 });
             }
             LauncherAction::Copy(value) => {
-                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(value));
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(value));
                 self.shell.update(cx, |shell, cx| {
                     shell.osd.show("Result copied");
                     cx.notify();
@@ -613,12 +613,12 @@ impl LauncherView {
     }
 }
 
-impl gpui_kit::Render for LauncherView {
+impl gpui::Render for LauncherView {
     fn render(
         &mut self,
-        window: &mut gpui_kit::Window,
-        cx: &mut gpui_kit::Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+        window: &mut gpui::Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
         let tokens = self
             .shell
             .read(cx)
@@ -645,7 +645,7 @@ impl gpui_kit::Render for LauncherView {
         let shell = self.shell.clone();
         let launcher = cx.weak_entity();
         let pins = self.shell.read(cx).shell_config.shell.dock_pins.clone();
-        let list = gpui_kit::uniform_list("launcher-list", total, move |range, _, _| {
+        let list = gpui::uniform_list("launcher-list", total, move |range, _, _| {
             range
                 .map(|index| {
                     let item = &items[index];
@@ -665,12 +665,11 @@ impl gpui_kit::Render for LauncherView {
                     };
                     let pin_shell = shell.clone();
                     let pinned = pin_id.as_ref().is_some_and(|id| pins.contains(id));
-                    let on_launch =
-                        move |_: &gpui_kit::ClickEvent, _: &mut Window, cx: &mut App| {
-                            let _ = activate.update(cx, |view, cx| {
-                                view.activate(action.clone(), name.clone(), cx)
-                            });
-                        };
+                    let on_launch = move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
+                        let _ = activate.update(cx, |view, cx| {
+                            view.activate(action.clone(), name.clone(), cx)
+                        });
+                    };
 
                     // The row's stand-in for an icon: the first letter of
                     // its name on a paper tile.
@@ -703,9 +702,9 @@ impl gpui_kit::Render for LauncherView {
                     // An entry without an icon gets the tile, and so does one
                     // whose icon file cannot be read or decoded.
                     let icon = match item.icon_path.clone() {
-                        Some(path) => gpui_kit::img(gpui_kit::ImageSource::from(path))
+                        Some(path) => gpui::img(gpui::ImageSource::from(path))
                             .size(px(28.0))
-                            .object_fit(gpui_kit::ObjectFit::Contain)
+                            .object_fit(gpui::ObjectFit::Contain)
                             .with_fallback(letter_tile)
                             .into_any_element(),
                         None => letter_tile(),
@@ -795,7 +794,7 @@ impl gpui_kit::Render for LauncherView {
         } else {
             "No matching results"
         };
-        let field_id = gpui_kit::ElementId::View(self.search.entity_id());
+        let field_id = gpui::ElementId::View(self.search.entity_id());
         let content = div()
             .size_full()
             .font(materials::ui_font(cx))
@@ -808,10 +807,10 @@ impl gpui_kit::Render for LauncherView {
                     .min_h(px(34.))
                     .shadow_sm()
                     .child(
-                        gpui_kit::component::input::Input::new(&self.search)
+                        crate::ui::text_input::Input::new(&self.search)
                             .appearance(false)
                             .prefix(
-                                gpui_kit::svg()
+                                gpui::svg()
                                     .path("icons/search.svg")
                                     .size(px(14.))
                                     .text_color(secondary),
@@ -894,7 +893,7 @@ mod tests {
     {
         // -- Setup & Fixtures
         let key = |text: &'static str| -> Result<Option<LauncherKey>> {
-            let keystroke = gpui_kit::Keystroke::parse(text)?;
+            let keystroke = gpui::Keystroke::parse(text)?;
             Ok(LauncherKey::from_keystroke(&keystroke))
         };
 
@@ -908,7 +907,7 @@ mod tests {
         // A key types only when it carries a character, and Space never
         // does: it activates a row.
         assert_eq!(key("a")?, None);
-        let typed = |key: &str, text: &str| gpui_kit::Keystroke {
+        let typed = |key: &str, text: &str| gpui::Keystroke {
             key: key.to_owned(),
             key_char: Some(text.to_owned()),
             ..Default::default()

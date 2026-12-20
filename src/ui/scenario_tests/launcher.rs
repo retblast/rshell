@@ -5,7 +5,7 @@ type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{Focusable, TestAppContext, prelude::*};
+use gpui::{Focusable, TestAppContext, prelude::*};
 
 use super::support::{
     create_shell, list_applications, open_launcher, press_key, remove_scenario_files, run_scenario,
@@ -13,7 +13,7 @@ use super::support::{
 };
 use crate::services::app_launcher::LauncherCommand;
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 11")]
 fn test_ui_launcher_row_whose_icon_cannot_load_shows_the_letter_tile(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
@@ -21,7 +21,6 @@ fn test_ui_launcher_row_whose_icon_cannot_load_shows_the_letter_tile(cx: &mut Te
         use crate::services::desktop_entry::parse_desktop_file;
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("launcher-letter");
         let shell = create_shell(cx, &config_path)?;
         let icon_path = config_path.with_extension("png");
@@ -51,7 +50,7 @@ fn test_ui_launcher_row_whose_icon_cannot_load_shows_the_letter_tile(cx: &mut Te
             loop {
                 cx.update(|cx| launcher.update(cx, |_, window, _| window.refresh()))?;
                 cx.run_until_parked();
-                let mut launcher_cx = gpui_kit::VisualTestContext::from_window(launcher, cx);
+                let mut launcher_cx = gpui::VisualTestContext::from_window(launcher, cx);
                 if launcher_cx.debug_bounds("launcher-letter-tile").is_some() {
                     return Ok(true);
                 }
@@ -79,21 +78,20 @@ fn test_ui_launcher_row_whose_icon_cannot_load_shows_the_letter_tile(cx: &mut Te
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_launcher_tab_reaches_the_last_row_and_enter_launches_it(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("launcher-tab");
         let shell = create_shell(cx, &config_path)?;
         let (launcher, view, launches, _results) =
             open_launcher(cx, &shell, &["Alpha", "Beta", "Gamma"])?;
-        let mut launcher = gpui_kit::VisualTestContext::from_window(launcher, cx);
-        let focused_row = |cx: &mut gpui_kit::VisualTestContext| {
+        let mut launcher = gpui::VisualTestContext::from_window(launcher, cx);
+        let focused_row = |cx: &mut gpui::VisualTestContext| {
             cx.update(|window, cx| view.read(cx).rows.focused(window))
         };
         let selected =
-            |cx: &mut gpui_kit::VisualTestContext| cx.read(|cx| view.read(cx).selected_id.clone());
+            |cx: &mut gpui::VisualTestContext| cx.read(|cx| view.read(cx).selected_id.clone());
 
         // -- Exec & Check
         // The query has the keyboard when the launcher opens, and Tab goes
@@ -138,17 +136,16 @@ fn test_ui_launcher_tab_reaches_the_last_row_and_enter_launches_it(cx: &mut Test
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_launcher_typing_after_opening_filters_without_a_click(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("launcher-typing");
         let shell = create_shell(cx, &config_path)?;
         let (launcher, view, launches, _results) =
             open_launcher(cx, &shell, &["Alpha", "Beta", "Gamma"])?;
-        let mut launcher = gpui_kit::VisualTestContext::from_window(launcher, cx);
-        let listed = |cx: &mut gpui_kit::VisualTestContext| {
+        let mut launcher = gpui::VisualTestContext::from_window(launcher, cx);
+        let listed = |cx: &mut gpui::VisualTestContext| {
             cx.read(|cx| {
                 let view = view.read(cx);
                 view.matching_items(cx)
@@ -178,7 +175,7 @@ fn test_ui_launcher_typing_after_opening_filters_without_a_click(cx: &mut TestAp
         let handle = launcher.window_handle();
         launcher.dispatch_keystroke(
             handle,
-            gpui_kit::Keystroke {
+            gpui::Keystroke {
                 key: "t".to_owned(),
                 key_char: Some("t".to_owned()),
                 ..Default::default()
@@ -200,13 +197,12 @@ fn test_ui_launcher_typing_after_opening_filters_without_a_click(cx: &mut TestAp
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_launcher_window_mode_filters_and_skips_the_current_window(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         use crate::domain::{Window, WindowId};
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("launcher-windows");
         let shell = create_shell(cx, &config_path)?;
         let editor = WindowId::new("editor");
@@ -234,8 +230,8 @@ fn test_ui_launcher_window_mode_filters_and_skips_the_current_window(cx: &mut Te
         });
         let window = window.ok_or("Should open the window switcher")?;
         let view = view.ok_or("Should create the launcher view")?;
-        let mut launcher = gpui_kit::VisualTestContext::from_window(window, cx);
-        let listed = |cx: &mut gpui_kit::VisualTestContext| {
+        let mut launcher = gpui::VisualTestContext::from_window(window, cx);
+        let listed = |cx: &mut gpui::VisualTestContext| {
             cx.read(|cx| {
                 view.read(cx)
                     .matching_items(cx)
@@ -274,26 +270,24 @@ fn test_ui_launcher_window_mode_filters_and_skips_the_current_window(cx: &mut Te
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_launcher_shrinking_list_passes_the_keyboard_on_and_every_key_still_works(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("launcher-list-shrinks");
         let shell = create_shell(cx, &config_path)?;
         let (launcher, view, _launches, _results) =
             open_launcher(cx, &shell, &["Alpha", "Beta", "Gamma"])?;
-        let mut launcher = gpui_kit::VisualTestContext::from_window(launcher, cx);
-        let focused_row = |cx: &mut gpui_kit::VisualTestContext| {
+        let mut launcher = gpui::VisualTestContext::from_window(launcher, cx);
+        let focused_row = |cx: &mut gpui::VisualTestContext| {
             cx.update(|window, cx| view.read(cx).rows.focused(window))
         };
         let selected =
-            |cx: &mut gpui_kit::VisualTestContext| cx.read(|cx| view.read(cx).selected_id.clone());
-        let query =
-            |cx: &mut gpui_kit::VisualTestContext| cx.read(|cx| view.read(cx).query.clone());
-        let on_query = |cx: &mut gpui_kit::VisualTestContext| {
+            |cx: &mut gpui::VisualTestContext| cx.read(|cx| view.read(cx).selected_id.clone());
+        let query = |cx: &mut gpui::VisualTestContext| cx.read(|cx| view.read(cx).query.clone());
+        let on_query = |cx: &mut gpui::VisualTestContext| {
             cx.update(|window, cx| {
                 let search = view.read(cx).search.read(cx).focus_handle(cx);
                 search.is_focused(window)
@@ -319,7 +313,7 @@ fn test_ui_launcher_shrinking_list_passes_the_keyboard_on_and_every_key_still_wo
         let handle = launcher.window_handle();
         launcher.dispatch_keystroke(
             handle,
-            gpui_kit::Keystroke {
+            gpui::Keystroke {
                 key: "b".to_owned(),
                 key_char: Some("b".to_owned()),
                 ..Default::default()
@@ -354,24 +348,22 @@ fn test_ui_launcher_shrinking_list_passes_the_keyboard_on_and_every_key_still_wo
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_launcher_backspace_on_a_row_edits_the_query_also_after_the_list_shrank(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("launcher-backspace");
         let shell = create_shell(cx, &config_path)?;
         let (launcher, view, _launches, _results) =
             open_launcher(cx, &shell, &["Alpha", "Alto", "Beta"])?;
-        let mut launcher = gpui_kit::VisualTestContext::from_window(launcher, cx);
-        let focused_row = |cx: &mut gpui_kit::VisualTestContext| {
+        let mut launcher = gpui::VisualTestContext::from_window(launcher, cx);
+        let focused_row = |cx: &mut gpui::VisualTestContext| {
             cx.update(|window, cx| view.read(cx).rows.focused(window))
         };
-        let query =
-            |cx: &mut gpui_kit::VisualTestContext| cx.read(|cx| view.read(cx).query.clone());
-        let listed = |cx: &mut gpui_kit::VisualTestContext| {
+        let query = |cx: &mut gpui::VisualTestContext| cx.read(|cx| view.read(cx).query.clone());
+        let listed = |cx: &mut gpui::VisualTestContext| {
             cx.read(|cx| {
                 let view = view.read(cx);
                 view.matching_items(cx)

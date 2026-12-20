@@ -465,7 +465,7 @@ mod tests {
     use super::*;
     use crate::services::test_log::{Logged, logged_during};
     use crate::theme::materials::EMOJI_FONT_FAMILY;
-    use gpui_kit::{FontFallbacks, FontWeight, TextRun, TextSystem, WindowTextSystem, font, px};
+    use gpui::{FontFallbacks, FontWeight, TextRun, TextSystem, WindowTextSystem, font, px};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -971,7 +971,7 @@ mod tests {
         text_system: &Arc<TextSystem>,
         weight: u16,
         emoji: char,
-    ) -> Result<gpui_kit::ShapedGlyph> {
+    ) -> Result<gpui::ShapedGlyph> {
         let mut font = font(UI_FAMILY);
         font.weight = FontWeight(f32::from(weight));
         font.fallbacks = Some(FontFallbacks::from_fonts(vec![
@@ -981,7 +981,7 @@ mod tests {
         let run = TextRun {
             len: text.len(),
             font,
-            color: gpui_kit::black(),
+            color: gpui::black(),
             background_color: None,
             underline: None,
             strikethrough: None,

@@ -2,14 +2,11 @@
 
 use std::path::PathBuf;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{
+use crate::ui::icons::IconName;
+use crate::ui::text_input::{Input, InputState};
+use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, Render, Window,
-    WindowBounds, WindowOptions,
-    component::input::{Input, InputState},
-    div,
-    prelude::*,
-    px, size,
+    WindowBounds, WindowOptions, div, prelude::*, px, size,
 };
 
 use log::warn;
@@ -69,7 +66,7 @@ pub(crate) fn open(
     cx: &mut App,
 ) -> Result<()> {
     let bounds = Bounds::centered(None, size(px(560.), px(440.)), cx);
-    cx.open_window(
+    cx.open_window_sync(
         WindowOptions {
             app_id: Some("rshell-greeter".into()),
             window_bounds: Some(WindowBounds::Fullscreen(bounds)),
@@ -232,10 +229,9 @@ impl Render for Greeter {
                 input
             });
             let focus = input.read(cx).focus_handle(cx).is_focused(window);
-            let field =
-                controls::field(gpui_kit::ElementId::View(input.entity_id()), focus, &tokens)
-                    .w_full()
-                    .child(Input::new(input).appearance(false).w_full());
+            let field = controls::field(gpui::ElementId::View(input.entity_id()), focus, &tokens)
+                .w_full()
+                .child(Input::new(input).appearance(false).w_full());
             panel = panel.child(div().child(prompt.clone())).child(field).child(
                 controls::droplet_button(
                     "greeter-submit",
@@ -266,23 +262,21 @@ impl Render for Greeter {
             .justify_center()
             .p_8()
             .bg(materials::to_rgba(tokens.fallbacks.glass))
-            .on_key_down(
-                cx.listener(|view, event: &gpui_kit::KeyDownEvent, window, cx| {
-                    match event.keystroke.key.as_str() {
-                        "tab" => {
-                            if event.keystroke.modifiers.shift {
-                                window.focus_prev(cx);
-                            } else {
-                                window.focus_next(cx);
-                            }
-                            cx.stop_propagation();
+            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
+                match event.keystroke.key.as_str() {
+                    "tab" => {
+                        if event.keystroke.modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
                         }
-                        "enter" if view.prompt.is_some() => view.submit(cx),
-                        "enter" if view.answer.is_none() => view.begin(cx),
-                        _ => {}
+                        cx.stop_propagation();
                     }
-                }),
-            )
+                    "enter" if view.prompt.is_some() => view.submit(cx),
+                    "enter" if view.answer.is_none() => view.begin(cx),
+                    _ => {}
+                }
+            }))
             .child(panel)
     }
 }

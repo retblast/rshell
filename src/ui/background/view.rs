@@ -1,10 +1,10 @@
 //! The wallpaper surface.
 
-use gpui_kit::{Context, IntoElement, Render, Window, div, img, prelude::*, px, size};
+use gpui::{Context, IntoElement, Render, Window, div, img, prelude::*, px, size};
 
 /// Noninteractive background surface for wallpaper rendering.
 pub struct BackgroundSurface {
-    render_image: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+    render_image: Option<std::sync::Arc<gpui::RenderImage>>,
     image_size: Option<(u32, u32)>,
     fit: crate::services::wallpaper::WallpaperFit,
 }
@@ -12,7 +12,7 @@ pub struct BackgroundSurface {
 impl BackgroundSurface {
     pub fn set_render_image(
         &mut self,
-        render_image: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+        render_image: Option<std::sync::Arc<gpui::RenderImage>>,
         image_size: Option<(u32, u32)>,
     ) {
         self.render_image = render_image;
@@ -24,7 +24,7 @@ impl BackgroundSurface {
     }
 
     pub fn new_from_render_image(
-        render_image: Option<std::sync::Arc<gpui_kit::RenderImage>>,
+        render_image: Option<std::sync::Arc<gpui::RenderImage>>,
         image_size: Option<(u32, u32)>,
         fit: crate::services::wallpaper::WallpaperFit,
     ) -> Self {
@@ -62,13 +62,13 @@ impl Render for BackgroundSurface {
                 .relative()
                 .overflow_hidden()
                 .child(
-                    img(gpui_kit::ImageSource::Render(image.clone()))
+                    img(gpui::ImageSource::Render(image.clone()))
                         .absolute()
                         .left(-overscan.width / 2.)
                         .top(-overscan.height / 2.)
                         .w(fitted.width + overscan.width)
                         .h(fitted.height + overscan.height)
-                        .object_fit(gpui_kit::ObjectFit::Fill),
+                        .object_fit(gpui::ObjectFit::Fill),
                 ),
         )
     }
@@ -76,9 +76,9 @@ impl Render for BackgroundSurface {
 
 /// How much larger than its clip a wallpaper is drawn on each axis.
 pub(in crate::ui) fn wallpaper_overscan(
-    fitted: gpui_kit::Size<gpui_kit::Pixels>,
-    image: gpui_kit::Size<gpui_kit::Pixels>,
-) -> gpui_kit::Size<gpui_kit::Pixels> {
+    fitted: gpui::Size<gpui::Pixels>,
+    image: gpui::Size<gpui::Pixels>,
+) -> gpui::Size<gpui::Pixels> {
     let [width, height] = crate::services::wallpaper::wallpaper_overscan(
         [fitted.width.into(), fitted.height.into()],
         [image.width.into(), image.height.into()],
@@ -88,9 +88,9 @@ pub(in crate::ui) fn wallpaper_overscan(
 
 pub(in crate::ui) fn wallpaper_size(
     fit: crate::services::wallpaper::WallpaperFit,
-    viewport: gpui_kit::Size<gpui_kit::Pixels>,
-    image: gpui_kit::Size<gpui_kit::Pixels>,
-) -> gpui_kit::Size<gpui_kit::Pixels> {
+    viewport: gpui::Size<gpui::Pixels>,
+    image: gpui::Size<gpui::Pixels>,
+) -> gpui::Size<gpui::Pixels> {
     let [width, height] = fit.drawn_size(
         [viewport.width.into(), viewport.height.into()],
         [image.width.into(), image.height.into()],

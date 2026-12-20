@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui_kit::{
+use gpui::{
     Bounds, Context, WindowBackgroundAppearance, WindowBounds, WindowOptions, prelude::*, px, size,
 };
 
@@ -81,10 +81,10 @@ impl ShellApp {
         let display_id = self.focused_display_id(cx);
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                gpui_kit::point(px(100.), px(100.)),
+                gpui::point(px(100.), px(100.)),
                 size(px(640.), px(360.)),
             ))),
-            titlebar: Some(gpui_kit::TitlebarOptions {
+            titlebar: Some(gpui::TitlebarOptions {
                 title: Some("Overview".into()),
                 ..Default::default()
             }),

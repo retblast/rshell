@@ -1,6 +1,6 @@
 //! Requests from the command socket.
 
-use gpui_kit::Context;
+use gpui::Context;
 
 use crate::ui::shell::ShellApp;
 use crate::ui::system_menu::MenuEntry;

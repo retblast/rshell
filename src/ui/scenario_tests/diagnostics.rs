@@ -1,16 +1,15 @@
 //! Scenarios of Diagnostics.
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 
 use super::support::{create_shell, remove_scenario_files, run_scenario, scenario_path};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_diagnostics_report_brightness_for_correct_output(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         use crate::services::diagnostics::Availability;
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let shell = create_shell(cx, &scenario_path("output-brightness"))?;
 
         // -- Exec & Check
@@ -54,7 +53,7 @@ fn test_ui_diagnostics_report_brightness_for_correct_output(cx: &mut TestAppCont
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_diagnostics_report_failed_worker_start_is_unavailable_with_reason(
     cx: &mut TestAppContext,
 ) {
@@ -62,7 +61,6 @@ fn test_ui_diagnostics_report_failed_worker_start_is_unavailable_with_reason(
         use crate::services::diagnostics::{Availability, Worker};
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("worker-start-failed");
         let shell = create_shell(cx, &config_path)?;
         // Each worker with the Diagnostics row of the feature it serves.
@@ -127,13 +125,12 @@ fn test_ui_diagnostics_report_failed_worker_start_is_unavailable_with_reason(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_diagnostics_refresh_keeps_last_report_while_worker_is_busy(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         use crate::services::diagnostics::RuntimeStatus;
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let path = scenario_path("busy-notifications");
         let shell = create_shell(cx, &path)?;
         let status = cx.read(|cx| shell.read(cx).notification_status.clone());

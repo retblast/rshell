@@ -43,7 +43,7 @@ enum WorkItem {
 /// A decoded wallpaper image ready for display.
 #[derive(Clone, Debug)]
 pub struct DecodedWallpaper {
-    pub render_image: std::sync::Arc<gpui_kit::RenderImage>,
+    pub render_image: std::sync::Arc<gpui::RenderImage>,
     pub width: u32,
     pub height: u32,
     pub accent: Option<crate::theme::Color>,
@@ -117,7 +117,7 @@ impl RefractionBackdrop {
         size: [u32; 2],
         scale: f32,
         optics: [f32; 4],
-    ) -> Option<std::sync::Arc<gpui_kit::RenderImage>> {
+    ) -> Option<std::sync::Arc<gpui::RenderImage>> {
         let [width, height] = size;
         let [band, shift, opacity, detail] = optics;
         // Do not draw a sharp wallpaper behind another client. Fall back to
@@ -211,7 +211,7 @@ impl RefractionBackdrop {
                 }
             }
         }
-        Some(std::sync::Arc::new(gpui_kit::RenderImage::new(vec![
+        Some(std::sync::Arc::new(gpui::RenderImage::new(vec![
             image::Frame::new(image),
         ])))
     }
@@ -587,9 +587,7 @@ fn prepare_wallpaper(mut pixels: image::RgbaImage) -> crate::Result<DecodedWallp
         pixel.0.swap(0, 2);
     }
     Ok(DecodedWallpaper {
-        render_image: std::sync::Arc::new(gpui_kit::RenderImage::new(vec![image::Frame::new(
-            pixels,
-        )])),
+        render_image: std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)])),
         width,
         height,
         accent,

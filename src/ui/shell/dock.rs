@@ -1,6 +1,6 @@
 //! The dock's applications and their pins.
 
-use gpui_kit::Context;
+use gpui::Context;
 
 use crate::domain::WindowId;
 use crate::ui::osd::Mishap;

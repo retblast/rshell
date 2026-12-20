@@ -3,7 +3,7 @@
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
-use gpui_kit::{
+use gpui::{
     App, AppContext, Bounds, Context, Entity, Global, Pixels, Point, Subscription, Task, Window,
     point, px,
 };

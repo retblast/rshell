@@ -7,19 +7,20 @@ description = "A personal GPUI desktop shell for Hyprland"
 publish = false
 
 [dependencies]
-accesskit = "=0.24.1"
+accesskit = "=0.25.2"
 zbus = { version = "5.19", features = ["blocking-api"] }
 async-channel = "=2.5.0"
 async-fs = "=2.2.0"
 async-io = "=2.6.0"
 async-lock = "=3.5.0"
-async-process = "=2.5.0"
+async-process = "=2.6.0"
 futures-lite = "=2.6.1"
 url = "=2.5.8"
 chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
 derive_more = { version = "=2.1.1", default-features = false, features = ["display", "from"] }
 env_logger = { version = "=0.11.12", default-features = false, features = ["auto-color", "humantime"] }
-gpui-kit = "=0.9.0"
+gpui = { git = "https://github.com/retblast/gpui.git", rev = "b37fc55f730140782da80f042f6d2e32c59fd405" }
+gpui_platform = { git = "https://github.com/retblast/gpui.git", rev = "b37fc55f730140782da80f042f6d2e32c59fd405" }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 log = "=0.4.35"
 rustix = { version = "=1.1.6", features = ["event", "fs", "net", "process"] }
@@ -54,9 +55,5 @@ unwrap_used = "deny"
 wrong_self_convention = "deny"
 
 [dev-dependencies]
-gpui-test-support = { package = "gpui-pre", version = "=0.3.11", features = ["test-support"] }
-gpui-wgpu = { package = "gpui-pre-wgpu", version = "=0.3.11", features = ["test-support"] }
-
-[patch.crates-io]
-gpui-pre = { path = "vendor/gpui-pre" }
-gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
+gpui = { git = "https://github.com/retblast/gpui.git", rev = "b37fc55f730140782da80f042f6d2e32c59fd405", features = ["test-support"] }
+gpui-wgpu = { package = "gpui_renderer_wgpu", git = "https://github.com/retblast/gpui.git", rev = "b37fc55f730140782da80f042f6d2e32c59fd405", features = ["test-support"] }

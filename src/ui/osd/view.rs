@@ -19,8 +19,8 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{
+use crate::ui::icons::IconName;
+use gpui::{
     AnyWindowHandle, App, Bounds, Context, Entity, IntoElement, Pixels, Render, SharedString, Size,
     Subscription, TextRun, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
     WindowTextSystem, div, layer_shell, prelude::*, px, size,
@@ -262,14 +262,14 @@ impl ShellApp {
         );
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                gpui_kit::point(px(0.), px(0.)),
+                gpui::point(px(0.), px(0.)),
                 layout.surface,
             ))),
             display_id: self.bar_target.as_ref().map(|target| target.display_id),
             titlebar: None,
             focus: false,
             window_background: WindowBackgroundAppearance::Transparent,
-            kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+            kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Overlay,
                 anchor: layer_shell::Anchor::TOP,
@@ -496,7 +496,7 @@ impl Render for Pill {
         {
             let width = shell.logical_display_size(&*display).width;
             let card = Bounds::new(
-                gpui_kit::point(
+                gpui::point(
                     (width - surface.width) / 2. + pill.left(),
                     px(bar::BAR_HEIGHT + pose.offset) + pill.top(),
                 ),
@@ -652,7 +652,7 @@ impl Layout {
         Self {
             surface: size(px(pill + 2. * side), px(osd.gap + osd.height + room.bottom)),
             pill: Bounds::new(
-                gpui_kit::point(px(side), px(osd.gap)),
+                gpui::point(px(side), px(osd.gap)),
                 size(px(pill), px(osd.height)),
             ),
         }
@@ -677,7 +677,7 @@ impl Layout {
             self.card()
                 .outline()
                 .into_iter()
-                .map(|[x, y]| gpui_kit::point(px(x), px(y)))
+                .map(|[x, y]| gpui::point(px(x), px(y)))
                 .collect(),
         )
     }
@@ -738,7 +738,7 @@ pub(in crate::ui) struct Drawn {
 #[cfg(test)]
 pub(in crate::ui) fn drawn(
     window: AnyWindowHandle,
-    cx: &mut gpui_kit::TestAppContext,
+    cx: &mut gpui::TestAppContext,
 ) -> core::result::Result<Drawn, Box<dyn std::error::Error>> {
     let pill = window.downcast::<Pill>().ok_or("Should be the OSD pill")?;
     Ok(pill.update(cx, |pill, _, cx| {

@@ -6,7 +6,7 @@ use std::{
     os::unix::net::UnixStream,
 };
 
-use gpui_kit::{Pixels, Point};
+use gpui::{Pixels, Point};
 use log::warn;
 use uuid::Uuid;
 use wayland_client::{

@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui_kit::{Context, div, prelude::*, px};
+use gpui::{Context, div, prelude::*, px};
 
 use crate::services::screen_capture::{self, Target, Tools};
 use crate::theme::{ControlState, Tokens, controls, materials};
@@ -228,7 +228,7 @@ impl SystemMenu {
         page: &CapturePage,
         tokens: &Tokens,
         cx: &Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    ) -> gpui::Stateful<gpui::Div> {
         let (_, _, secondary) = materials::frost_palette(tokens);
         let shell = self.shell.read(cx);
         let list = div()
@@ -437,7 +437,7 @@ impl SystemMenu {
         target: impl Fn() -> Target + 'static,
         tokens: &Tokens,
         cx: &Context<Self>,
-    ) -> impl gpui_kit::IntoElement {
+    ) -> impl gpui::IntoElement {
         controls::projective_press(
             controls::projective_ghost(id, tokens, ControlState::Resting)
                 .aria_label(label.clone())

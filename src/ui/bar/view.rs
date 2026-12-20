@@ -12,8 +12,8 @@
 
 use std::time::Duration;
 
-use gpui_kit::assets::IconName;
-use gpui_kit::{
+use crate::ui::icons::IconName;
+use gpui::{
     Animation, AnimationExt, Bounds, Context, Div, FontWeight, IntoElement, SharedString, TextRun,
     Window, div, point, prelude::*, px, size,
 };
@@ -40,7 +40,7 @@ pub const CHIP_HEIGHT: f32 = 28.0;
 pub const BODY_SIZE: f32 = 13.0;
 
 /// The desktop reference uses larger symbols on the bar than inside a menu.
-pub(in crate::ui) fn bar_icon(name: IconName, ink: gpui_kit::Rgba) -> gpui_kit::Svg {
+pub(in crate::ui) fn bar_icon(name: IconName, ink: gpui::Rgba) -> gpui::Svg {
     system_menu::icon(name, ink).size(px(18.))
 }
 
@@ -50,7 +50,7 @@ pub(in crate::ui) fn bar_icon(name: IconName, ink: gpui_kit::Rgba) -> gpui_kit::
 pub(in crate::ui) fn bar_face(
     selected: bool,
     tokens: &Tokens,
-) -> (gpui_kit::Rgba, gpui_kit::Rgba, gpui_kit::Rgba) {
+) -> (gpui::Rgba, gpui::Rgba, gpui::Rgba) {
     let high_contrast = tokens.preferences().high_contrast;
     let state = if high_contrast && selected {
         ControlState::Selected
@@ -61,7 +61,7 @@ pub(in crate::ui) fn bar_face(
     if high_contrast {
         return (fill, edge.unwrap_or(fill), ink);
     }
-    let clear = gpui_kit::Rgba { a: 0., ..fill };
+    let clear = gpui::Rgba { a: 0., ..fill };
     if selected {
         (fill, clear, ink)
     } else {
@@ -145,7 +145,7 @@ pub fn render(
     let bar = shell.bar_light.track(
         div()
             .id("bar-light-input")
-            .role(gpui_kit::Role::Toolbar)
+            .role(gpui::Role::Toolbar)
             .aria_label("Top bar")
             .a11y_synthetic_children(move |tree| {
                 let (text, urgent) = notice.unwrap_or_default();
@@ -278,7 +278,7 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         shell.request_workspace(id);
         cx.notify();
     });
-    let on_key = cx.listener(move |shell, event: &gpui_kit::KeyDownEvent, _, cx| {
+    let on_key = cx.listener(move |shell, event: &gpui::KeyDownEvent, _, cx| {
         let key = event.keystroke.key.as_str();
         if key == "enter" || key == " " || key == "space" {
             shell.request_workspace(id);
@@ -316,7 +316,7 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
     .on_click(on_click)
     .on_key_down(on_key)
     .when_some(chip.gaming, |chip, number| {
-        chip.role(gpui_kit::Role::Button)
+        chip.role(gpui::Role::Button)
             .aria_label(format!("Gaming over workspace {number}"))
             .child(controls::press_content(
                 bar_icon(IconName::Joystick, text),
@@ -608,7 +608,7 @@ pub fn format_date(
 /// Wait for the next minute and sample local time on the background executor.
 pub async fn sample_next_minute(
     clock: chrono::DateTime<chrono::Local>,
-    executor: &gpui_kit::BackgroundExecutor,
+    executor: &gpui::BackgroundExecutor,
 ) -> chrono::DateTime<chrono::Local> {
     executor.timer(seconds_until_next_minute(clock)).await;
     executor.spawn(async { chrono::Local::now() }).await

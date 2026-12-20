@@ -46,7 +46,14 @@
                 !(type == "directory" && (name == "target" || name == ".direnv" || name == "result"));
             };
             strictDeps = true;
-            cargoLock.lockFile = ./Cargo.lock;
+            cargoLock = {
+              lockFile = ./Cargo.lock;
+              outputHashes = {
+                "gpui-0.3.0" = "sha256-aFnqnze9NtZ7CP+puetXVfFvXTrwwWPlK1pwwHnsOAQ=";
+                "zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
+                "wasm_thread-0.3.3" = "sha256-+lRLCIk0S6Y5ORYjDKsYYHia2FtoSoh+rWkQh7mnPBE=";
+              };
+            };
             # GPUI UI tests inspect bounds recorded only with debug assertions.
             checkType = "debug";
             preCheck = ''

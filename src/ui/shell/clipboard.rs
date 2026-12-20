@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use gpui_kit::{Bounds, Context, Entity, WindowBounds, WindowOptions, prelude::*, px, size};
+use gpui::{Bounds, Context, Entity, WindowBounds, WindowOptions, prelude::*, px, size};
 
 use crate::ui::clipboard::{ClipboardHistoryView, ClipboardHistoryWindow};
 use crate::ui::emerge;
@@ -126,10 +126,10 @@ impl ShellApp {
         let shell_entity = cx.entity();
         let mut options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                gpui_kit::point(px(240.), px(160.)),
+                gpui::point(px(240.), px(160.)),
                 size(px(440.), px(380.)),
             ))),
-            titlebar: Some(gpui_kit::TitlebarOptions {
+            titlebar: Some(gpui::TitlebarOptions {
                 title: Some("Clipboard History".into()),
                 ..Default::default()
             }),
@@ -234,7 +234,7 @@ impl ShellApp {
         else {
             return false;
         };
-        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text));
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
         self.osd.show("Clipboard entry copied");
         cx.notify();
         true

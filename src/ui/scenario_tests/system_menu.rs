@@ -2,7 +2,7 @@
 
 type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, Bounds, MouseButton, TestAppContext, WindowOptions, prelude::*, px, size,
 };
 
@@ -15,11 +15,10 @@ use crate::theme::Tokens;
 use crate::ui::shell::ShellApp;
 use crate::ui::{emerge, system_menu};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_system_menu_keyboard_commands_switch_pages_in_the_same_window(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("keyboard-menu");
         let shell = create_shell(cx, &config_path)?;
 
@@ -57,13 +56,12 @@ fn test_ui_system_menu_keyboard_commands_switch_pages_in_the_same_window(cx: &mu
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_system_menu_toggle_system_menu_settings_and_information_share_menu_and_survive_reopening(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("external-popup-close");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| shell.update(cx, |_, cx| ShellApp::observe_popup_closes(cx)));
@@ -106,13 +104,12 @@ fn test_ui_system_menu_toggle_system_menu_settings_and_information_share_menu_an
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_system_menu_toggle_system_menu_pages_and_clipboard_history_stay_on_the_menu_surface(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("menu-pages");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| {
@@ -166,14 +163,13 @@ fn test_ui_system_menu_toggle_system_menu_pages_and_clipboard_history_stay_on_th
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 9")]
 fn test_ui_system_menu_toggle_system_menu_notification_history_survives_close_and_reopen(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("notifications");
         let shell = create_shell(cx, &config_path)?;
         let id = NotificationId::new("scenario-app", 1);
@@ -244,20 +240,19 @@ fn test_ui_system_menu_toggle_system_menu_notification_history_survives_close_an
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_system_menu_toggle_system_menu_from_the_bar_keeps_a_continuous_edge_and_shadow_room(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("menu-depth");
         let shell = create_shell(cx, &config_path)?;
         connect_with_windows(cx, &shell, &[]);
         // A control toward the right end of a bar on the 1920 px test output.
-        let button = Bounds::new(gpui_kit::point(px(1500.), px(4.)), size(px(32.), px(28.)));
+        let button = Bounds::new(gpui::point(px(1500.), px(4.)), size(px(32.), px(28.)));
         let bar = cx.update(|cx| -> Result<_> {
-            let bar = cx.open_window(WindowOptions::default(), |_, cx| cx.new(|_| BlankPane))?;
+            let bar = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| BlankPane))?;
             Ok(AnyWindowHandle::from(bar))
         })?;
 
@@ -300,13 +295,13 @@ fn test_ui_system_menu_toggle_system_menu_from_the_bar_keeps_a_continuous_edge_a
         // Only the card takes input.
         assert_eq!(
             region,
-            Some(Bounds::new(gpui_kit::point(px(32.), px(16.)), card))
+            Some(Bounds::new(gpui::point(px(32.), px(16.)), card))
         );
         assert_eq!(tip, None, "The anchored menu keeps its continuous edge");
 
         // Primary shortcuts share one row. The header and footer stay
         // outside it and every primary action fits before scrolling.
-        let mut home = gpui_kit::VisualTestContext::from_window(handle, cx);
+        let mut home = gpui::VisualTestContext::from_window(handle, cx);
         let mut bounds = |id: &'static str| {
             home.debug_bounds(id)
                 .ok_or_else(|| format!("Should show {id}"))
@@ -338,21 +333,21 @@ fn test_ui_system_menu_toggle_system_menu_from_the_bar_keeps_a_continuous_edge_a
 
         // A press on the card keeps the menu open. A press in the room for
         // the shadow closes it, as a press outside the surface does.
-        let mut menu_cx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        let mut menu_cx = gpui::VisualTestContext::from_window(handle, cx);
         menu_cx.simulate_click(
-            gpui_kit::point(px(32. + 6.), px(16. + 6.)),
-            gpui_kit::Modifiers::default(),
+            gpui::point(px(32. + 6.), px(16. + 6.)),
+            gpui::Modifiers::default(),
         );
         cx.run_until_parked();
         assert_eq!(
             cx.read(|cx| shell.read(cx).system_menu_window),
             Some(handle)
         );
-        let mut menu_cx = gpui_kit::VisualTestContext::from_window(handle, cx);
+        let mut menu_cx = gpui::VisualTestContext::from_window(handle, cx);
         menu_cx.simulate_mouse_down(
-            gpui_kit::point(px(10.), surface.size.height - px(10.)),
+            gpui::point(px(10.), surface.size.height - px(10.)),
             MouseButton::Left,
-            gpui_kit::Modifiers::default(),
+            gpui::Modifiers::default(),
         );
         cx.run_until_parked();
         assert_eq!(cx.read(|cx| shell.read(cx).system_menu_window), None);

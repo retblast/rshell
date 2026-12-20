@@ -1,6 +1,6 @@
 //! Brightness, volume, media, and Keep Awake.
 
-use gpui_kit::Context;
+use gpui::Context;
 
 use crate::ui::osd::Mishap;
 use crate::ui::shell::ShellApp;

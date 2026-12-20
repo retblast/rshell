@@ -25,21 +25,17 @@ pub struct CapturedFrame {
     pub dropped_frames: u64,
 }
 
-pub(crate) fn frame_to_render_image(frame: &CapturedFrame) -> Result<Arc<gpui_kit::RenderImage>> {
+pub(crate) fn frame_to_render_image(frame: &CapturedFrame) -> Result<Arc<gpui::RenderImage>> {
     let image = captured_pixels(frame)?;
-    Ok(Arc::new(gpui_kit::RenderImage::new(vec![Frame::new(
-        image,
-    )])))
+    Ok(Arc::new(gpui::RenderImage::new(vec![Frame::new(image)])))
 }
 
-pub(crate) fn frame_to_thumbnail(frame: &CapturedFrame) -> Result<Arc<gpui_kit::RenderImage>> {
+pub(crate) fn frame_to_thumbnail(frame: &CapturedFrame) -> Result<Arc<gpui::RenderImage>> {
     let image = captured_pixels(frame)?;
     let image = image::DynamicImage::ImageRgba8(image)
         .thumbnail(256, 160)
         .into_rgba8();
-    Ok(Arc::new(gpui_kit::RenderImage::new(vec![Frame::new(
-        image,
-    )])))
+    Ok(Arc::new(gpui::RenderImage::new(vec![Frame::new(image)])))
 }
 
 pub(super) fn frame_to_png(frame: &CapturedFrame) -> Result<Vec<u8>> {

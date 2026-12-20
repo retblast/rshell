@@ -1,6 +1,6 @@
 //! Meniscus Emerge for frost panels.
 
-use gpui_kit::{
+use gpui::{
     AnimationExt, AnyElement, AnyWindowHandle, Bounds, ClickEvent, Context, DisplayId, Div, Edges,
     IntoElement, PathBuilder, Pixels, Point, Render, Size, SpringAnimation, SpringConfig, Stateful,
     Window, WindowBounds, WindowKind, WindowOptions, canvas, div, layer_shell::Anchor, point,
@@ -52,7 +52,7 @@ impl Timing {
 
 /// The container of a frost panel's content, with frost's font and ink.
 /// [`Emerge::panel`] draws the frost itself behind it.
-pub(in crate::ui) fn frost_surface(tokens: &Tokens, cx: &gpui_kit::App) -> Div {
+pub(in crate::ui) fn frost_surface(tokens: &Tokens, cx: &gpui::App) -> Div {
     let (_, ink, _) = materials::frost_palette(tokens);
     div()
         .size_full()
@@ -81,7 +81,7 @@ fn shadow_room(tokens: &Tokens) -> Edges<Pixels> {
 /// and the output on it. A shell without a display socket, such as a shell
 /// built for a test, has nothing to blur.
 fn blur_output(
-    display: &dyn gpui_kit::PlatformDisplay,
+    display: &dyn gpui::PlatformDisplay,
     socket: Option<&DisplaySocket>,
 ) -> Option<(DisplaySocket, uuid::Uuid)> {
     socket.cloned().zip(display.uuid().ok())
@@ -181,7 +181,7 @@ impl OverlayAnchor {
     pub fn from_bar(
         button: Bounds<Pixels>,
         window: &Window,
-        app: &gpui_kit::App,
+        app: &gpui::App,
         shell: &crate::ui::shell::ShellApp,
     ) -> Option<Self> {
         let mut anchor = Self::new(button, window, app, shell)?;
@@ -194,7 +194,7 @@ impl OverlayAnchor {
     pub fn new(
         button: Bounds<Pixels>,
         window: &Window,
-        app: &gpui_kit::App,
+        app: &gpui::App,
         shell: &crate::ui::shell::ShellApp,
     ) -> Option<Self> {
         let display = window.display(app)?;
@@ -246,7 +246,7 @@ impl PanelBlur {
 fn projected_mask(
     mask: &BlurMask,
     center: Point<Pixels>,
-    transform: gpui_kit::ProjectiveTransform,
+    transform: gpui::ProjectiveTransform,
 ) -> BlurMask {
     let BlurMask::Outline(points) = mask else {
         return BlurMask::Empty;
@@ -276,7 +276,7 @@ pub(in crate::ui) fn retract<V: EmergeView + 'static>(
     window: Option<AnyWindowHandle>,
     toggle: bool,
     timing: Timing,
-    cx: &mut gpui_kit::App,
+    cx: &mut gpui::App,
 ) -> bool {
     window
         .and_then(|window| window.downcast::<V>())
@@ -341,7 +341,7 @@ pub(in crate::ui) struct RefractionPaint {
 
 struct CachedRefraction {
     key: RefractionKey,
-    image: Rc<RefCell<Option<Arc<gpui_kit::RenderImage>>>>,
+    image: Rc<RefCell<Option<Arc<gpui::RenderImage>>>>,
 }
 
 #[derive(PartialEq)]
@@ -364,7 +364,7 @@ impl RefractionPaint {
         tokens: &Tokens,
         window: &mut Window,
         cx: &mut Context<V>,
-    ) -> Option<Arc<gpui_kit::RenderImage>> {
+    ) -> Option<Arc<gpui::RenderImage>> {
         let scale = window.scale_factor();
         let logical = [f32::from(surface.width), f32::from(surface.height)];
         let size = logical.map(|side| (side * scale).ceil() as u32);
@@ -545,7 +545,7 @@ impl PopoverPlacement {
         // The origin is relative to the output, including the bar's space.
         layer.exclusive_zone = Some(px(-1.));
         layer.margin = Some((self.surface.origin.y, px(0.), px(0.), self.surface.origin.x));
-        options.window_background = gpui_kit::WindowBackgroundAppearance::Transparent;
+        options.window_background = gpui::WindowBackgroundAppearance::Transparent;
     }
 
     fn motion(&self) -> Emerge {
@@ -618,7 +618,7 @@ impl Emerge {
     /// Its blur surface connects to `display_socket`.
     pub fn centered(
         options: &mut WindowOptions,
-        display: &dyn gpui_kit::PlatformDisplay,
+        display: &dyn gpui::PlatformDisplay,
         display_socket: Option<&DisplaySocket>,
         output: Size<Pixels>,
         tokens: &Tokens,
@@ -651,7 +651,7 @@ impl Emerge {
     /// `display_socket`.
     pub fn placed(
         options: &mut WindowOptions,
-        display: &dyn gpui_kit::PlatformDisplay,
+        display: &dyn gpui::PlatformDisplay,
         display_socket: Option<&DisplaySocket>,
         output: Size<Pixels>,
         card: Bounds<Pixels>,
@@ -702,7 +702,7 @@ impl Emerge {
 
     /// A point of the surface, from the card's corner.
     pub fn local_origin(&self, point: Point<Pixels>) -> Point<Pixels> {
-        point - gpui_kit::point(self.margin.left, self.margin.top)
+        point - gpui::point(self.margin.left, self.margin.top)
     }
 
     pub fn retract(&mut self, timing: Timing) {
@@ -761,7 +761,7 @@ impl Emerge {
 
     pub fn finish_popup<V: 'static>(
         &mut self,
-        shell: &gpui_kit::Entity<crate::ui::shell::ShellApp>,
+        shell: &gpui::Entity<crate::ui::shell::ShellApp>,
         window: &Window,
         tokens: &Tokens,
         cx: &mut Context<V>,
@@ -863,7 +863,7 @@ impl Emerge {
             if progress == 1. {
                 materials::set_frost_backdrop(window, tokens);
             } else {
-                window.set_background_appearance(gpui_kit::WindowBackgroundAppearance::Transparent);
+                window.set_background_appearance(gpui::WindowBackgroundAppearance::Transparent);
             }
         }
         // The content stays inside the inner rim, the card's outermost px.
@@ -1012,7 +1012,7 @@ impl Emerge {
         let Some((display, output, origin)) = self.blur_origin.as_ref().filter(|_| {
             matches!(
                 materials::glass_window_background(tokens),
-                gpui_kit::WindowBackgroundAppearance::Blurred
+                gpui::WindowBackgroundAppearance::Blurred
             )
         }) else {
             self.blur = None;
@@ -1172,7 +1172,7 @@ impl Emerge {
         }))
     }
 
-    fn paint_outline(outline: Vec<Point<Pixels>>, fill: gpui_kit::Rgba) -> impl IntoElement {
+    fn paint_outline(outline: Vec<Point<Pixels>>, fill: gpui::Rgba) -> impl IntoElement {
         canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -1621,11 +1621,11 @@ mod tests {
             center,
             point(px(220.), px(80.)),
         ]);
-        let pose = gpui_kit::ProjectiveTransform {
+        let pose = gpui::ProjectiveTransform {
             perspective: px(180.),
             recession: px(1.2),
-            rotate_x: gpui_kit::Radians(0.),
-            rotate_y: gpui_kit::Radians(2_f32.to_radians()),
+            rotate_x: gpui::Radians(0.),
+            rotate_y: gpui::Radians(2_f32.to_radians()),
         };
 
         // -- Exec

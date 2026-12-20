@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, Bounds, Context, Entity, IntoElement, Render, RenderImage, Subscription,
     Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, div, img, layer_shell,
     prelude::*, px, size,
@@ -33,13 +33,13 @@ fn shrink_progress(elapsed: f32, elasticity: u8, drag: &DragMotion) -> f32 {
     }
     let damping_ratio = 1. - (f32::from(elasticity) / 100.) * 0.6;
     let spring = drag.spring;
-    gpui_kit::SpringConfig::new(
+    gpui::SpringConfig::new(
         spring.stiffness(),
         spring.damping_coefficient() * damping_ratio,
         1.,
     )
     .step(
-        gpui_kit::SpringState {
+        gpui::SpringState {
             position: 0.,
             velocity: 0.,
         },
@@ -63,7 +63,7 @@ pub(in crate::ui) struct WorkspaceDrag {
     requested_shrink: bool,
     shrink_started: Option<Instant>,
     slide: Option<Slide>,
-    cards: Vec<(WorkspaceId, Bounds<gpui_kit::Pixels>)>,
+    cards: Vec<(WorkspaceId, Bounds<gpui::Pixels>)>,
 }
 
 /// What one pointer sample asks the command worker to do with the dragged
@@ -159,14 +159,14 @@ impl ShellApp {
         self.workspace_drag.pending = Some(request.clone());
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                gpui_kit::point(px(0.), px(0.)),
+                gpui::point(px(0.), px(0.)),
                 size(px(width), px(height)),
             ))),
             display_id: Some(display_id),
             titlebar: None,
             focus: false,
             window_background: WindowBackgroundAppearance::Transparent,
-            kind: gpui_kit::WindowKind::LayerShell(layer_shell::LayerShellOptions {
+            kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Overlay,
                 anchor: layer_shell::Anchor::TOP,
@@ -608,7 +608,7 @@ impl WorkspaceDrag {
         });
         self.cards
             .iter()
-            .find(|(_, card)| card.contains(&gpui_kit::point(px(x), px(y - offset))))
+            .find(|(_, card)| card.contains(&gpui::point(px(x), px(y - offset))))
             .map(|(id, _)| *id)
     }
 }
@@ -643,7 +643,7 @@ impl Slide {
 /// The pane's fill: see-through frost, thin enough to show the dragged
 /// window the compositor draws below it, or solid frost when the preferences
 /// ask for solid surfaces.
-fn pane_fill(tokens: &Tokens) -> gpui_kit::Rgba {
+fn pane_fill(tokens: &Tokens) -> gpui::Rgba {
     materials::to_rgba(tokens.see_through)
 }
 
@@ -651,7 +651,7 @@ fn card_layout(
     width: f32,
     height: f32,
     ids: Vec<WorkspaceId>,
-) -> Vec<(WorkspaceId, Bounds<gpui_kit::Pixels>)> {
+) -> Vec<(WorkspaceId, Bounds<gpui::Pixels>)> {
     let (w, h) = thumbnail_size(width, height, ids.len());
     if w <= 0. || h <= 0. {
         return Vec::new();
@@ -667,7 +667,7 @@ fn card_layout(
                 (
                     *id,
                     Bounds::new(
-                        gpui_kit::point(
+                        gpui::point(
                             px(left + column as f32 * (w + GAP)),
                             px(top + row as f32 * (h + GAP)),
                         ),
@@ -748,22 +748,22 @@ impl Render for DragStrip {
                 miniature = miniature.child(
                     div()
                         .absolute()
-                        .left(gpui_kit::relative(rect.position[0]))
-                        .top(gpui_kit::relative(rect.position[1]))
-                        .w(gpui_kit::relative(rect.size[0]))
-                        .h(gpui_kit::relative(rect.size[1]))
+                        .left(gpui::relative(rect.position[0]))
+                        .top(gpui::relative(rect.position[1]))
+                        .w(gpui::relative(rect.size[0]))
+                        .h(gpui::relative(rect.size[1]))
                         .rounded(px(2.))
                         .border_1()
                         .border_color(materials::bar_edge(tokens))
-                        .bg(gpui_kit::rgba(0xffffff24))
+                        .bg(gpui::rgba(0xffffff24))
                         .text_color(secondary)
                         .text_size(px(6.))
                         .overflow_hidden()
                         .when_some(drag.images.get(&rect.address).cloned(), |tile, image| {
                             tile.child(
-                                img(gpui_kit::ImageSource::Render(image))
+                                img(gpui::ImageSource::Render(image))
                                     .size_full()
-                                    .object_fit(gpui_kit::ObjectFit::Fill),
+                                    .object_fit(gpui::ObjectFit::Fill),
                             )
                         })
                         .when(!drag.images.contains_key(&rect.address), |tile| {
@@ -782,7 +782,7 @@ impl Render for DragStrip {
                     .h(card.size.height)
                     .flex()
                     .flex_col()
-                    .bg(gpui_kit::rgba(0xffffff16))
+                    .bg(gpui::rgba(0xffffff16))
                     .rounded(px(8.))
                     .border_1()
                     .border_color(if hovered == Some(id) || active {
@@ -1216,8 +1216,8 @@ mod tests {
     }
 
     /// The color `tint` shows over a black backdrop.
-    fn over_black(tint: gpui_kit::Rgba) -> crate::theme::Color {
-        materials::to_color(gpui_kit::Rgba {
+    fn over_black(tint: gpui::Rgba) -> crate::theme::Color {
+        materials::to_color(gpui::Rgba {
             r: tint.r * tint.a,
             g: tint.g * tint.a,
             b: tint.b * tint.a,

@@ -28,7 +28,9 @@ mod workspace_drag;
 
 pub mod greeter;
 pub mod harness;
+pub mod icons;
 pub mod shell;
+pub mod text_input;
 
 #[cfg(test)]
 mod scenario_tests;

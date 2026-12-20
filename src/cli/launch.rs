@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-use gpui_kit::QuitMode;
+use gpui::QuitMode;
 use log::{error, warn};
 
 use super::{
@@ -50,20 +50,17 @@ pub(super) fn launch(args: Args) -> Outcome {
     let capture_failed = Arc::new(AtomicBool::new(false));
     let capture_received_frame = Arc::new(AtomicBool::new(false));
 
-    gpui_kit::application()
+    gpui_platform::application()
         .with_quit_mode(QuitMode::Explicit)
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(crate::ui::icons::Assets)
         .run({
             let layer_shell_failed = layer_shell_failed.clone();
             let greeter_failed = greeter_failed.clone();
             let capture_failed = Arc::clone(&capture_failed);
             let capture_received_frame = Arc::clone(&capture_received_frame);
             move |cx| {
-                gpui_kit::init(cx);
-                // Meniscus uses light materials, including the GPUI text editors.
-                gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Light, None, cx);
                 let open_mode =
-                    move |cx: &mut gpui_kit::App, clock, tokens: Option<theme::Tokens>| match mode {
+                    move |cx: &mut gpui::App, clock, tokens: Option<theme::Tokens>| match mode {
                         RunMode::Greeter => {
                             if let Some(config) = greeter
                                 && let Err(error) =
@@ -219,14 +216,10 @@ pub(super) fn launch(args: Args) -> Outcome {
                         })
                         .await;
                     cx.update(move |cx| {
-                        gpui_kit::component::Theme::update(cx, |theme| {
-                            if let Some(font) = ui_font.filter(|font| installed.contains(font)) {
-                                theme.font_family = font.into();
-                            }
-                            if let Some(font) = mono_font.filter(|font| installed.contains(font)) {
-                                theme.mono_font_family = font.into();
-                            }
-                        });
+                        if let Some(font) = ui_font.filter(|font| installed.contains(font)) {
+                            cx.set_global(theme::materials::UiFont(font.into()));
+                        }
+                        let _ = mono_font;
                         if emoji {
                             cx.set_global(theme::materials::EmojiFallback);
                         }
@@ -265,7 +258,7 @@ pub(super) fn launch(args: Args) -> Outcome {
 /// absent: one that is not a regular file, is larger than
 /// `theme::emoji_font::MAX_FILE_LEN`, or holds a font the copy rejects.
 pub(crate) fn load_emoji_fallback(
-    text_system: &gpui_kit::TextSystem,
+    text_system: &gpui::TextSystem,
     installed: &[String],
     font_file: Option<&std::path::Path>,
 ) -> bool {

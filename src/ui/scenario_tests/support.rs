@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
-use gpui_kit::{
+use gpui::{
     AnyWindowHandle, AppContext, Bounds, Context, Entity, IntoElement, Render, TestAppContext,
     Window, WindowOptions, px,
 };
@@ -30,7 +30,7 @@ use crate::ui::{emerge, settings, toast};
 
 /// Runs a scenario body and fails the test when the body returns an error.
 ///
-/// `#[gpui_kit::test]` calls the test function as a statement and drops its
+/// `#[gpui::test]` calls the test function as a statement and drops its
 /// return value, so a scenario cannot return `Result` to the test harness.
 pub(super) fn run_scenario(
     cx: &mut TestAppContext,
@@ -110,7 +110,7 @@ pub(super) fn open_launcher(
 /// Replaces the catalog with applications of these names and draws the
 /// launcher again, as the shell does with a catalog its worker has loaded.
 pub(super) fn list_applications(
-    cx: &mut gpui_kit::VisualTestContext,
+    cx: &mut gpui::VisualTestContext,
     shell: &Entity<ShellApp>,
     names: &[&str],
 ) -> Result<()> {
@@ -165,22 +165,22 @@ pub(super) fn open_clipboard_history(
 }
 
 /// Clicks the middle of the control drawn with this id, as a pointer would.
-pub(super) fn click_control(cx: &mut gpui_kit::VisualTestContext, id: &'static str) -> Result<()> {
+pub(super) fn click_control(cx: &mut gpui::VisualTestContext, id: &'static str) -> Result<()> {
     cx.run_until_parked();
     let bounds = cx
         .debug_bounds(id)
         .ok_or_else(|| format!("Should draw the control {id}"))?;
-    cx.simulate_click(bounds.center(), gpui_kit::Modifiers::default());
+    cx.simulate_click(bounds.center(), gpui::Modifiers::default());
     cx.run_until_parked();
     Ok(())
 }
 
 /// Presses and releases one key. A control acts when the key comes up.
-pub(super) fn press_key(cx: &mut gpui_kit::VisualTestContext, key: &str) {
+pub(super) fn press_key(cx: &mut gpui::VisualTestContext, key: &str) {
     cx.simulate_keystrokes(key);
     let os = cx.read(|cx| cx.platform_info().os);
-    if let Ok(keystroke) = gpui_kit::Keystroke::parse_with_os(key, os) {
-        cx.simulate_event(gpui_kit::KeyUpEvent { keystroke });
+    if let Ok(keystroke) = gpui::Keystroke::parse_with_os(key, os) {
+        cx.simulate_event(gpui::KeyUpEvent { keystroke });
     }
     cx.run_until_parked();
 }
@@ -188,7 +188,7 @@ pub(super) fn press_key(cx: &mut gpui_kit::VisualTestContext, key: &str) {
 /// Applies the panel's pending settings and waits for the shell to take them.
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 pub(super) fn apply_settings(
-    cx: &mut gpui_kit::VisualTestContext,
+    cx: &mut gpui::VisualTestContext,
     shell: &Entity<ShellApp>,
     panel: &Entity<settings::SettingsPanel>,
 ) -> Result<crate::services::shell_config::ShellConfig> {
@@ -287,10 +287,10 @@ pub(super) fn click_toast_body(cx: &mut TestAppContext, toast: AnyWindowHandle) 
             view.read(cx).card()
         })?
         .ok_or("Should have placed the toast's card")?;
-    let mut toast_cx = gpui_kit::VisualTestContext::from_window(toast, cx);
+    let mut toast_cx = gpui::VisualTestContext::from_window(toast, cx);
     toast_cx.simulate_click(
-        card.origin + gpui_kit::point(px(120.), px(40.)),
-        gpui_kit::Modifiers::default(),
+        card.origin + gpui::point(px(120.), px(40.)),
+        gpui::Modifiers::default(),
     );
     cx.run_until_parked();
     Ok(())
@@ -475,7 +475,7 @@ pub(super) fn open_bar(
 ) -> Result<AnyWindowHandle> {
     let bar = cx.update(|cx| -> Result<_> {
         let root = shell.clone();
-        let bar = cx.open_window(WindowOptions::default(), move |_, _| root)?;
+        let bar = cx.open_window_sync(WindowOptions::default(), move |_, _| root)?;
         Ok(AnyWindowHandle::from(bar))
     })?;
     cx.update(|cx| {
@@ -492,10 +492,10 @@ pub(super) fn open_bar(
 pub(super) fn bar_layout(
     cx: &mut TestAppContext,
     bar: AnyWindowHandle,
-) -> Result<[Bounds<gpui_kit::Pixels>; 3]> {
+) -> Result<[Bounds<gpui::Pixels>; 3]> {
     cx.update(|cx| bar.update(cx, |_, window, _| window.refresh()))?;
     cx.run_until_parked();
-    let mut bar_cx = gpui_kit::VisualTestContext::from_window(bar, cx);
+    let mut bar_cx = gpui::VisualTestContext::from_window(bar, cx);
     let mut bounds = |selector: &'static str| {
         bar_cx
             .debug_bounds(selector)
@@ -518,11 +518,11 @@ pub(super) fn rest_pointer_on(
 ) -> Result<()> {
     cx.update(|cx| window.update(cx, |_, window, _| window.refresh()))?;
     cx.run_until_parked();
-    let mut window_cx = gpui_kit::VisualTestContext::from_window(window, cx);
+    let mut window_cx = gpui::VisualTestContext::from_window(window, cx);
     let trigger = window_cx
         .debug_bounds(selector)
         .ok_or(format!("Should draw {selector}"))?;
-    window_cx.simulate_mouse_move(trigger.center(), None, gpui_kit::Modifiers::default());
+    window_cx.simulate_mouse_move(trigger.center(), None, gpui::Modifiers::default());
     cx.run_until_parked();
     let delay = cx.read(|cx| shell.read(cx).tokens().motion.tooltip_delay);
     cx.executor().advance_clock(delay);
@@ -532,11 +532,11 @@ pub(super) fn rest_pointer_on(
 
 /// Moves the pointer off every control of `window`.
 pub(super) fn move_pointer_away(cx: &mut TestAppContext, window: AnyWindowHandle) {
-    let mut window_cx = gpui_kit::VisualTestContext::from_window(window, cx);
+    let mut window_cx = gpui::VisualTestContext::from_window(window, cx);
     window_cx.simulate_mouse_move(
-        gpui_kit::point(px(-10.), px(-10.)),
+        gpui::point(px(-10.), px(-10.)),
         None,
-        gpui_kit::Modifiers::default(),
+        gpui::Modifiers::default(),
     );
     cx.run_until_parked();
 }
@@ -689,19 +689,16 @@ pub(super) fn default_app_row(rows: &[Row], category: Category) -> Result<&Row> 
 
 /// Turns the wheel over the middle of the window until the control drawn
 /// with this id is there, or the page ends.
-pub(super) fn scroll_to_control(
-    cx: &mut gpui_kit::VisualTestContext,
-    id: &'static str,
-) -> Result<()> {
+pub(super) fn scroll_to_control(cx: &mut gpui::VisualTestContext, id: &'static str) -> Result<()> {
     cx.run_until_parked();
     let bounds = cx
         .debug_bounds(id)
         .ok_or_else(|| format!("Should draw the control {id}"))?;
     let viewport = cx.update(|window, _| window.viewport_size());
-    let middle = gpui_kit::point(viewport.width / 2., viewport.height / 2.);
-    cx.simulate_event(gpui_kit::ScrollEvent {
+    let middle = gpui::point(viewport.width / 2., viewport.height / 2.);
+    cx.simulate_event(gpui::ScrollEvent {
         position: middle,
-        delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), middle.y - bounds.center().y)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), middle.y - bounds.center().y)),
         ..Default::default()
     });
     cx.run_until_parked();
@@ -729,7 +726,7 @@ pub(super) struct EmptyPanel {
 impl Render for EmptyPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.motion
-            .panel(window, &self.tokens, gpui_kit::div(), None, cx)
+            .panel(window, &self.tokens, gpui::div(), None, cx)
     }
 }
 
@@ -738,6 +735,6 @@ pub(super) struct BlankPane;
 
 impl Render for BlankPane {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        gpui_kit::div()
+        gpui::div()
     }
 }

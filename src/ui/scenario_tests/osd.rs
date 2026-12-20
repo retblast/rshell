@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{TestAppContext, prelude::*, px, size};
+use gpui::{TestAppContext, prelude::*, px, size};
 
 use super::support::{
     DARK_WALLPAPER, FakeWpctl, LIGHT_WALLPAPER, bar_layout, create_shell, open_bar,
@@ -14,13 +14,12 @@ use crate::services::output_router::Area;
 use crate::ui::osd;
 use crate::ui::shell::ShellApp;
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_osd_failed_volume_change_shows_sentence_in_pill_and_keeps_bar_layout(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("osd-volume-failed");
         let shell = create_shell(cx, &config_path)?;
         let bar = open_bar(cx, &shell)?;
@@ -63,11 +62,10 @@ fn test_ui_osd_failed_volume_change_shows_sentence_in_pill_and_keeps_bar_layout(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_osd_show_level_draws_a_meter_and_replaces_it_in_place(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config = scenario_path("osd-level");
         let shell = create_shell(cx, &config)?;
         let bar = open_bar(cx, &shell)?;
@@ -83,7 +81,7 @@ fn test_ui_osd_show_level_draws_a_meter_and_replaces_it_in_place(cx: &mut TestAp
             }
             previous = Some(pill);
             assert_eq!(osd::drawn(pill, cx)?.text, format!("{label} {percent}%"));
-            let meter = gpui_kit::VisualTestContext::from_window(pill, cx)
+            let meter = gpui::VisualTestContext::from_window(pill, cx)
                 .debug_bounds("osd-level-track")
                 .ok_or("Should lay out the level track")?;
             assert!(meter.size.width > meter.size.height);
@@ -94,11 +92,10 @@ fn test_ui_osd_show_level_draws_a_meter_and_replaces_it_in_place(cx: &mut TestAp
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_osd_new_notice_replaces_the_old_one_in_the_same_pill(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("osd-replace");
         let shell = create_shell(cx, &config_path)?;
         let bar = open_bar(cx, &shell)?;
@@ -138,12 +135,11 @@ fn test_ui_osd_new_notice_replaces_the_old_one_in_the_same_pill(cx: &mut TestApp
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 4")]
 fn test_ui_osd_pill_expires_and_closes_its_surface(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("osd-expire");
         let shell = create_shell(cx, &config_path)?;
         let bar = open_bar(cx, &shell)?;
@@ -174,12 +170,11 @@ fn test_ui_osd_pill_expires_and_closes_its_surface(cx: &mut TestAppContext) {
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 4")]
 fn test_ui_osd_pill_surface_closes_after_the_frame_that_ends_its_slide(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("osd-close-after-frame");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| shell.update(cx, |shell, cx| shell.clear_clipboard_history(cx)));
@@ -211,11 +206,10 @@ fn test_ui_osd_pill_surface_closes_after_the_frame_that_ends_its_slide(cx: &mut 
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_osd_pill_reduced_motion_crossfades_instead_of_sliding(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("osd-reduced-motion");
         let shell = create_shell(cx, &config_path)?;
         cx.update(|cx| shell.update(cx, |shell, cx| shell.clear_clipboard_history(cx)));
@@ -246,12 +240,11 @@ fn test_ui_osd_pill_reduced_motion_crossfades_instead_of_sliding(cx: &mut TestAp
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 4")]
 fn test_ui_osd_pill_frost_rises_only_as_far_as_what_is_behind_it_needs(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("osd-backdrop");
         let shell = create_shell(cx, &config_path)?;
         let image_path = config_path.with_extension("png");
@@ -315,13 +308,12 @@ fn test_ui_osd_pill_frost_rises_only_as_far_as_what_is_behind_it_needs(cx: &mut 
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_osd_pill_carries_its_shadow_on_a_surface_with_room_and_blurs_only_the_pill(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("osd-depth");
         let shell = create_shell(cx, &config_path)?;
 
@@ -336,7 +328,7 @@ fn test_ui_osd_pill_carries_its_shadow_on_a_surface_with_room_and_blurs_only_the
         // The pill is still 40 px tall and 8 px under the bar, where its
         // surface starts. The surface adds 32 px at each side and 44 px
         // below for frost's shadow.
-        assert_eq!(drawn.pill.origin, gpui_kit::point(px(32.), px(8.)));
+        assert_eq!(drawn.pill.origin, gpui::point(px(32.), px(8.)));
         assert_eq!(drawn.pill.size.height, px(40.));
         assert_eq!(
             surface,

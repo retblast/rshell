@@ -1,6 +1,6 @@
 //! The shell configuration: reading it, applying it, and the result of saving it.
 
-use gpui_kit::Context;
+use gpui::Context;
 
 use crate::ui::osd::Mishap;
 use crate::ui::shell::ShellApp;

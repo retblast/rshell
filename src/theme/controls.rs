@@ -24,7 +24,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-use gpui_kit::{
+use gpui::{
     AnyElement, AnyWindowHandle, App, Background, BorderStyle, Bounds, BoxShadow, ClickEvent,
     Corners, DispatchPhase, Div, DragMoveEvent, Element, ElementId, FontWeight, Global,
     GlobalElementId, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
@@ -301,12 +301,7 @@ impl WheelMotion {
         (base + delta).clamp(-limit, px(0.))
     }
 
-    fn tick(
-        wheel: Weak<WheelState>,
-        handle: ScrollHandle,
-        owner: gpui_kit::EntityId,
-        window: &Window,
-    ) {
+    fn tick(wheel: Weak<WheelState>, handle: ScrollHandle, owner: gpui::EntityId, window: &Window) {
         window.on_next_frame(move |window, cx| {
             let Some(state) = wheel.upgrade() else { return };
             state.scheduled.set(false);
@@ -341,7 +336,7 @@ impl PageScroll {
         self.wheel.motion.get().is_some()
     }
 
-    pub fn for_list(list: &gpui_kit::UniformListScrollHandle) -> Self {
+    pub fn for_list(list: &gpui::UniformListScrollHandle) -> Self {
         Self {
             handle: list.0.borrow().base_handle.clone(),
             ..Self::default()
@@ -374,7 +369,7 @@ impl PageScroll {
                         let owner = window.current_view();
                         let before = before.clone();
                         let capture = capture.clone();
-                        window.on_mouse_event(move |_: &gpui_kit::ScrollEvent, phase, _, _| {
+                        window.on_mouse_event(move |_: &gpui::ScrollEvent, phase, _, _| {
                             if phase == DispatchPhase::Capture {
                                 capture.set(Some((before.offset().y, owner)));
                             }
@@ -390,7 +385,7 @@ impl PageScroll {
                 };
                 let offset = handle.offset();
                 let delta = offset.y - start;
-                if event.delta.precise() || event.source == gpui_kit::ScrollSource::Touch {
+                if event.delta.precise() || event.source == gpui::ScrollSource::Touch {
                     wheel.motion.set(None);
                     return;
                 }
@@ -1143,7 +1138,7 @@ pub fn droplet_button(
 pub(crate) fn droplet_button_with_icon(
     id: impl Into<SharedString>,
     label: &'static str,
-    icon: gpui_kit::assets::IconName,
+    icon: crate::ui::icons::IconName,
     tone: Tone,
     tokens: &Tokens,
 ) -> Stateful<Div> {
@@ -1153,7 +1148,7 @@ pub(crate) fn droplet_button_with_icon(
         .items_center()
         .gap_1()
         .child(
-            gpui_kit::svg()
+            gpui::svg()
                 .path(icon.path())
                 .size(px(LABEL))
                 .text_color(ink),
@@ -1264,7 +1259,7 @@ pub(crate) fn ranged_slider(
         .accessibility_id(id.clone())
         .role(Role::Slider)
         .aria_label(label)
-        .aria_orientation(gpui_kit::Orientation::Horizontal)
+        .aria_orientation(gpui::Orientation::Horizontal)
         .aria_numeric_value_step(1.)
         .aria_min_numeric_value(f64::from(min))
         .aria_max_numeric_value(f64::from(max))
@@ -1305,31 +1300,22 @@ pub(crate) fn ranged_slider(
             .focusable()
             .tab_index(0)
             .on_key_down(move |event, window, cx| on_key(&event.keystroke.key, window, cx))
-            .on_a11y_action(
-                gpui_kit::AccessibleAction::Increment,
-                move |_, window, cx| {
-                    increase("right", window, cx);
-                },
-            )
-            .on_a11y_action(
-                gpui_kit::AccessibleAction::Decrement,
-                move |_, window, cx| {
-                    decrease("left", window, cx);
-                },
-            )
-            .on_a11y_action(
-                gpui_kit::AccessibleAction::SetValue,
-                move |data, window, cx| {
-                    if let Some(accesskit::ActionData::NumericValue(requested)) = data
-                        && requested.is_finite()
-                    {
-                        let next = requested.round().clamp(f64::from(min), f64::from(max)) as u8;
-                        if value != Some(next) {
-                            on_change(next, window, cx);
-                        }
+            .on_a11y_action(gpui::AccessibleAction::Increment, move |_, window, cx| {
+                increase("right", window, cx);
+            })
+            .on_a11y_action(gpui::AccessibleAction::Decrement, move |_, window, cx| {
+                decrease("left", window, cx);
+            })
+            .on_a11y_action(gpui::AccessibleAction::SetValue, move |data, window, cx| {
+                if let Some(accesskit::ActionData::NumericValue(requested)) = data
+                    && requested.is_finite()
+                {
+                    let next = requested.round().clamp(f64::from(min), f64::from(max)) as u8;
+                    if value != Some(next) {
+                        on_change(next, window, cx);
                     }
-                },
-            )
+                }
+            })
     });
     let thumb = droplet_focus(thumb, radius(MaterialType::Droplet, tokens), tokens);
 
@@ -1536,14 +1522,14 @@ impl PressVisual {
         face: Bounds<Pixels>,
         depth: f32,
         strength: f32,
-    ) -> gpui_kit::ProjectiveTransform {
+    ) -> gpui::ProjectiveTransform {
         let [x, y] = press_position(face, self.position);
         let tilt = 14. * self.amount * strength;
-        gpui_kit::ProjectiveTransform {
+        gpui::ProjectiveTransform {
             perspective: px(180.),
             recession: px(depth * self.amount),
-            rotate_x: gpui_kit::Radians(((0.5 - y) * tilt).to_radians()),
-            rotate_y: gpui_kit::Radians(((x - 0.5) * tilt).to_radians()),
+            rotate_x: gpui::Radians(((0.5 - y) * tilt).to_radians()),
+            rotate_y: gpui::Radians(((x - 0.5) * tilt).to_radians()),
         }
     }
 
@@ -2012,7 +1998,7 @@ pub(crate) fn project_panel(
     progress: Rc<Cell<PressVisual>>,
     card: Bounds<Pixels>,
     tokens: &Tokens,
-    on_pose: impl Fn(Option<gpui_kit::ProjectiveTransform>) + 'static,
+    on_pose: impl Fn(Option<gpui::ProjectiveTransform>) + 'static,
 ) -> impl IntoElement {
     let depth = tokens.controls.lighting.panel_press_offset;
     let tilt = depth / tokens.controls.lighting.press_offset.max(depth).max(1.);
@@ -2091,17 +2077,6 @@ pub(crate) fn maybe_projective_press(
         projective_press(control, tokens).into_any_element()
     } else {
         block_panel_press(control).into_any_element()
-    }
-}
-
-impl<F> IntoElement for RecessedContent<F>
-where
-    F: Fn(Bounds<Pixels>, &Window, &mut App) -> Point<Pixels> + 'static,
-{
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
     }
 }
 
@@ -2543,7 +2518,7 @@ fn level_shadow(layer: ShadowLayer, radius: f32) -> impl IntoElement {
                 Bounds::new(point(outer.left(), bounds.top()), vertical),
                 Bounds::new(point(bounds.right(), bounds.top()), vertical),
             ] {
-                window.with_content_mask(Some(gpui_kit::ContentMask { bounds: strip }), |window| {
+                window.with_content_mask(Some(gpui::ContentMask { bounds: strip }), |window| {
                     window.paint_drop_shadows(bounds, corners, std::slice::from_ref(&shadow));
                 });
             }
@@ -2949,7 +2924,7 @@ mod tests {
     use crate::theme::Preferences;
     use crate::theme::color::{MIN_TEXT_CONTRAST, Opacity};
     use crate::theme::materials::to_color;
-    use gpui_kit::size;
+    use gpui::size;
 
     /// A fill as it shows on this surface's frost over the darkest backdrop.
     fn on_frost(fill: Rgba, tokens: &Tokens) -> Color {

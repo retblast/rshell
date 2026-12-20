@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gpui_kit::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
+use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
 
 use crate::services::diagnostics::DiagnosticsReport;
 use crate::theme::{controls, materials};
@@ -100,7 +100,7 @@ impl Render for DiagnosticsView {
                             div()
                                 .text_color(color)
                                 .text_size(px(11.))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(status),
                         ),
                 )
@@ -198,7 +198,7 @@ impl Render for DiagnosticsView {
                             div()
                                 .text_color(ink)
                                 .text_size(px(12.0))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child(failure.action.clone()),
                         )
                         .child(
@@ -245,7 +245,7 @@ impl Render for DiagnosticsView {
                             div()
                                 .text_color(secondary)
                                 .text_size(px(13.0))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child("Outputs"),
                         )
                         .child(outputs),
@@ -258,7 +258,7 @@ impl Render for DiagnosticsView {
                         .gap_2()
                         .child(
                             div()
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child("Animation tuning"),
                         )
                         .child(drag_motion),
@@ -273,7 +273,7 @@ impl Render for DiagnosticsView {
                             div()
                                 .text_color(secondary)
                                 .text_size(px(13.0))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child("Features"),
                         )
                         .child(features),
@@ -288,7 +288,7 @@ impl Render for DiagnosticsView {
                             div()
                                 .text_color(secondary)
                                 .text_size(px(13.0))
-                                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child("Recent failed actions"),
                         )
                         .child(failures),

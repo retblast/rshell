@@ -3,7 +3,7 @@
 use std::{collections::HashSet, time::Duration};
 
 use chrono::{Datelike, Months, NaiveDate, Weekday};
-use gpui_kit::{Context, Role, div, prelude::*, px};
+use gpui::{Context, Role, div, prelude::*, px};
 use serde::Deserialize;
 
 use crate::services::volume::run_bounded;
@@ -185,7 +185,7 @@ impl SystemMenu {
         calendar: &Calendar,
         tokens: &Tokens,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+    ) -> gpui::Stateful<gpui::Div> {
         let today = self.shell.read(cx).clock.date_naive();
         let shown = calendar.month.unwrap_or(today);
         let (_, _, secondary) = materials::frost_palette(tokens);
@@ -209,7 +209,7 @@ impl SystemMenu {
                 .truncate()
                 .text_color(secondary)
                 .text_size(px(12.))
-                .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(name.clone())
         })));
         let cells = month_cells(shown, calendar.locale.first_weekday);
@@ -247,7 +247,7 @@ impl SystemMenu {
                                     .rounded(px(tokens.inset_radius()))
                                     .when(*day == today, |day| {
                                         day.bg(today_fill)
-                                            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(today_ink)
                                             .when_some(today_edge, |day, edge| {
                                                 day.border_1().border_color(edge)
@@ -285,7 +285,7 @@ impl SystemMenu {
             .gap_2()
             .child(
                 div()
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(format!("{month_name} {}", shown.year())),
             )
             .child(controls)
@@ -297,7 +297,7 @@ impl SystemMenu {
     }
 }
 
-fn agenda(events: &Option<crate::Result<Vec<AgendaEvent>>>) -> gpui_kit::Stateful<gpui_kit::Div> {
+fn agenda(events: &Option<crate::Result<Vec<AgendaEvent>>>) -> gpui::Stateful<gpui::Div> {
     let list = div()
         .id("calendar-agenda")
         .role(Role::List)
@@ -323,7 +323,7 @@ fn agenda(events: &Option<crate::Result<Vec<AgendaEvent>>>) -> gpui_kit::Statefu
                 .flex_col()
                 .child(
                     div()
-                        .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(event.title.clone()),
                 )
                 .child(time)

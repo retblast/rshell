@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::{App, Context, Window, div, prelude::*, px};
+use gpui::{App, Context, Window, div, prelude::*, px};
 
 use crate::services::{audio_devices, wifi_networks};
 use crate::theme::{ControlState, Tokens, controls, materials};
@@ -181,7 +181,7 @@ impl SystemMenu {
         });
     }
 
-    pub(super) fn audio_controls(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
+    pub(super) fn audio_controls(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui::Div {
         let (_, _, secondary) = materials::frost_palette(tokens);
         let audio = &self.devices.audio;
         let pending = audio.pending || self.devices.microphone_target.is_some();
@@ -323,7 +323,7 @@ impl SystemMenu {
         section
     }
 
-    pub(super) fn wifi_controls(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui_kit::Div {
+    pub(super) fn wifi_controls(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui::Div {
         let (_, _, secondary) = materials::frost_palette(tokens);
         let wifi = &self.devices.wifi;
         let pending = wifi.pending;
@@ -418,7 +418,7 @@ fn sound_level(
     muted: bool,
     on_change: impl Fn(u8, &mut Window, &mut App) + 'static,
     tokens: &Tokens,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+) -> gpui::Stateful<gpui::Div> {
     let (_, _, secondary) = materials::frost_palette(tokens);
     let reading = match value {
         Some(value) if muted => format!("Muted · {value}%"),

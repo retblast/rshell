@@ -5,7 +5,7 @@ type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 use std::sync::mpsc;
 use std::time::Duration;
 
-use gpui_kit::TestAppContext;
+use gpui::TestAppContext;
 
 use super::support::{
     DARK_WALLPAPER, FakeWpctl, LIGHT_WALLPAPER, create_shell, poll_volume_until,
@@ -22,11 +22,10 @@ use crate::theme::Tokens;
 use crate::ui::osd;
 use crate::ui::shell::{BAR_NAMESPACE, LAUNCHER_NAMESPACE, ShellApp, backdrop};
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_shell_command_error_ipc_failure_expires_and_keeps_diagnostics(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("ipc-feedback");
         let shell = create_shell(cx, &config_path)?;
 
@@ -72,13 +71,12 @@ fn test_ui_shell_command_error_ipc_failure_expires_and_keeps_diagnostics(cx: &mu
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_shell_handle_update_startup_without_compositor_stays_fail_closed(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("startup");
         let shell = create_shell(cx, &config_path)?;
 
@@ -122,14 +120,13 @@ fn test_ui_shell_handle_update_startup_without_compositor_stays_fail_closed(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 fn test_ui_shell_dispatch_command_request_cli_ping_and_settings_through_local_socket(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("cli");
         let shell = create_shell(cx, &config_path)?;
 
@@ -201,13 +198,12 @@ fn test_ui_shell_dispatch_command_request_cli_ping_and_settings_through_local_so
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_shell_dispatch_command_request_child_windows_open_and_close_without_nested_reads(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("child-windows");
         let shell = create_shell(cx, &config_path)?;
         let (launcher_reply, launcher_result) = mpsc::channel();
@@ -255,7 +251,7 @@ fn test_ui_shell_dispatch_command_request_child_windows_open_and_close_without_n
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_shell_poll_volume_results_without_audio_server_is_unavailable_and_keeps_wpctl_out_of_bar(
     cx: &mut TestAppContext,
 ) {
@@ -263,7 +259,6 @@ fn test_ui_shell_poll_volume_results_without_audio_server_is_unavailable_and_kee
         use crate::services::diagnostics::Availability;
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("volume-unavailable");
         let shell = create_shell(cx, &config_path)?;
         start_volume_worker(
@@ -305,13 +300,12 @@ fn test_ui_shell_poll_volume_results_without_audio_server_is_unavailable_and_kee
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_shell_adjust_volume_failed_change_is_reported_without_wpctl_output(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("volume-change-failed");
         let shell = create_shell(cx, &config_path)?;
         start_volume_worker(
@@ -357,13 +351,12 @@ fn test_ui_shell_adjust_volume_failed_change_is_reported_without_wpctl_output(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 fn test_ui_shell_watch_outside_click_offline_shell_starts_no_display_helper(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("no-display-helper");
         let shell = create_shell(cx, &config_path)?;
 
@@ -390,14 +383,13 @@ fn test_ui_shell_watch_outside_click_offline_shell_starts_no_display_helper(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 fn test_ui_shell_backdrop_tokens_light_wallpaper_draws_a_thinner_bar_than_a_dark_one(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("backdrop-light-dark");
         let shell = create_shell(cx, &config_path)?;
         let image_path = config_path.with_extension("png");
@@ -432,14 +424,13 @@ fn test_ui_shell_backdrop_tokens_light_wallpaper_draws_a_thinner_bar_than_a_dark
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 fn test_ui_shell_backdrop_tokens_window_under_the_bar_raises_it_to_the_worst_case_until_it_leaves(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("backdrop-window");
         let shell = create_shell(cx, &config_path)?;
         let image_path = config_path.with_extension("png");
@@ -491,14 +482,13 @@ fn test_ui_shell_backdrop_tokens_window_under_the_bar_raises_it_to_the_worst_cas
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 fn test_ui_shell_backdrop_tokens_window_within_the_blur_reach_counts_unless_the_blur_is_xray(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("backdrop-reach");
         let shell = create_shell(cx, &config_path)?;
         let image_path = config_path.with_extension("png");
@@ -538,14 +528,13 @@ fn test_ui_shell_backdrop_tokens_window_within_the_blur_reach_counts_unless_the_
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 fn test_ui_shell_backdrop_tokens_panel_is_checked_behind_its_card_not_behind_its_shadow_room(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("backdrop-card");
         let shell = create_shell(cx, &config_path)?;
         let image_path = config_path.with_extension("png");
@@ -610,14 +599,13 @@ fn test_ui_shell_backdrop_tokens_panel_is_checked_behind_its_card_not_behind_its
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 fn test_ui_shell_backdrop_tokens_slideshow_advance_measures_the_new_wallpaper(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("backdrop-slideshow");
         let shell = create_shell(cx, &config_path)?;
         let folder = config_path.with_extension("slides");
@@ -660,7 +648,7 @@ fn test_ui_shell_backdrop_tokens_slideshow_advance_measures_the_new_wallpaper(
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 fn test_ui_shell_backdrop_tokens_solid_preferences_and_the_switch_keep_the_worst_case(
     cx: &mut TestAppContext,
@@ -670,7 +658,6 @@ fn test_ui_shell_backdrop_tokens_solid_preferences_and_the_switch_keep_the_worst
         use crate::theme::{Meniscus, Preferences};
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("backdrop-solid");
         let shell = create_shell(cx, &config_path)?;
         let image_path = config_path.with_extension("png");
@@ -731,7 +718,7 @@ fn test_ui_shell_backdrop_tokens_solid_preferences_and_the_switch_keep_the_worst
     });
 }
 
-#[gpui_kit::test]
+#[gpui::test]
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
 fn test_ui_shell_backdrop_tokens_polls_the_compositor_only_while_a_window_could_change_a_tint(
     cx: &mut TestAppContext,
@@ -741,7 +728,6 @@ fn test_ui_shell_backdrop_tokens_polls_the_compositor_only_while_a_window_could_
         use crate::theme::{Meniscus, Preferences};
 
         // -- Setup & Fixtures
-        cx.update(gpui_kit::init);
         let config_path = scenario_path("backdrop-poll");
         let shell = create_shell(cx, &config_path)?;
         let image_path = config_path.with_extension("png");
