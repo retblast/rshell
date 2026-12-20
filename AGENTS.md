@@ -1,5 +1,7 @@
 # rshell repository instructions
 
+This repository inherits the shared R-suite engineering guide in `../meniscus/AGENTS.md` (Rust, Nix, PR stack review, SemVer/release checks, HTML-mock-first, and verification rules). Local instructions below extend or override the shared guide for `rshell`.
+
 ## Start here
 
 These instructions apply across coding tools and models, including DeepSeek V4.1 Flash and MiniMax M3.1 Flash. Use the same acceptance criteria for every model. The sections below give the detailed rules.
