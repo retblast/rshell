@@ -3,7 +3,7 @@
 use gpui::{AnyWindowHandle, App, Entity, prelude::*};
 use log::{error, info, warn};
 
-use crate::services::session::{Session, SessionConfig};
+use crate::services::session::Session;
 use crate::ui::bar;
 use crate::ui::shell::{BAR_NAMESPACE, ShellApp, StartupRuntimes, StartupSettings};
 
@@ -61,10 +61,10 @@ pub fn open_shell(
             .background_executor()
             .spawn(async { StartupSettings::load() })
             .await;
-        let session = match Session::start(SessionConfig::from_env()) {
+        let session = match Session::from_env() {
             Ok(session) => session,
             Err(error) => {
-                error!("failed to start the Hyprland session: {error}");
+                error!("failed to start the compositor session: {error}");
                 std::process::exit(1);
             }
         };
