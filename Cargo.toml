@@ -19,8 +19,8 @@ url = "=2.5.8"
 chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
 derive_more = { version = "=2.1.1", default-features = false, features = ["display", "from"] }
 env_logger = { version = "=0.11.12", default-features = false, features = ["auto-color", "humantime"] }
-gpui = { git = "https://github.com/retblast/gpui.git", rev = "b37fc55f730140782da80f042f6d2e32c59fd405" }
-gpui_platform = { git = "https://github.com/retblast/gpui.git", rev = "b37fc55f730140782da80f042f6d2e32c59fd405" }
+gpui = { git = "https://github.com/retblast/gpui.git", rev = "cb91755ff77117086c694a94639f393ae324b610" }
+gpui_platform = { git = "https://github.com/retblast/gpui.git", rev = "cb91755ff77117086c694a94639f393ae324b610" }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 log = "=0.4.35"
 rustix = { version = "=1.1.6", features = ["event", "fs", "net", "process"] }
@@ -55,5 +55,5 @@ unwrap_used = "deny"
 wrong_self_convention = "deny"
 
 [dev-dependencies]
-gpui = { git = "https://github.com/retblast/gpui.git", rev = "b37fc55f730140782da80f042f6d2e32c59fd405", features = ["test-support"] }
-gpui-wgpu = { package = "gpui_renderer_wgpu", git = "https://github.com/retblast/gpui.git", rev = "b37fc55f730140782da80f042f6d2e32c59fd405", features = ["test-support"] }
+gpui = { git = "https://github.com/retblast/gpui.git", rev = "cb91755ff77117086c694a94639f393ae324b610", features = ["test-support"] }
+gpui-wgpu = { package = "gpui_renderer_wgpu", git = "https://github.com/retblast/gpui.git", rev = "cb91755ff77117086c694a94639f393ae324b610", features = ["test-support"] }
