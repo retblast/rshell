@@ -173,7 +173,8 @@ fn test_ui_bar_render_bar_hides_under_workspace_drag_pane_until_it_closes(cx: &m
         let (bar, pane) = cx.update(|cx| -> Result<_> {
             let root = shell.clone();
             let bar = cx.open_window_sync(WindowOptions::default(), move |_, _| root)?;
-            let pane = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| BlankPane))?;
+            let pane =
+                cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| BlankPane))?;
             Ok((AnyWindowHandle::from(bar), AnyWindowHandle::from(pane)))
         })?;
         cx.update(|cx| {

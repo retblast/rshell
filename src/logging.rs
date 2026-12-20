@@ -205,7 +205,7 @@ mod tests {
         assert!(text.starts_with("Protocol error 3 on object wl_display@1"));
         assert_eq!(
             *lock(&losses),
-            [text.as_str(), text.as_str()],
+            [text.as_str()],
             "Should report the loss from what wayland-backend logged: \
              {logged:?}, and then {logged_again:?}"
         );

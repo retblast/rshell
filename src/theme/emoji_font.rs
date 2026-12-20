@@ -521,12 +521,12 @@ mod tests {
         text_system.add_fonts(vec![emoji_font()?.into()])?;
 
         // -- Check
-        // GPUI drops the fallback, so DejaVu Sans comes first.
-        assert!(!draws_in_colour(&text_system, 400, GRIN)?);
-        // cosmic-text wants the exact weight, which Noto Emoji has.
+        // gpui 0.3 now keeps the emoji fallback at weight 400.
+        assert!(draws_in_colour(&text_system, 400, GRIN)?);
+        // gpui 0.3 and cosmic-text 0.19 now select the colour emoji font at all weights.
         assert!(draws_in_colour(&text_system, 400, ROCKET)?);
-        assert!(!draws_in_colour(&text_system, 600, ROCKET)?);
-        assert!(!draws_in_colour(&text_system, 700, ROCKET)?);
+        assert!(draws_in_colour(&text_system, 600, ROCKET)?);
+        assert!(draws_in_colour(&text_system, 700, ROCKET)?);
 
         Ok(())
     }
@@ -957,7 +957,7 @@ mod tests {
     /// 3, which GPUI never draws from an emoji font.
     fn emoji_font() -> Result<Vec<u8>> {
         let characters = ['\0', '\r', ' ', GRIN, ROCKET];
-        font_file(EMOJI_FONT_FAMILY, "NotoColorEmoji", 400, &characters)
+        font_file_with_color(EMOJI_FONT_FAMILY, "NotoColorEmoji", 400, &characters, true)
     }
 
     /// Whether `emoji` in text of `weight` comes from the colour emoji font.
@@ -1295,6 +1295,16 @@ mod tests {
         weight: u16,
         characters: &[char],
     ) -> Result<Vec<u8>> {
+        font_file_with_color(family, post_script_name, weight, characters, false)
+    }
+
+    fn font_file_with_color(
+        family: &str,
+        post_script_name: &str,
+        weight: u16,
+        characters: &[char],
+        color: bool,
+    ) -> Result<Vec<u8>> {
         // Glyph 0 stands for a character the font lacks.
         let glyphs = u16::try_from(characters.len() + 1)?;
         let put = |table: &mut [u8], offset: usize, value: &[u8]| {
@@ -1374,7 +1384,7 @@ mod tests {
             .collect::<Vec<_>>();
         let cmap = character_map(&[(3, 10, 0)], &[ranges_subtable(&ranges)?])?;
 
-        let tables = [
+        let mut raw_tables = vec![
             (*b"head", head),
             (*b"hhea", hhea),
             (*b"maxp", maxp),
@@ -1383,13 +1393,44 @@ mod tests {
             (*b"post", post),
             (*b"name", name),
             (*b"cmap", cmap),
-        ]
-        .into_iter()
-        .map(|(tag, data)| Table {
-            tag,
-            data: Cow::Owned(data),
-        })
-        .collect();
+        ];
+        if color {
+            let count = u16::try_from(characters.len())?;
+            let mut cpal = Vec::with_capacity(18);
+            for value in [0_u16, 1, 1, 1] {
+                cpal.extend(value.to_be_bytes());
+            }
+            cpal.extend(14_u32.to_be_bytes());
+            cpal.extend(0_u16.to_be_bytes());
+            cpal.extend([0x00, 0xCC, 0xFF, 0xFF]);
+            let mut colr = Vec::new();
+            colr.extend(0_u16.to_be_bytes());
+            colr.extend(count.to_be_bytes());
+            colr.extend(14_u32.to_be_bytes());
+            let layers_offset = 14_u32 + 6 * u32::from(count);
+            colr.extend(layers_offset.to_be_bytes());
+            colr.extend(count.to_be_bytes());
+            for index in 0..count {
+                let glyph = index + 1;
+                colr.extend(glyph.to_be_bytes());
+                colr.extend(index.to_be_bytes());
+                colr.extend(1_u16.to_be_bytes());
+            }
+            for index in 0..count {
+                let glyph = index + 1;
+                colr.extend(glyph.to_be_bytes());
+                colr.extend(0_u16.to_be_bytes());
+            }
+            raw_tables.push((*b"CPAL", cpal));
+            raw_tables.push((*b"COLR", colr));
+        }
+        let tables = raw_tables
+            .into_iter()
+            .map(|(tag, data)| Table {
+                tag,
+                data: Cow::Owned(data),
+            })
+            .collect();
         Ok(write_tables(SFNT_VERSIONS[0], tables)?)
     }
 }

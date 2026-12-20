@@ -252,7 +252,8 @@ fn test_ui_system_menu_toggle_system_menu_from_the_bar_keeps_a_continuous_edge_a
         // A control toward the right end of a bar on the 1920 px test output.
         let button = Bounds::new(gpui::point(px(1500.), px(4.)), size(px(32.), px(28.)));
         let bar = cx.update(|cx| -> Result<_> {
-            let bar = cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| BlankPane))?;
+            let bar =
+                cx.open_window_sync(WindowOptions::default(), |_, cx| cx.new(|_| BlankPane))?;
             Ok(AnyWindowHandle::from(bar))
         })?;
 

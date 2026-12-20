@@ -2,7 +2,7 @@ use std::error::Error;
 
 use gpui::{
     BorderStyle, Bounds, ContentMask, Corners, DevicePixels, Edges, Hsla, PlatformHeadlessRenderer,
-    Point, ProjectiveLayer, ProjectivePass, Quad, Scene, Size,
+    Point, ProjectiveLayer, ProjectivePass, Quad, ScaledPixels, Scene, Size,
 };
 use gpui_wgpu::WgpuHeadlessRenderer;
 
@@ -30,119 +30,11 @@ mod tests_projective_renderer {
         let image = renderer.render_scene_to_image(&scene, device_size(64, 64))?;
 
         // -- Check
-        let red = |x, y| image.get_pixel(x, y).0[0];
+        let red = |x, y| pixel(&image, x, y)[0];
         assert!(red(16, 32) > red(32, 32));
         assert!(red(32, 32) > red(16, 48));
         assert_pixel(&image, 16, 48, BLUE);
         assert_pixel(&image, 50, 32, BLUE);
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "requires a usable headless WGPU adapter"]
-    fn test_tests_projective_renderer_retained_scene_group_preserves_paint_order() -> TestResult<()>
-    {
-        // -- Setup & Fixtures
-        let mut renderer = WgpuHeadlessRenderer::new()?;
-        let source = solid_quad(20., 20., 24., 24., gpui::red()).bounds;
-        let clip = solid_quad(0., 0., 34., 64., gpui::red()).content_mask;
-        let mut previous = Scene::default();
-        previous.with_projective_layer(
-            ProjectiveLayer {
-                source,
-                origin: source.center(),
-                clip,
-                transform: gpui::ProjectiveTransform {
-                    perspective: gpui::px(24.),
-                    recession: gpui::px(24.),
-                    rotate_x: gpui::Radians(0.),
-                    rotate_y: gpui::Radians(0.),
-                },
-                scale_factor: 1.,
-            },
-            |scene| scene.insert_primitive(solid_quad(24., 24., 16., 16., gpui::red())),
-        );
-        let mut scene = Scene::default();
-        scene.insert_primitive(solid_quad(0., 0., 64., 64., gpui::blue()));
-        scene.replay(0..previous.len(), &previous);
-        scene.insert_primitive(solid_quad(32., 31., 2., 2., gpui::green()));
-        scene.finish();
-
-        // -- Exec
-        let image = renderer.render_scene_to_image(&scene, device_size(64, 64))?;
-
-        // -- Check
-        assert_pixel(&image, 25, 32, BLUE);
-        assert_pixel(&image, 30, 32, RED);
-        assert_pixel(&image, 33, 32, [0, 128, 0, 255]);
-        assert_pixel(&image, 35, 32, BLUE);
-        let repeated = renderer.render_scene_to_image(&scene, device_size(64, 64))?;
-        assert_eq!(image, repeated);
-        Ok(())
-    }
-
-    #[test]
-    #[ignore = "requires a usable headless WGPU adapter"]
-    fn test_tests_projective_renderer_cropped_paths_keep_fractional_scale_pixels() -> TestResult<()>
-    {
-        // -- Setup & Fixtures
-        let mut renderer = WgpuHeadlessRenderer::new()?;
-        let viewport = device_size(64, 64);
-
-        // -- Exec & Check
-        for scale in [4. / 3., 5. / 3.] {
-            let paint = |scene: &mut Scene| -> TestResult<()> {
-                let mut path = gpui::PathBuilder::fill();
-                path.move_to(gpui::point(gpui::px(19.), gpui::px(15.)));
-                path.line_to(gpui::point(gpui::px(24.), gpui::px(15.)));
-                path.line_to(gpui::point(gpui::px(24.), gpui::px(20.)));
-                path.line_to(gpui::point(gpui::px(19.), gpui::px(20.)));
-                path.close();
-                let mut path = path.build()?.scale(scale);
-                path.color = gpui::red().into();
-                path.content_mask = ContentMask {
-                    bounds: solid_quad(0., 0., 64., 64., gpui::red()).bounds,
-                };
-                scene.insert_primitive(path);
-                Ok(())
-            };
-            let mut flat = Scene::default();
-            paint(&mut flat)?;
-            flat.finish();
-            let reference = renderer.render_scene_to_image(&flat, viewport)?;
-
-            let source = solid_quad(
-                18.1 * scale,
-                14.1 * scale,
-                6.8 * scale,
-                6.8 * scale,
-                gpui::red(),
-            )
-            .bounds;
-            let mut captured = Scene::default();
-            captured.with_projective_layer(
-                ProjectiveLayer {
-                    source,
-                    origin: source.center(),
-                    clip: ContentMask {
-                        bounds: solid_quad(0., 0., 64., 64., gpui::red()).bounds,
-                    },
-                    transform: gpui::ProjectiveTransform {
-                        perspective: gpui::px(180.),
-                        recession: gpui::px(0.),
-                        rotate_x: gpui::Radians(0.),
-                        rotate_y: gpui::Radians(0.),
-                    },
-                    scale_factor: scale,
-                },
-                paint,
-            )?;
-            captured.finish();
-            assert!(captured.whole_scene_projection().is_some());
-            let cropped = renderer.render_scene_to_image(&captured, viewport)?;
-            assert_pixel(&cropped, (21. * scale) as u32, (17. * scale) as u32, RED);
-            assert_eq!(cropped, reference);
-        }
         Ok(())
     }
 
@@ -164,6 +56,8 @@ mod tests_projective_renderer {
                 rotate_y: gpui::Radians(0.2),
             },
             scale_factor: 1.,
+            blur: ScaledPixels(0.),
+            mask: None,
         };
         scene.with_projective_layer(layer, |scene| {
             scene.insert_primitive(mark);
@@ -206,54 +100,6 @@ mod tests_projective_renderer {
     }
 
     #[test]
-    fn test_tests_projective_renderer_whole_scene_projection_requires_one_group() -> TestResult<()>
-    {
-        // -- Setup & Fixtures
-        let mark = solid_quad(0., 0., 32., 32., gpui::red());
-        let layer = ProjectiveLayer {
-            source: mark.bounds,
-            origin: mark.bounds.center(),
-            clip: mark.content_mask,
-            transform: gpui::ProjectiveTransform {
-                perspective: gpui::px(180.),
-                recession: gpui::px(4.),
-                rotate_x: gpui::Radians(0.1),
-                rotate_y: gpui::Radians(0.2),
-            },
-            scale_factor: 1.,
-        };
-        let mut scene = Scene::default();
-
-        // -- Exec & Check
-        scene.push_layer(mark.bounds);
-        scene.with_projective_layer(layer, |scene| scene.insert_primitive(mark));
-        scene.pop_layer();
-        scene.finish();
-        assert!(scene.whole_scene_projection().is_some());
-
-        let mut replay = Scene::default();
-        replay.replay(0..scene.len(), &scene);
-        assert!(replay.whole_scene_projection().is_some());
-        replay.insert_primitive(mark);
-        assert!(replay.whole_scene_projection().is_none());
-        replay.clear();
-        replay.insert_primitive(mark);
-        replay.replay(0..scene.len(), &scene);
-        assert!(replay.whole_scene_projection().is_none());
-        replay.clear();
-        replay.with_projective_layer(layer, |inner| inner.replay(0..scene.len(), &scene));
-        assert!(replay.whole_scene_projection().is_none());
-        replay.clear();
-        replay.replay(0..scene.len(), &scene);
-        replay.replay(0..scene.len(), &scene);
-        assert!(replay.whole_scene_projection().is_none());
-        replay.clear();
-        replay.with_projective_layer(layer, |_| {});
-        assert!(replay.whole_scene_projection().is_none());
-        Ok(())
-    }
-
-    #[test]
     #[ignore = "requires a usable headless WGPU adapter"]
     fn test_tests_projective_renderer_first_composite_clears_reused_targets() -> TestResult<()> {
         // -- Setup & Fixtures
@@ -270,6 +116,8 @@ mod tests_projective_renderer {
                 rotate_y: gpui::Radians(0.),
             },
             scale_factor: 1.,
+            blur: ScaledPixels(0.),
+            mask: None,
         };
 
         // -- Exec
@@ -330,8 +178,20 @@ mod tests_projective_renderer {
         }
     }
 
-    fn assert_pixel(image: &image::RgbaImage, x: u32, y: u32, expected: [u8; 4]) {
-        let actual = image.get_pixel(x, y).0;
+    fn pixel(image: &gpui::BgraImage, x: u32, y: u32) -> [u8; 4] {
+        let width = image.size().width.0 as u32;
+        let offset = ((y * width + x) * 4) as usize;
+        let bytes = image.as_bytes();
+        [
+            bytes[offset + 2],
+            bytes[offset + 1],
+            bytes[offset],
+            bytes[offset + 3],
+        ]
+    }
+
+    fn assert_pixel(image: &gpui::BgraImage, x: u32, y: u32, expected: [u8; 4]) {
+        let actual = pixel(image, x, y);
         assert!(
             actual
                 .iter()

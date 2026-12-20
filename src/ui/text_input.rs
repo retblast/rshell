@@ -36,7 +36,7 @@ impl InputState {
             value: String::new(),
             placeholder: SharedString::default(),
             masked: false,
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_index(0).tab_stop(true),
         }
     }
 
@@ -175,6 +175,7 @@ impl Render for InputState {
         div()
             .id(("text-input", cx.entity_id()))
             .track_focus(&self.focus_handle)
+            .tab_stop(true)
             .on_action(cx.listener(|this, _: &Backspace, _window, cx| {
                 this.backspace(cx);
             }))
