@@ -89,7 +89,7 @@
               wrapProgram $out/bin/rshell \
                 --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.curl pkgs.ddcutil pkgs.fontconfig.bin pkgs.glib.bin ]} \
                 --set-default RSHELL_EMOJI_FONT "${emojiFont pkgs}" \
-                --set VK_DRIVER_FILES "${intelVulkanManifest pkgs}"
+                --set-default VK_DRIVER_FILES "${intelVulkanManifest pkgs}"
             '';
             meta = {
               description = "A personal GPUI desktop shell for Hyprland";
