@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meniscus unified authentication prompt preview</title>
+<style>
+  :root {
+    --frost-tint: rgba(242, 247, 252, 0.66);
+    --frost-rim-light: rgba(255, 255, 255, 0.80);
+    --frost-rim-dark: rgba(0, 0, 0, 0.12);
+    --ink: #2E3436;
+    --ink-2: #656769;
+    --ink-3: #939799;
+    --accent: #3584E4;
+    --accent-ink: #1A5FB4;
+    --accent-wash: rgba(53, 132, 228, 0.24);
+    --accent-wash-hover: rgba(53, 132, 228, 0.39);
+    --track-off: rgba(0, 0, 0, 0.10);
+    --selection-tint: rgba(255, 255, 255, 0.82);
+    --selection-border: rgba(53, 132, 228, 0.38);
+    --danger: #C01C28;
+    --danger-ink: #C01C28;
+    --danger-wash: rgba(192, 28, 40, 0.12);
+    --ghost-hover: rgba(236, 238, 242, 0.27);
+    --ghost-pressed: rgba(236, 238, 242, 0.40);
+    --paper: #FFFEFC;
+    --shadow-key: 0 16px 32px rgba(0,0,0,0.20), 0 2px 6px rgba(0,0,0,0.16);
+    --shadow-contact: 0 1px 3px rgba(0,0,0,0.13);
+    --radii-field: 8px;
+    --radii-button: 9px;
+    --radii-chip: 8px;
+    --radii-container: 14px;
+    --motion-drop: 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(circle at 20% 20%, #3a4a5a 0%, transparent 45%),
+      radial-gradient(circle at 80% 80%, #2a3a4a 0%, transparent 45%),
+      linear-gradient(135deg, #1a2530, #0d1218);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Cantarell", sans-serif;
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  body.reduced-transparency {
+    --frost-tint: #EFF3F7;
+  }
+
+  body.high-contrast {
+    --frost-tint: #FFFFFF;
+    --frost-rim-light: #000000;
+    --frost-rim-dark: #000000;
+    --ink: #000000;
+    --ink-2: #1A1A1A;
+    --ink-3: #333333;
+    --accent: #0047B3;
+    --accent-ink: #003380;
+    --danger: #8A000A;
+    --danger-ink: #8A000A;
+  }
+
+  body.reduced-motion {
+    --motion-drop: 0ms;
+  }
+
+  .top-bar {
+    width: 100%;
+    height: 34px;
+    padding: 0 14px;
+    background: var(--frost-tint);
+    backdrop-filter: blur(14px) saturate(1.15);
+    box-shadow: inset 0 -1px 0 var(--frost-rim-dark);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .stage {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: 8px;
+    flex: 1;
+  }
+
+  .prompt-card {
+    width: min(380px, calc(100vw - 24px));
+    background: var(--frost-tint);
+    -webkit-backdrop-filter: blur(14px) saturate(1.15);
+    backdrop-filter: blur(14px) saturate(1.15);
+    border-radius: var(--radii-container);
+    box-shadow:
+      var(--shadow-key),
+      inset 0 0 0 1px var(--frost-rim-light),
+      inset 0 0 0 2px var(--frost-rim-dark);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transform-origin: top center;
+    transition: transform var(--motion-drop), opacity var(--motion-drop);
+  }
+
+  .prompt-card.hidden {
+    display: none;
+  }
+
+  .header {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .badge-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--accent-wash);
+    color: var(--accent-ink);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 14px;
+    flex-shrink: 0;
+  }
+
+  .header-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .title {
+    font-size: 13px;
+    font-weight: 700;
+    margin: 0;
+  }
+
+  .queue-pill {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-2);
+    background: rgba(0, 0, 0, 0.08);
+    padding: 1px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
+  .subtitle {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+
+  .identity {
+    font-size: 11px;
+    color: var(--ink-2);
+    padding: 5px 8px;
+    border-radius: var(--radii-chip);
+    background: rgba(0, 0, 0, 0.05);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .field-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-2);
+  }
+
+  input[type="password"] {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border-radius: var(--radii-field);
+    border: 1px solid var(--frost-rim-dark);
+    background: var(--selection-tint);
+    color: var(--ink);
+    font-size: 13px;
+    outline: none;
+  }
+
+  input[type="password"]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-wash);
+  }
+
+  .error-banner {
+    display: none;
+    padding: 6px 9px;
+    border-radius: var(--radii-field);
+    background: var(--danger-wash);
+    color: var(--danger-ink);
+    border: 1px solid rgba(192, 28, 40, 0.3);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .error-banner.visible {
+    display: block;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .hint {
+    margin-right: auto;
+    font-size: 11px;
+    color: var(--ink-3);
+  }
+
+  button {
+    height: 30px;
+    padding: 0 12px;
+    border-radius: var(--radii-button);
+    border: 1px solid var(--frost-rim-dark);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .btn-ghost {
+    background: transparent;
+    color: var(--ink);
+  }
+
+  .btn-ghost:hover {
+    background: var(--ghost-hover);
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #FFFFFF;
+    border-color: transparent;
+  }
+
+  .btn-primary:hover {
+    background: var(--accent-ink);
+  }
+
+  .locked-note {
+    display: none;
+    width: min(380px, calc(100vw - 24px));
+    padding: 12px 14px;
+    border-radius: var(--radii-container);
+    background: rgba(0, 0, 0, 0.45);
+    color: #FFFFFF;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .locked-note.visible {
+    display: block;
+  }
+
+  .controls {
+    margin: 24px;
+    padding: 12px 16px;
+    border-radius: var(--radii-container);
+    background: var(--frost-tint);
+    box-shadow: var(--shadow-contact), inset 0 0 0 1px var(--frost-rim-light);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    align-items: center;
+    font-size: 12px;
+  }
+
+  .controls label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+</style>
+</head>
+<body>
+  <header class="top-bar">
+    <span>1 2 3</span>
+    <span id="bar-clock">13:17</span>
+    <span>rshell</span>
+  </header>
+
+  <main class="stage">
+    <section class="prompt-card" id="prompt" role="dialog" aria-labelledby="prompt-title" aria-modal="true">
+      <div class="header">
+        <div class="badge-icon" id="prompt-icon" aria-hidden="true">K</div>
+        <div class="header-text">
+          <div class="title-row">
+            <h1 class="title" id="prompt-title">Authentication required</h1>
+            <span class="queue-pill" id="queue-pill">1 of 2</span>
+          </div>
+          <p class="subtitle" id="prompt-message">
+            Enter your password to run nixos-rebuild switch.
+          </p>
+        </div>
+      </div>
+
+      <div class="identity" id="identity-row">
+        <span>Identity: <strong id="identity-value">retblast</strong></span>
+        <span id="action-id">org.freedesktop.policykit.exec</span>
+      </div>
+
+      <div class="field-wrap">
+        <label class="field-label" for="secret-input" id="field-label">Password</label>
+        <input id="secret-input" type="password" autocomplete="off" placeholder="Enter password" />
+      </div>
+
+      <div class="error-banner" id="error-banner" role="alert">
+        Incorrect password. Please try again.
+      </div>
+
+      <div class="actions">
+        <span class="hint">Enter submit · Esc cancel</span>
+        <button type="button" class="btn-ghost" id="btn-cancel">Cancel</button>
+        <button type="button" class="btn-primary" id="btn-submit">Authenticate</button>
+      </div>
+    </section>
+
+    <div class="locked-note" id="locked-note">
+      Session is locked — authentication prompt is deferred until unlock.
+    </div>
+  </main>
+
+  <footer class="controls" aria-label="Mock controls">
+    <button type="button" class="btn-ghost" id="mode-polkit">Polkit</button>
+    <button type="button" class="btn-ghost" id="mode-ssh">SSH Askpass</button>
+    <label><input type="checkbox" id="toggle-error" /> Invalid password</label>
+    <label><input type="checkbox" id="toggle-queue" checked /> Queued (1 of 2)</label>
+    <label><input type="checkbox" id="toggle-locked" /> Locked (deferred)</label>
+    <label><input type="checkbox" id="toggle-transparency" /> Reduced transparency</label>
+    <label><input type="checkbox" id="toggle-contrast" /> High contrast</label>
+    <label><input type="checkbox" id="toggle-motion" /> Reduced motion</label>
+  </footer>
+
+  <script>
+    const promptEl = document.getElementById("prompt");
+    const lockedNote = document.getElementById("locked-note");
+    const iconEl = document.getElementById("prompt-icon");
+    const titleEl = document.getElementById("prompt-title");
+    const messageEl = document.getElementById("prompt-message");
+    const identityRow = document.getElementById("identity-row");
+    const fieldLabel = document.getElementById("field-label");
+    const inputEl = document.getElementById("secret-input");
+    const submitBtn = document.getElementById("btn-submit");
+    const errorBanner = document.getElementById("error-banner");
+    const queuePill = document.getElementById("queue-pill");
+
+    document.getElementById("mode-polkit").addEventListener("click", () => {
+      iconEl.textContent = "K";
+      titleEl.textContent = "Authentication required";
+      messageEl.textContent = "Enter your password to run nixos-rebuild switch.";
+      identityRow.style.display = "flex";
+      fieldLabel.textContent = "Password";
+      inputEl.placeholder = "Enter password";
+      submitBtn.textContent = "Authenticate";
+    });
+
+    document.getElementById("mode-ssh").addEventListener("click", () => {
+      iconEl.textContent = "S";
+      titleEl.textContent = "SSH passphrase";
+      messageEl.textContent = "Enter passphrase for key '/home/retblast/.ssh/id_ed25519':";
+      identityRow.style.display = "none";
+      fieldLabel.textContent = "Passphrase";
+      inputEl.placeholder = "Enter passphrase";
+      submitBtn.textContent = "Unlock";
+    });
+
+    document.getElementById("toggle-error").addEventListener("change", (e) => {
+      errorBanner.classList.toggle("visible", e.target.checked);
+    });
+
+    document.getElementById("toggle-queue").addEventListener("change", (e) => {
+      queuePill.style.display = e.target.checked ? "inline-block" : "none";
+    });
+
+    document.getElementById("toggle-locked").addEventListener("change", (e) => {
+      promptEl.classList.toggle("hidden", e.target.checked);
+      lockedNote.classList.toggle("visible", e.target.checked);
+    });
+
+    document.getElementById("toggle-transparency").addEventListener("change", (e) => {
+      document.body.classList.toggle("reduced-transparency", e.target.checked);
+    });
+
+    document.getElementById("toggle-contrast").addEventListener("change", (e) => {
+      document.body.classList.toggle("high-contrast", e.target.checked);
+    });
+
+    document.getElementById("toggle-motion").addEventListener("change", (e) => {
+      document.body.classList.toggle("reduced-motion", e.target.checked);
+    });
+  </script>
+</body>
+</html>

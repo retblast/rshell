@@ -3,6 +3,7 @@
 pub mod app_launcher;
 pub mod appearance;
 pub mod audio_devices;
+pub mod auth_prompt;
 pub mod backlight;
 pub mod backlight_worker;
 pub mod battery;
@@ -33,6 +34,7 @@ pub mod night_light;
 pub mod notification_state;
 pub mod output_router;
 pub mod overview_state;
+pub mod polkit_agent;
 pub mod popup_backdrop;
 pub mod popup_blur;
 pub mod power_actions;
