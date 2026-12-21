@@ -1,6 +1,6 @@
 # rshell repository instructions
 
-This repository inherits the shared R-suite engineering guide in `../meniscus/AGENTS.md` (Rust, Nix, PR stack review, SemVer/release checks, HTML-mock-first, and verification rules). Local instructions below extend or override the shared guide for `rshell`.
+This repository inherits the shared R-suite engineering guide from `retblast/meniscus` (`../meniscus/AGENTS.md`: Rust, Nix, PR stack review, SemVer/release checks, HTML-mock-first, and verification rules). Meniscus design language, tokens, materials, controls, and motion are owned by the `retblast/meniscus` repository/library. Local instructions below extend or override the shared guide for `rshell`.
 
 ## Start here
 
@@ -60,8 +60,9 @@ rshell follows Semantic Versioning 2.0.0 (<https://semver.org>) to the letter.
 
 ## Design language
 
-- Before you change how a surface looks or moves, read `docs/design/meniscus/meniscus-design-language.md`. Section 1 decides which material an element gets, sections 2 to 5 hold the material, shape, droplet, colour, and type values, and section 6 holds the motion tokens.
-- Section 7.1 holds rshell's own rules for the bar, dock, OSD, notifications, panels, workspace drag pane, and greeter. `src/theme/` turns the document's values into the `Tokens` views draw with, and `docs/tokens.md` documents `tokens.toml` and the appearance settings that override them. `src/theme/controls.rs` holds the control shapes: the toggle, the segmented control, the ghost button, the selection hug, and the focus ring.
+- Meniscus design language, tokens, materials, controls, and motion are handled by the `retblast/meniscus` repository/library. Make Meniscus changes there rather than duplicating them in `rshell`.
+- Before you change how a surface looks or moves, read `meniscus-design-language.md` in `retblast/meniscus` (local mirror: `docs/design/meniscus/meniscus-design-language.md`). Section 1 decides which material an element gets, sections 2 to 5 hold the material, shape, droplet, colour, and type values, and section 6 holds the motion tokens.
+- Section 7.1 holds rshell's own rules for the bar, dock, OSD, notifications, panels, workspace drag pane, and greeter. `src/theme/` turns the Meniscus values into the `Tokens` views draw with, and `docs/tokens.md` documents `tokens.toml` and the appearance settings that override them. `src/theme/controls.rs` holds the control shapes: the toggle, the segmented control, the ghost button, the selection hug, and the focus ring.
 - Before you change how something opens, closes, takes focus, gives feedback, or is worded, read `docs/design/rshell-hig.md`. Its Rules bind. Its Proposals do not bind until the owner adopts them.
 
 ## Verify behavior in the real shell
