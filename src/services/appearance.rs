@@ -1,142 +1,106 @@
-//! Session accent publication. Only the background task touches the bus.
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+//! Session appearance consumer for `org.meniscus.Appearance1`.
+//! Only the background task touches the bus.
 use std::time::Duration;
 
 use async_channel::{Receiver, Sender};
 use async_io::Timer;
-use futures_lite::future;
-use log::{debug, error};
-use zbus::{connection::Builder, fdo::RequestNameFlags, interface, object_server::SignalEmitter};
+use futures_lite::StreamExt;
+use log::{debug, warn};
+use meniscus_core::appearance::{
+    APPEARANCE_INTERFACE, APPEARANCE_PATH, AppearanceSnapshot, AppearanceState,
+};
+use zbus::{Connection, MatchRule, MessageStream};
 
-use super::appearance_portal;
-use crate::theme::Tokens;
-
-const NAME: &str = "org.rshell.Appearance1";
-const PATH: &str = "/org/rshell/Appearance1";
-type Accent = (u32, &'static str);
-
-struct Snapshot {
-    generation: u64,
-    accent: Accent,
+/// Handle for the background `org.meniscus.Appearance1` subscriber.
+pub struct Subscriber {
+    rx: Receiver<AppearanceSnapshot>,
 }
 
-impl Snapshot {
-    fn update(&mut self, accent: Accent) -> bool {
-        if self.accent == accent {
-            return false;
-        }
-        self.accent = accent;
-        self.generation += 1;
-        true
-    }
-}
-
-#[interface(name = "org.rshell.Appearance1")]
-impl Snapshot {
-    #[zbus(out_args("generation", "accent_rgb", "source"))]
-    fn get_snapshot(&self) -> (u64, u32, &str) {
-        (self.generation, self.accent.0, self.accent.1)
-    }
-
-    #[zbus(signal)]
-    async fn changed(
-        emitter: &SignalEmitter<'_>,
-        generation: u64,
-        accent_rgb: u32,
-        source: &str,
-    ) -> zbus::Result<()>;
-}
-
-pub struct Publisher(Sender<Accent>);
-
-impl Publisher {
-    fn channel() -> (Self, Receiver<Accent>) {
-        // A snapshot replaces the complete accent. Keep only the latest
-        // pending value while a bus operation or reconnect is in progress.
+impl Subscriber {
+    fn channel() -> (Sender<AppearanceSnapshot>, Self) {
+        // A snapshot replaces the complete appearance state. Keep only the
+        // latest pending snapshot while the shell is busy.
         let (tx, rx) = async_channel::bounded(1);
-        (Self(tx), rx)
+        (tx, Self { rx })
     }
 
-    pub fn start(tokens: &Tokens, executor: &gpui::BackgroundExecutor) -> Self {
-        let (publisher, rx) = Self::channel();
-        executor.spawn(run(tokens.session_accent(), rx)).detach();
-        publisher
+    pub fn start(executor: &gpui::BackgroundExecutor) -> Self {
+        let (tx, subscriber) = Self::channel();
+        executor.spawn(run(tx)).detach();
+        subscriber
     }
 
-    pub fn publish(&self, tokens: &Tokens) {
-        if self.0.force_send(tokens.session_accent()).is_err() {
-            error!("Appearance publisher stopped");
-        }
+    pub fn next(&self) -> impl std::future::Future<Output = Option<AppearanceSnapshot>> + '_ {
+        async move { self.rx.recv().await.ok() }
     }
 }
 
-async fn run(mut current: Accent, rx: Receiver<Accent>) {
+async fn run(tx: Sender<AppearanceSnapshot>) {
     let initial = Duration::from_millis(250);
     let mut delay = initial;
-    while !rx.is_closed() {
-        while let Ok(next) = rx.try_recv() {
-            current = next;
-        }
-        if let Err(error) = serve(&mut current, &rx, &mut delay).await {
-            debug!("Appearance bus unavailable: {error}");
+    let mut state = AppearanceState::default();
+    while !tx.is_closed() {
+        if let Err(error) = listen(&tx, &mut state, &mut delay).await {
+            state.mark_disconnected();
+            debug!("Meniscus appearance bus unavailable: {error}");
         }
         Timer::after(delay).await;
         delay = (delay * 2).min(Duration::from_secs(30));
     }
 }
 
-async fn serve(
-    current: &mut Accent,
-    rx: &Receiver<Accent>,
+async fn listen(
+    tx: &Sender<AppearanceSnapshot>,
+    state: &mut AppearanceState,
     delay: &mut Duration,
 ) -> zbus::Result<()> {
-    let rgb = Arc::new(AtomicU32::new(current.0));
-    let read = rgb.clone();
-    let settings = appearance_portal::Settings(Box::new(move || read.load(Ordering::Relaxed)));
-    let bus = Builder::session()?
-        .serve_at(
-            PATH,
-            Snapshot {
-                generation: 1,
-                accent: *current,
-            },
-        )?
-        .serve_at(appearance_portal::PATH, settings)?
-        .build()
-        .await?;
-    let object = bus.object_server().interface::<_, Snapshot>(PATH).await?;
-    // zbus converts an occupied name to Error::NameTaken with DoNotQueue.
-    bus.request_name_with_flags(NAME, RequestNameFlags::DoNotQueue.into())
-        .await?;
-    *delay = Duration::from_millis(250);
-    appearance_portal::changed(&bus, current.0).await?;
-    while let Some(next) = future::race(async { rx.recv().await.ok() }, async {
-        bus.closed().await;
-        None
-    })
-    .await
+    let bus = Connection::session().await?;
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(APPEARANCE_INTERFACE)?
+        .path(APPEARANCE_PATH)?
+        .member("Changed")?
+        .build();
+    let mut stream = MessageStream::for_match_rule(rule, &bus, None).await?;
+
+    // Fetch the current snapshot after subscribing so no update is missed.
+    if let Ok(reply) = bus
+        .call_method(
+            Some(APPEARANCE_INTERFACE),
+            APPEARANCE_PATH,
+            Some(APPEARANCE_INTERFACE),
+            "GetSnapshot",
+            &(),
+        )
+        .await
+        && let Ok(raw) = reply.body().deserialize::<String>()
     {
-        let old = *current;
-        *current = next;
-        let generation = {
-            let mut snapshot = object.get_mut().await;
-            // Reacquire the name before the counter can wrap to zero.
-            if snapshot.generation == u64::MAX && next != old {
-                return Ok(());
-            }
-            if !snapshot.update(next) {
-                continue;
-            }
-            rgb.store(next.0, Ordering::Relaxed);
-            snapshot.generation
+        apply_json(raw.as_str(), state, tx);
+    }
+
+    *delay = Duration::from_millis(250);
+    while let Some(msg) = stream.next().await {
+        let Ok(msg) = msg else {
+            break;
         };
-        Snapshot::changed(object.signal_emitter(), generation, next.0, next.1).await?;
-        if next.0 != old.0 {
-            appearance_portal::changed(&bus, next.0).await?;
+        if let Ok(raw) = msg.body().deserialize::<String>() {
+            apply_json(raw.as_str(), state, tx);
         }
     }
     Ok(())
+}
+
+fn apply_json(raw: &str, state: &mut AppearanceState, tx: &Sender<AppearanceSnapshot>) {
+    let snapshot = match serde_json::from_str::<AppearanceSnapshot>(raw) {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            warn!("Ignored invalid {APPEARANCE_INTERFACE} snapshot: {error}");
+            return;
+        }
+    };
+    if state.apply(snapshot) && tx.force_send(snapshot).is_err() {
+        debug!("Appearance subscriber dropped");
+    }
 }
 
 // region:    --- Tests
@@ -144,65 +108,45 @@ async fn serve(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::{Color, Preferences};
 
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     #[test]
-    fn test_services_appearance_publish_keeps_latest_while_stalled() -> Result<()> {
+    fn test_services_appearance_apply_json_tracks_generation() -> Result<()> {
         // -- Setup & Fixtures
-        let (publisher, rx) = Publisher::channel();
-        let mut tokens = Tokens::new(
-            Default::default(),
-            Preferences {
-                accent: Some(Color::black()),
-                ..Preferences::default()
-            },
-        );
+        let (tx, subscriber) = Subscriber::channel();
+        let mut state = AppearanceState::default();
+        let first = r#"{"version":1,"generation":1,"reducedMotion":true,"highContrast":false,"reducedTransparency":false,"powerSaver":false}"#;
+        let stale = r#"{"version":1,"generation":1,"reducedMotion":false,"highContrast":true,"reducedTransparency":false,"powerSaver":false}"#;
+        let next = r#"{"version":1,"generation":2,"reducedMotion":false,"highContrast":true,"reducedTransparency":false,"powerSaver":true}"#;
 
-        // -- Exec
-        publisher.publish(&tokens);
-        for red in 0..=255 {
-            tokens.set_wallpaper_accent(Some(Color::from_rgb(red, 0, 0)));
-            publisher.publish(&tokens);
-        }
+        // -- Exec & Check
+        apply_json(first, &mut state, &tx);
+        let received = subscriber.rx.try_recv()?;
+        assert_eq!(received.generation, 1);
+        assert!(received.reduced_motion);
 
-        // -- Check
-        assert_eq!(rx.try_recv()?, (0xff0000, "wallpaper"));
-        assert!(rx.is_empty());
-        tokens.set_wallpaper_accent(None);
-        publisher.publish(&tokens);
-        assert_eq!(rx.try_recv()?, (0, "manual"));
+        apply_json(stale, &mut state, &tx);
+        assert!(subscriber.rx.try_recv().is_err());
+
+        apply_json(next, &mut state, &tx);
+        let received = subscriber.rx.try_recv()?;
+        assert_eq!(received.generation, 2);
+        assert!(received.high_contrast);
+        assert!(received.power_saver);
         Ok(())
     }
 
     #[test]
-    fn test_services_appearance_update_tracks_committed_source_and_rgb() -> Result<()> {
+    fn test_services_appearance_apply_json_ignores_invalid_payload() -> Result<()> {
         // -- Setup & Fixtures
-        let mut tokens = Tokens::new(Default::default(), Preferences::default());
-        let mut state = Snapshot {
-            generation: 1,
-            accent: tokens.session_accent(),
-        };
-        assert_eq!(state.get_snapshot().2, "theme");
+        let (tx, subscriber) = Subscriber::channel();
+        let mut state = AppearanceState::default();
 
         // -- Exec & Check
-        tokens.set_preferences(Preferences {
-            accent: Some(Color::black()),
-            ..Preferences::default()
-        });
-        assert!(state.update(tokens.session_accent()));
-        assert_eq!(state.get_snapshot(), (2, 0, "manual"));
-        tokens.set_wallpaper_accent(Some(Color::black()));
-        assert!(state.update(tokens.session_accent()));
-        assert!(!state.update(tokens.session_accent()));
-        assert_eq!(state.get_snapshot(), (3, 0, "wallpaper"));
-        tokens.set_wallpaper_accent(Some(Color::from_rgb(1, 2, 3)));
-        assert!(state.update(tokens.session_accent()));
-        assert_eq!(state.get_snapshot(), (4, 0x010203, "wallpaper"));
-        tokens.set_wallpaper_accent(None);
-        assert!(state.update(tokens.session_accent()));
-        assert_eq!(state.get_snapshot(), (5, 0, "manual"));
+        apply_json("not json", &mut state, &tx);
+        assert!(!state.is_connected());
+        assert!(subscriber.rx.try_recv().is_err());
         Ok(())
     }
 }

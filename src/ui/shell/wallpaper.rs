@@ -22,9 +22,6 @@ impl ShellApp {
             .and_then(|image| image.accent)
             .filter(|_| self.shell_config.appearance.wallpaper_accent);
         self.tokens.set_wallpaper_accent(accent);
-        if let Some(publisher) = &self.appearance_publisher {
-            publisher.publish(&self.tokens);
-        }
         if let Some(session) = self.availability.command_session()
             && (accent.is_some() || self.wallpaper_border_queued)
         {

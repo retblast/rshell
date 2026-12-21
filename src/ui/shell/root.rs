@@ -78,7 +78,7 @@ pub(in crate::ui) struct WallpaperOutput {
 /// The rshell application root.
 pub struct ShellApp {
     pub(in crate::ui) tokens: Tokens,
-    pub(super) appearance_publisher: Option<crate::services::appearance::Publisher>,
+    pub(super) _appearance_subscription: Option<gpui::Task<()>>,
     pub(in crate::ui) coordinator: Coordinator,
     pub(in crate::ui) session: Session,
     pub(in crate::ui) status: ConnectionStatus,
@@ -1124,10 +1124,33 @@ impl ShellApp {
             crate::services::display_socket::DisplaySocket::from_env(),
         );
         if !shell.offline_mode {
-            shell.appearance_publisher = Some(crate::services::appearance::Publisher::start(
-                &shell.tokens,
-                cx.background_executor(),
-            ));
+            let subscriber = crate::services::appearance::Subscriber::start(cx.background_executor());
+            shell._appearance_subscription = Some(cx.spawn(async move |this, cx| {
+                while let Some(snapshot) = subscriber.next().await {
+                    let ok = this
+                        .update(cx, |shell, cx| {
+                            let mut prefs = shell.tokens.preferences().clone();
+                            prefs.reduced_motion = snapshot.reduced_motion;
+                            prefs.high_contrast = snapshot.high_contrast;
+                            prefs.reduced_transparency = snapshot.reduced_transparency;
+                            prefs.power_saver = snapshot.power_saver;
+                            shell.tokens.set_preferences(prefs);
+                            if let Some(accent) = snapshot.accent {
+                                shell.tokens.set_wallpaper_accent(Some(crate::theme::Color::new(
+                                    accent.red,
+                                    accent.green,
+                                    accent.blue,
+                                    accent.alpha,
+                                )));
+                            }
+                            cx.notify();
+                        })
+                        .is_ok();
+                    if !ok {
+                        break;
+                    }
+                }
+            }));
         }
         if let Some(error) = sensors_failure {
             shell
@@ -1304,7 +1327,7 @@ impl ShellApp {
             monitor_refresh_needed: false,
             gaming_monitor_poll: None,
             preferred_output,
-            appearance_publisher: None,
+            _appearance_subscription: None,
             offline_mode,
             _display_subscription: subscription,
         }
