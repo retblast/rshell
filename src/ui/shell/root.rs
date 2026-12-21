@@ -126,6 +126,10 @@ pub struct ShellApp {
     pub(in crate::ui) clipboard_window_request: Option<DeferredWindowRequest>,
     pub(in crate::ui) wallpaper_runtime: crate::services::wallpaper_runtime::WallpaperRuntime,
 
+    /// Shared queue for Polkit and SSH askpass prompts.
+    pub(in crate::ui) auth_queue:
+        std::sync::Arc<std::sync::Mutex<crate::services::auth_prompt::AuthPromptQueue>>,
+
     /// The latest user wallpaper request. Save results use its generation to
     /// avoid clearing the status of a newer request.
     pub(in crate::ui) wallpaper_user_apply_generation: Option<u64>,
@@ -1240,6 +1244,9 @@ impl ShellApp {
             system_scroll: system_menu::SystemScroll::default(),
             clipboard_worker: None,
             clipboard_history: crate::services::clipboard_history::ClipboardHistory::default(),
+            auth_queue: std::sync::Arc::new(std::sync::Mutex::new(
+                crate::services::auth_prompt::AuthPromptQueue::default(),
+            )),
             clipboard_status: if shell_config.shell.clipboard_history {
                 crate::services::clipboard_history::ClipboardStatus::Starting
             } else {

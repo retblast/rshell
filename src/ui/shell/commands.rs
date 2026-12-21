@@ -36,6 +36,43 @@ impl ShellApp {
                 return;
             }
             "settings" => self.toggle_settings(cx),
+            _ if command.starts_with("auth-askpass:") => {
+                let prompt = command
+                    .strip_prefix("auth-askpass:")
+                    .unwrap_or_default()
+                    .to_owned();
+                let rx = {
+                    let mut queue = self
+                        .auth_queue
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let (_id, rx) = queue.enqueue(
+                        crate::services::auth_prompt::AuthKind::SshAskpass { prompt },
+                    );
+                    rx
+                };
+                std::thread::spawn(move || {
+                    let reply = rx
+                        .recv()
+                        .unwrap_or(crate::services::auth_prompt::AuthReply::Shutdown);
+                    let response = match reply {
+                        crate::services::auth_prompt::AuthReply::Submit(secret) => {
+                            secret.expose().to_owned()
+                        }
+                        crate::services::auth_prompt::AuthReply::Cancel => {
+                            "error: cancelled".to_owned()
+                        }
+                        crate::services::auth_prompt::AuthReply::Timeout => {
+                            "error: timeout".to_owned()
+                        }
+                        crate::services::auth_prompt::AuthReply::Shutdown => {
+                            "error: shutdown".to_owned()
+                        }
+                    };
+                    let _ = reply_tx.send(response);
+                });
+                return;
+            }
             _ => "error: unknown command".to_owned(),
         };
         let _ = reply_tx.send(result);

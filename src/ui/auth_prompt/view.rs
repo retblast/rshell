@@ -2,10 +2,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px, rgba};
+use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px};
 
 use crate::services::auth_prompt::{AuthKind, AuthPromptQueue, AuthRequestView, Secret};
-use crate::theme::Tokens;
+use crate::theme::{Tokens, materials};
 
 /// Compact drop-down prompt anchored to the center of the top bar.
 pub struct AuthPromptView {
@@ -126,8 +126,12 @@ impl Render for AuthPromptView {
             );
 
         if let Some(badge) = queue_badge {
-            header_row =
-                header_row.child(div().text_xs().text_color(rgba(tokens.text.frost_2.to_u32())).child(badge));
+            header_row = header_row.child(
+                div()
+                    .text_xs()
+                    .text_color(materials::to_rgba(tokens.text.frost_2))
+                    .child(badge),
+            );
         }
 
         let mut card = div()
@@ -137,16 +141,16 @@ impl Render for AuthPromptView {
             .flex()
             .flex_col()
             .rounded(px(tokens.radii.container))
-            .bg(rgba(tokens.frost.background.to_u32()))
+            .bg(materials::to_rgba(tokens.frost.background))
             .border_1()
-            .border_color(rgba(tokens.hairline.to_u32()))
-            .text_color(rgba(tokens.frost.text.to_u32()))
+            .border_color(materials::to_rgba(tokens.hairline))
+            .text_color(materials::to_rgba(tokens.frost.text))
             .track_focus(&self.focus_handle)
             .child(header_row)
             .child(
                 div()
                     .text_xs()
-                    .text_color(rgba(tokens.text.frost_2.to_u32()))
+                    .text_color(materials::to_rgba(tokens.text.frost_2))
                     .child(message),
             );
 
@@ -154,7 +158,7 @@ impl Render for AuthPromptView {
             card = card.child(
                 div()
                     .text_xs()
-                    .text_color(rgba(tokens.text.frost_2.to_u32()))
+                    .text_color(materials::to_rgba(tokens.text.frost_2))
                     .child(identity),
             );
         }
@@ -166,9 +170,9 @@ impl Render for AuthPromptView {
                 .flex()
                 .items_center()
                 .rounded(px(tokens.radii.field))
-                .bg(rgba(tokens.selection.fill.to_u32()))
+                .bg(materials::to_rgba(tokens.selection.fill))
                 .border_1()
-                .border_color(rgba(tokens.focus.color.to_u32()))
+                .border_color(materials::to_rgba(tokens.focus.color))
                 .child(masked),
         );
 
@@ -176,7 +180,7 @@ impl Render for AuthPromptView {
             card = card.child(
                 div()
                     .text_xs()
-                    .text_color(rgba(tokens.colors.danger.to_u32()))
+                    .text_color(materials::to_rgba(tokens.colors.danger))
                     .child(err),
             );
         }
@@ -190,7 +194,7 @@ impl Render for AuthPromptView {
                 .child(
                     div()
                         .text_xs()
-                        .text_color(rgba(tokens.text.frost_2.to_u32()))
+                        .text_color(materials::to_rgba(tokens.text.frost_2))
                         .child("Enter submit · Esc cancel"),
                 )
                 .child(
@@ -205,7 +209,7 @@ impl Render for AuthPromptView {
                         .px(px(12.0))
                         .py(px(6.0))
                         .rounded(px(tokens.radii.button))
-                        .bg(rgba(tokens.accent.to_u32()))
+                        .bg(materials::to_rgba(tokens.accent))
                         .child(submit_label),
                 ),
         )
