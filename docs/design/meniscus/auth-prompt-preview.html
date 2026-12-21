@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="../../../../meniscus/docs/mocks/kit/states.css">
 <link rel="stylesheet" href="../../../../meniscus/docs/mocks/kit/components.css">
 <style>
+  * { box-sizing: border-box; }
+
   body {
     margin: 0;
     min-height: 100vh;
@@ -25,6 +27,15 @@
     align-items: center;
   }
 
+  button,
+  label,
+  .mn-btn,
+  .mn-pill,
+  .mn-toggle {
+    cursor: pointer;
+    user-select: none;
+  }
+
   .top-bar {
     width: 100%;
     height: 34px;
@@ -35,7 +46,7 @@
     font-size: 12px;
     font-weight: 600;
     color: var(--mn-ink);
-    background: color-mix(in srgb, var(--mn-frost-tint) 72%, transparent);
+    background: color-mix(in srgb, var(--mn-frost-tint) 76%, transparent);
     backdrop-filter: blur(14px) saturate(1.15);
     border-bottom: 1px solid var(--mn-glass-hairline);
   }
@@ -51,8 +62,17 @@
   }
 
   .prompt-card {
-    width: min(390px, 100%);
+    width: min(400px, 100%);
     gap: var(--mn-space-5);
+    background: color-mix(in srgb, var(--mn-frost-tint) 82%, transparent);
+    backdrop-filter: blur(14px) saturate(1.15);
+    border: 1px solid var(--mn-glass-hairline);
+    box-shadow: var(--mn-shadow-frost);
+  }
+
+  body.solid .prompt-card {
+    background: var(--mn-fallback-frost);
+    backdrop-filter: none;
   }
 
   .prompt-card.hidden {
@@ -63,6 +83,19 @@
     display: flex;
     align-items: flex-start;
     gap: var(--mn-space-4);
+  }
+
+  .icon-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--mn-radius-button);
+    background: var(--mn-selection);
+    color: var(--mn-accent-ink);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 14px;
+    flex-shrink: 0;
   }
 
   .header-text {
@@ -91,12 +124,38 @@
   }
 
   .identity-well {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--mn-space-3);
+    height: auto;
+    padding: var(--mn-space-2) var(--mn-space-4);
+    gap: 2px;
     font-size: 11px;
     color: var(--mn-ink-2);
-    padding: var(--mn-space-2) var(--mn-space-4);
+  }
+
+  .identity-well .mn-well-line {
+    height: auto;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+
+  .field-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mn-space-2);
+  }
+
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mn-ink-2);
+  }
+
+  .mn-field input:focus {
+    outline: none;
+  }
+
+  .mn-field:focus-within {
+    border-color: var(--mn-accent);
+    box-shadow: var(--mn-shadow-field-inset), 0 0 0 2px var(--mn-selection);
   }
 
   .error-banner {
@@ -114,9 +173,23 @@
     display: block;
   }
 
+  .status-toast {
+    display: none;
+    padding: var(--mn-space-2) var(--mn-space-4);
+    border-radius: var(--mn-radius-chip);
+    background: var(--mn-selection);
+    color: var(--mn-accent-ink);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .status-toast.visible {
+    display: block;
+  }
+
   .locked-note {
     display: none;
-    width: min(390px, 100%);
+    width: min(400px, 100%);
     text-align: center;
     font-size: 12px;
     color: var(--mn-ink-2);
@@ -126,14 +199,7 @@
     display: block;
   }
 
-  .field-label {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--mn-ink-2);
-  }
-
   .hint {
-    margin-right: auto;
     font-size: 11px;
     color: var(--mn-ink-3);
   }
@@ -148,20 +214,57 @@
     min-height: 22px;
     padding: 0 var(--mn-space-3);
     font-size: 11px;
+    box-shadow: none;
+    background: var(--mn-selection);
+    color: var(--mn-accent-ink);
+  }
+
+  .mock-tools {
+    width: min(520px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: var(--mn-space-4);
+  }
+
+  .toggle-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: var(--mn-space-2) var(--mn-space-4);
+  }
+
+  .mn-btn.mn-pebble {
+    padding: 0 var(--mn-space-4);
+  }
+
+  .mn-pill.mn-pebble {
+    padding: 0 var(--mn-space-6);
+  }
+
+  .mn-pill.primary {
+    background: var(--mn-selection);
+    color: var(--mn-accent-ink);
+  }
+
+  .mn-pill.primary:hover {
+    background: #c2daf6;
+  }
+
+  .mn-pill.primary:active {
+    transform: scale(0.98);
   }
 </style>
 </head>
 <body>
   <header class="top-bar">
     <span>1 2 3</span>
-    <span>16:25</span>
+    <span>16:39</span>
     <span>rshell</span>
   </header>
 
   <main class="stage">
     <section class="mn-card prompt-card" id="prompt" role="dialog" aria-labelledby="prompt-title" aria-modal="true">
       <div class="header">
-        <div class="mn-pebble" id="prompt-icon" aria-hidden="true">K</div>
+        <div class="icon-badge" id="prompt-icon" aria-hidden="true">K</div>
         <div class="header-text">
           <div class="title-row">
             <h1 class="title" id="prompt-title">Authentication required</h1>
@@ -174,22 +277,34 @@
       </div>
 
       <div class="mn-well identity-well" id="identity-row">
-        <span>Identity: <strong>retblast</strong></span>
-        <span>org.freedesktop.policykit.exec</span>
+        <div class="mn-well-line">
+          <span>Identity</span>
+          <strong>retblast</strong>
+        </div>
+        <div class="mn-well-line">
+          <span>Action</span>
+          <span>org.freedesktop.policykit.exec</span>
+        </div>
       </div>
 
-      <label class="field-label" for="secret-input" id="field-label">Password</label>
-      <input class="mn-field" id="secret-input" type="password" autocomplete="off" placeholder="Enter password" />
+      <div class="field-group">
+        <label class="field-label" for="secret-input" id="field-label">Password</label>
+        <div class="mn-field">
+          <input id="secret-input" type="password" autocomplete="off" placeholder="Enter password" />
+        </div>
+      </div>
 
       <div class="error-banner" id="error-banner" role="alert">
         Incorrect password. Please try again.
       </div>
 
+      <div class="status-toast" id="status-toast" role="status" aria-live="polite"></div>
+
       <div class="mn-actions">
         <span class="hint">Enter submit · Esc cancel</span>
         <div class="actions-right">
-          <button type="button" class="mn-btn">Cancel</button>
-          <button type="button" class="mn-pill primary" id="btn-submit">Authenticate</button>
+          <button type="button" class="mn-btn mn-pebble" id="btn-cancel">Cancel</button>
+          <button type="button" class="mn-pill primary mn-pebble" id="btn-submit">Authenticate</button>
         </div>
       </div>
     </section>
@@ -198,25 +313,38 @@
       Session is locked — authentication prompt is deferred until unlock.
     </div>
 
-    <div class="mn-tools" aria-label="Mock controls">
+    <div class="mn-tools mock-tools" aria-label="Mock controls">
       <div class="mn-tabs" role="tablist">
-        <button type="button" class="mn-btn" id="mode-polkit" role="tab" aria-selected="true">Polkit</button>
-        <button type="button" class="mn-btn" id="mode-ssh" role="tab" aria-selected="false">SSH Askpass</button>
+        <button type="button" class="mn-btn mn-pebble" id="mode-polkit" role="tab" aria-selected="true">Polkit</button>
+        <button type="button" class="mn-btn mn-pebble" id="mode-ssh" role="tab" aria-selected="false">SSH Askpass</button>
       </div>
-      <label><input type="checkbox" id="toggle-error" /> Invalid password</label>
-      <label><input type="checkbox" id="toggle-queue" checked /> Queued (1 of 2)</label>
-      <label><input type="checkbox" id="toggle-locked" /> Locked</label>
-      <label><input type="checkbox" id="toggle-solid" /> Reduced transparency</label>
-      <label><input type="checkbox" id="toggle-contrast" /> High contrast</label>
-      <label><input type="checkbox" id="toggle-reduced" /> Reduced motion</label>
+
+      <div class="toggle-grid">
+        <button type="button" class="mn-toggle" role="switch" aria-checked="false" id="toggle-error">Invalid password</button>
+        <button type="button" class="mn-toggle" role="switch" aria-checked="true" id="toggle-queue">Queued (1 of 2)</button>
+        <button type="button" class="mn-toggle" role="switch" aria-checked="false" id="toggle-locked">Locked</button>
+        <button type="button" class="mn-toggle" role="switch" aria-checked="false" id="toggle-solid">Reduced transparency</button>
+        <button type="button" class="mn-toggle" role="switch" aria-checked="false" id="toggle-contrast">High contrast</button>
+        <button type="button" class="mn-toggle" role="switch" aria-checked="false" id="toggle-reduced">Reduced motion</button>
+      </div>
     </div>
   </main>
 
-  <script type="module">
-    import { bindPressLight, bindToggles, bindTabs } from "../../../../meniscus/docs/mocks/kit/controls.js";
-    bindPressLight();
-    bindToggles();
-    bindTabs();
+  <script>
+    // Inline script so the mock stays fully interactive even when opened over file://
+    for (const el of document.querySelectorAll(".mn-pebble")) {
+      el.addEventListener("pointermove", (event) => {
+        const rect = el.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+        const x = (event.clientX - rect.x) / rect.width;
+        const y = (event.clientY - rect.y) / rect.height;
+        const active = el.matches(":active");
+        el.style.setProperty("--press-x", `${100 * x}%`);
+        el.style.setProperty("--press-y", `${100 * y}%`);
+        el.style.setProperty("--press-light-x", `${100 * (active ? 1 - x : x)}%`);
+        el.style.setProperty("--press-light-y", `${100 * (active ? 1 - y : y)}%`);
+      });
+    }
 
     const promptEl = document.getElementById("prompt");
     const lockedNote = document.getElementById("locked-note");
@@ -227,47 +355,106 @@
     const fieldLabel = document.getElementById("field-label");
     const inputEl = document.getElementById("secret-input");
     const submitBtn = document.getElementById("btn-submit");
+    const cancelBtn = document.getElementById("btn-cancel");
     const errorBanner = document.getElementById("error-banner");
+    const statusToast = document.getElementById("status-toast");
     const queuePill = document.getElementById("queue-pill");
 
-    document.getElementById("mode-polkit").addEventListener("click", () => {
-      iconEl.textContent = "K";
-      titleEl.textContent = "Authentication required";
-      messageEl.textContent = "Enter your password to run nixos-rebuild switch.";
-      identityRow.style.display = "flex";
-      fieldLabel.textContent = "Password";
-      inputEl.placeholder = "Enter password";
-      submitBtn.textContent = "Authenticate";
+    function showToast(text) {
+      statusToast.textContent = text;
+      statusToast.classList.add("visible");
+      clearTimeout(showToast.timer);
+      showToast.timer = setTimeout(() => statusToast.classList.remove("visible"), 2200);
+    }
+
+    const modeButtons = [
+      document.getElementById("mode-polkit"),
+      document.getElementById("mode-ssh"),
+    ];
+
+    function setMode(mode) {
+      modeButtons[0].setAttribute("aria-selected", String(mode === "polkit"));
+      modeButtons[1].setAttribute("aria-selected", String(mode === "ssh"));
+      if (mode === "polkit") {
+        iconEl.textContent = "K";
+        titleEl.textContent = "Authentication required";
+        messageEl.textContent = "Enter your password to run nixos-rebuild switch.";
+        identityRow.style.display = "flex";
+        fieldLabel.textContent = "Password";
+        inputEl.placeholder = "Enter password";
+        submitBtn.textContent = "Authenticate";
+      } else {
+        iconEl.textContent = "S";
+        titleEl.textContent = "SSH passphrase";
+        messageEl.textContent = "Enter passphrase for key '/home/retblast/.ssh/id_ed25519':";
+        identityRow.style.display = "none";
+        fieldLabel.textContent = "Passphrase";
+        inputEl.placeholder = "Enter passphrase";
+        submitBtn.textContent = "Unlock";
+      }
+      inputEl.focus();
+    }
+
+    modeButtons[0].addEventListener("click", () => setMode("polkit"));
+    modeButtons[1].addEventListener("click", () => setMode("ssh"));
+
+    function bindSwitch(id, onChange) {
+      const el = document.getElementById(id);
+      el.addEventListener("click", () => {
+        const next = el.getAttribute("aria-checked") !== "true";
+        el.setAttribute("aria-checked", String(next));
+        onChange(next);
+      });
+    }
+
+    bindSwitch("toggle-error", (on) => {
+      errorBanner.classList.toggle("visible", on);
+    });
+    bindSwitch("toggle-queue", (on) => {
+      queuePill.style.display = on ? "inline-flex" : "none";
+    });
+    bindSwitch("toggle-locked", (on) => {
+      promptEl.classList.toggle("hidden", on);
+      lockedNote.classList.toggle("visible", on);
+    });
+    bindSwitch("toggle-solid", (on) => {
+      document.body.classList.toggle("solid", on);
+    });
+    bindSwitch("toggle-contrast", (on) => {
+      document.body.classList.toggle("contrast", on);
+    });
+    bindSwitch("toggle-reduced", (on) => {
+      document.body.classList.toggle("reduced", on);
     });
 
-    document.getElementById("mode-ssh").addEventListener("click", () => {
-      iconEl.textContent = "S";
-      titleEl.textContent = "SSH passphrase";
-      messageEl.textContent = "Enter passphrase for key '/home/retblast/.ssh/id_ed25519':";
-      identityRow.style.display = "none";
-      fieldLabel.textContent = "Passphrase";
-      inputEl.placeholder = "Enter passphrase";
-      submitBtn.textContent = "Unlock";
-    });
+    function handleSubmit() {
+      if (!inputEl.value) {
+        errorBanner.classList.add("visible");
+        document.getElementById("toggle-error").setAttribute("aria-checked", "true");
+        showToast("Empty input — mock shows inline error.");
+        return;
+      }
+      errorBanner.classList.remove("visible");
+      document.getElementById("toggle-error").setAttribute("aria-checked", "false");
+      inputEl.value = "";
+      showToast("Submitted (input cleared).");
+    }
 
-    document.getElementById("toggle-error").addEventListener("change", (e) => {
-      errorBanner.classList.toggle("visible", e.target.checked);
-    });
-    document.getElementById("toggle-queue").addEventListener("change", (e) => {
-      queuePill.style.display = e.target.checked ? "inline-flex" : "none";
-    });
-    document.getElementById("toggle-locked").addEventListener("change", (e) => {
-      promptEl.classList.toggle("hidden", e.target.checked);
-      lockedNote.classList.toggle("visible", e.target.checked);
-    });
-    document.getElementById("toggle-solid").addEventListener("change", (e) => {
-      document.body.classList.toggle("solid", e.target.checked);
-    });
-    document.getElementById("toggle-contrast").addEventListener("change", (e) => {
-      document.body.classList.toggle("contrast", e.target.checked);
-    });
-    document.getElementById("toggle-reduced").addEventListener("change", (e) => {
-      document.body.classList.toggle("reduced", e.target.checked);
+    function handleCancel() {
+      inputEl.value = "";
+      showToast("Cancelled (input cleared).");
+    }
+
+    submitBtn.addEventListener("click", handleSubmit);
+    cancelBtn.addEventListener("click", handleCancel);
+    inputEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        handleSubmit();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        handleCancel();
+      }
     });
   </script>
 </body>
