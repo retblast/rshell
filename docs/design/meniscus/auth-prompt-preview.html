@@ -16,6 +16,10 @@
       radial-gradient(circle at 20% 20%, #3a4a5a 0%, transparent 45%),
       radial-gradient(circle at 80% 80%, #2a3a4a 0%, transparent 45%),
       linear-gradient(135deg, #1a2530, #0d1218);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Cantarell", sans-serif;
+    color: var(--mn-ink);
+    font-size: 13px;
+    line-height: 1.4;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -24,15 +28,16 @@
   .top-bar {
     width: 100%;
     height: 34px;
-    padding: 0 14px;
+    padding: 0 var(--mn-space-6);
     display: flex;
     align-items: center;
     justify-content: space-between;
     font-size: 12px;
     font-weight: 600;
-    background: var(--mn-frost-bg, rgba(242, 247, 252, 0.66));
+    color: var(--mn-ink);
+    background: color-mix(in srgb, var(--mn-frost-tint) 72%, transparent);
     backdrop-filter: blur(14px) saturate(1.15);
-    border-bottom: 1px solid var(--mn-hairline, rgba(0, 0, 0, 0.12));
+    border-bottom: 1px solid var(--mn-glass-hairline);
   }
 
   .stage {
@@ -40,16 +45,14 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 12px 16px 24px;
-    gap: 16px;
+    padding: var(--mn-space-5) var(--mn-space-6) var(--mn-space-8);
+    gap: var(--mn-space-7);
     flex: 1;
   }
 
   .prompt-card {
     width: min(390px, 100%);
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+    gap: var(--mn-space-5);
   }
 
   .prompt-card.hidden {
@@ -59,7 +62,7 @@
   .header {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
+    gap: var(--mn-space-4);
   }
 
   .header-text {
@@ -71,35 +74,37 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--mn-space-3);
   }
 
   .title {
     margin: 0;
     font-size: 13px;
     font-weight: 700;
+    color: var(--mn-ink);
   }
 
   .subtitle {
     margin: 2px 0 0;
     font-size: 12px;
-    opacity: 0.8;
+    color: var(--mn-ink-2);
   }
 
   .identity-well {
     display: flex;
     justify-content: space-between;
-    gap: 8px;
+    gap: var(--mn-space-3);
     font-size: 11px;
-    padding: 6px 10px;
+    color: var(--mn-ink-2);
+    padding: var(--mn-space-2) var(--mn-space-4);
   }
 
   .error-banner {
     display: none;
-    padding: 6px 10px;
-    border-radius: 8px;
-    color: var(--mn-danger, #C01C28);
-    background: rgba(192, 28, 40, 0.12);
+    padding: var(--mn-space-2) var(--mn-space-4);
+    border-radius: var(--mn-radius-chip);
+    color: var(--mn-danger);
+    background: var(--mn-danger-wash);
     border: 1px solid rgba(192, 28, 40, 0.30);
     font-size: 12px;
     font-weight: 600;
@@ -114,23 +119,42 @@
     width: min(390px, 100%);
     text-align: center;
     font-size: 12px;
+    color: var(--mn-ink-2);
   }
 
   .locked-note.visible {
     display: block;
   }
 
+  .field-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--mn-ink-2);
+  }
+
   .hint {
     margin-right: auto;
     font-size: 11px;
-    opacity: 0.65;
+    color: var(--mn-ink-3);
+  }
+
+  .actions-right {
+    display: flex;
+    align-items: center;
+    gap: var(--mn-space-3);
+  }
+
+  .queue-badge {
+    min-height: 22px;
+    padding: 0 var(--mn-space-3);
+    font-size: 11px;
   }
 </style>
 </head>
 <body>
   <header class="top-bar">
     <span>1 2 3</span>
-    <span>16:23</span>
+    <span>16:25</span>
     <span>rshell</span>
   </header>
 
@@ -141,7 +165,7 @@
         <div class="header-text">
           <div class="title-row">
             <h1 class="title" id="prompt-title">Authentication required</h1>
-            <span class="mn-pill" id="queue-pill">1 of 2</span>
+            <span class="mn-pill queue-badge" id="queue-pill">1 of 2</span>
           </div>
           <p class="subtitle" id="prompt-message">
             Enter your password to run nixos-rebuild switch.
@@ -154,7 +178,7 @@
         <span>org.freedesktop.policykit.exec</span>
       </div>
 
-      <label for="secret-input" id="field-label" style="font-size:11px;font-weight:600;">Password</label>
+      <label class="field-label" for="secret-input" id="field-label">Password</label>
       <input class="mn-field" id="secret-input" type="password" autocomplete="off" placeholder="Enter password" />
 
       <div class="error-banner" id="error-banner" role="alert">
@@ -163,8 +187,10 @@
 
       <div class="mn-actions">
         <span class="hint">Enter submit · Esc cancel</span>
-        <button type="button" class="mn-btn">Cancel</button>
-        <button type="button" class="mn-btn mn-btn-primary" id="btn-submit">Authenticate</button>
+        <div class="actions-right">
+          <button type="button" class="mn-btn">Cancel</button>
+          <button type="button" class="mn-pill primary" id="btn-submit">Authenticate</button>
+        </div>
       </div>
     </section>
 
