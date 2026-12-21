@@ -1,6 +1,6 @@
 # rshell repository instructions
 
-This repository inherits the shared R-suite engineering guide from `retblast/meniscus` (`../meniscus/AGENTS.md`: Rust, Nix, PR stack review, SemVer/release checks, HTML-mock-first, and verification rules). Meniscus design language, tokens, materials, controls, and motion are owned by the `retblast/meniscus` repository/library. Local instructions below extend or override the shared guide for `rshell`.
+This repository inherits the shared R-suite engineering guide from `retblast/meniscus` (`../meniscus/AGENTS.md`: Rust, Nix, PR stack review, SemVer/release checks, HTML-mock-first, and verification rules). Meniscus design language, tokens, materials, controls, and motion are owned by the `retblast/meniscus` repository/library. For HTML mocks, reuse the shared kit in `../meniscus/docs/mocks/kit/` (see `../meniscus/docs/mocks/kit/README.md`) instead of rebuilding control styles from scratch. Local instructions below extend or override the shared guide for `rshell`.
 
 ## Start here
 
