@@ -30,8 +30,8 @@ impl Subscriber {
         subscriber
     }
 
-    pub fn next(&self) -> impl std::future::Future<Output = Option<AppearanceSnapshot>> + '_ {
-        async move { self.rx.recv().await.ok() }
+    pub async fn next(&self) -> Option<AppearanceSnapshot> {
+        self.rx.recv().await.ok()
     }
 }
 

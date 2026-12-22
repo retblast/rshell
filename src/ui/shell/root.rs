@@ -1130,7 +1130,7 @@ impl ShellApp {
                 while let Some(snapshot) = subscriber.next().await {
                     let ok = this
                         .update(cx, |shell, cx| {
-                            let mut prefs = shell.tokens.preferences().clone();
+                            let mut prefs = shell.tokens.preferences();
                             prefs.reduced_motion = snapshot.reduced_motion;
                             prefs.high_contrast = snapshot.high_contrast;
                             prefs.reduced_transparency = snapshot.reduced_transparency;
