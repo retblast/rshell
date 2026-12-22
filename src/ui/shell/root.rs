@@ -1124,7 +1124,8 @@ impl ShellApp {
             crate::services::display_socket::DisplaySocket::from_env(),
         );
         if !shell.offline_mode {
-            let subscriber = crate::services::appearance::Subscriber::start(cx.background_executor());
+            let subscriber =
+                crate::services::appearance::Subscriber::start(cx.background_executor());
             shell._appearance_subscription = Some(cx.spawn(async move |this, cx| {
                 while let Some(snapshot) = subscriber.next().await {
                     let ok = this
@@ -1136,12 +1137,14 @@ impl ShellApp {
                             prefs.power_saver = snapshot.power_saver;
                             shell.tokens.set_preferences(prefs);
                             if let Some(accent) = snapshot.accent {
-                                shell.tokens.set_wallpaper_accent(Some(crate::theme::Color::new(
-                                    accent.red,
-                                    accent.green,
-                                    accent.blue,
-                                    accent.alpha,
-                                )));
+                                shell
+                                    .tokens
+                                    .set_wallpaper_accent(Some(crate::theme::Color::new(
+                                        accent.red,
+                                        accent.green,
+                                        accent.blue,
+                                        accent.alpha,
+                                    )));
                             }
                             cx.notify();
                         })
