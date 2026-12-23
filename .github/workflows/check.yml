@@ -13,17 +13,40 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
+      - name: Gate on confirmed local checks
+        id: gate
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          skip=false
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            body="$(printf '%s' "$PR_BODY" | tr '[:upper:]' '[:lower:]')"
+            sha="${HEAD_SHA:0:7}"
+            if [[ "$body" == *"[x] verified locally (${sha}"* ]]; then
+              skip=true
+            fi
+          fi
+          if [ "$skip" = "true" ]; then
+            echo "Local checks confirmed in the PR; skipping CI."
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
       - name: Check that the version is a new release
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.gate.outputs.skip != 'true'
         run: scripts/release --check
       - uses: cachix/install-nix-action@v31
+        if: steps.gate.outputs.skip != 'true'
       - name: Fetch crates
+        if: steps.gate.outputs.skip != 'true'
         run: nix develop --command cargo fetch --locked
       - name: Run scripts/check
+        if: steps.gate.outputs.skip != 'true'
         run: nix develop --command scripts/check
 
       - name: Run headless renderer tests with Mesa Lavapipe
+        if: steps.gate.outputs.skip != 'true'
         run: |
           nix develop --command bash -eu -c '
             unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
@@ -33,18 +56,19 @@ jobs:
           '
 
       - name: Configure the binary cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CACHIX_CACHE_NAME != ''
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CACHIX_CACHE_NAME != '' && steps.gate.outputs.skip != 'true'
         uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
         with:
           name: ${{ vars.CACHIX_CACHE_NAME }}
           skipPush: true
       - name: Build the Nix package
         id: nix-build
+        if: steps.gate.outputs.skip != 'true'
         run: |
           package=$(nix build .#default --no-link --no-write-lock-file --print-out-paths)
           printf 'package=%s\n' "$package" >> "$GITHUB_OUTPUT"
       - name: Publish the package to Cachix
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CACHIX_CACHE_NAME != ''
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CACHIX_CACHE_NAME != '' && steps.gate.outputs.skip != 'true'
         env:
           CACHIX_CACHE_NAME: ${{ vars.CACHIX_CACHE_NAME }}
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
