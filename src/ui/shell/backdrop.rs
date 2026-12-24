@@ -18,8 +18,9 @@ use log::debug;
 use crate::services::hyprland::{Blur, OutputSurfaces, SurfaceLayout};
 use crate::services::output_router::Area;
 use crate::services::wallpaper::{ImageRegion, WallpaperFit};
-use crate::services::wallpaper_runtime::{DecodedWallpaper, RefractionBackdrop};
-use crate::theme::{Backdrop, Color, Tokens};
+use crate::services::wallpaper_runtime::DecodedWallpaper;
+use crate::theme::panel::{RefractionBackdrop, refraction_enabled};
+use crate::theme::{Backdrop, BackdropPolicy, Color, Tokens};
 
 /// The layer-shell namespace of the wallpaper surfaces.
 pub(in crate::ui) const WALLPAPER_NAMESPACE: &str = "rshell.wallpaper";
@@ -53,6 +54,10 @@ pub(in crate::ui) struct Backdrops {
     /// Whether the wallpaper behind the card of some mapped surface asks for
     /// other tints than the assumed backdrop does.
     wallpaper_matters: bool,
+
+    /// Whether the compositor handles glass and refraction through the
+    /// Meniscus material manager instead of rshell's Wayland fallback.
+    material_manager: bool,
 }
 
 /// The wallpaper's colours, measured region by region.
@@ -92,6 +97,11 @@ struct Fade {
 // region:    --- Backdrops
 
 impl Backdrops {
+    /// Whether the compositor handles glass and refraction for this shell.
+    pub(super) fn set_material_manager(&mut self, material_manager: bool) {
+        self.material_manager = material_manager;
+    }
+
     /// The regions that need measuring. The shell measures each off the
     /// GPUI thread and hands the result to [`Backdrops::set_measured`].
     pub(super) fn take_queued(&mut self) -> Vec<Measuring> {
@@ -183,10 +193,12 @@ impl Backdrops {
     }
 
     fn has_refraction_surfaces(&self, layout: Option<&SurfaceLayout>, tokens: &Tokens) -> bool {
-        self.wallpaper
-            .shown
-            .as_ref()
-            .is_some_and(|(wallpaper, _)| !wallpaper.uniform)
+        !self.material_manager
+            && self
+                .wallpaper
+                .shown
+                .as_ref()
+                .is_some_and(|(wallpaper, _)| !wallpaper.uniform)
             && refraction_enabled(tokens)
             && layout
                 .into_iter()
@@ -207,7 +219,7 @@ impl Backdrops {
         namespace: &str,
         tokens: &Tokens,
     ) -> Option<RefractionBackdrop> {
-        if !refraction_enabled(tokens) {
+        if self.material_manager || !refraction_enabled(tokens) {
             return None;
         }
         let (wallpaper, fit) = self.wallpaper.shown.as_ref()?;
@@ -265,7 +277,8 @@ impl Backdrops {
             return None;
         }
         Some(RefractionBackdrop {
-            wallpaper: wallpaper.clone(),
+            wallpaper: wallpaper.render_image.clone(),
+            wallpaper_size: [wallpaper.width, wallpaper.height],
             fit: *fit,
             output: output.size,
             surface,
@@ -299,16 +312,21 @@ impl Backdrops {
                     .as_ref()
                     .map_or(Blur::Unknown, |layout| layout.blur);
                 let inset = self.card_insets.get(namespace).copied().unwrap_or_default();
-                let wallpaper = measure
+                let measured = measure
                     .then(|| wallpaper_behind(output, namespace, inset, blur, &mut self.wallpaper))
                     .flatten();
                 self.wallpaper_matters |=
-                    wallpaper.is_some_and(|(range, _)| tints(&tokens.over(range)) != assumed_tints);
-                let proven = wallpaper.and_then(|(range, alone)| alone.then_some(range));
-                targets.push((
-                    (namespace.to_owned(), output.name.clone()),
-                    proven.unwrap_or(assumed),
-                ));
+                    measured.is_some_and(|(range, _)| tints(&tokens.over(range)) != assumed_tints);
+                let blur_tone = match blur {
+                    Blur::Kawase { tone, .. } => Some(tone),
+                    Blur::Off | Blur::Unknown => None,
+                };
+                let policy = BackdropPolicy::from_meniscus(tokens.meniscus()).with_blur(blur_tone);
+                let to = policy.choose(
+                    measured.map(|(range, _)| range),
+                    measured.is_some_and(|(_, alone)| alone),
+                );
+                targets.push(((namespace.to_owned(), output.name.clone()), to));
             }
         }
 
@@ -377,9 +395,9 @@ fn wallpaper_behind(
     blur: Blur,
     wallpaper: &mut Measurements,
 ) -> Option<(Backdrop, bool)> {
-    let (reach, xray, tone) = match blur {
-        Blur::Off => (0, false, None),
-        Blur::Kawase { reach, xray, tone } => (reach, xray, Some(tone)),
+    let (reach, xray) = match blur {
+        Blur::Off => (0, false),
+        Blur::Kawase { reach, xray, .. } => (reach, xray),
         Blur::Unknown => return None,
     };
     if !wallpaper_covers(output) {
@@ -411,10 +429,7 @@ fn wallpaper_behind(
         let measured = wallpaper.backdrop(output.size, mixed)?;
         range = Some(range.map_or(measured, |range| range.union(measured)));
     }
-    let range = match tone {
-        Some(tone) => range?.through(tone)?,
-        None => range?,
-    };
+    let range = range?;
     Some((range, alone))
 }
 
@@ -428,18 +443,6 @@ fn wallpaper_covers(output: &OutputSurfaces) -> bool {
             && at.x + at.width >= width - 1
             && at.y + at.height >= height - 1
     })
-}
-
-fn refraction_enabled(tokens: &Tokens) -> bool {
-    let preferences = tokens.preferences();
-    let lighting = tokens.controls.lighting;
-    !preferences.reduced_transparency
-        && !preferences.high_contrast
-        && !preferences.power_saver
-        && tokens.meniscus().contrast.measure_wallpaper
-        && lighting.refraction_width > 0.
-        && lighting.refraction_shift > 0.
-        && lighting.refraction_opacity.percent() > 0
 }
 
 /// The tints the translucent materials are drawn with.
@@ -519,7 +522,8 @@ mod tests {
     fn test_ui_shell_backdrop_refraction_window_obscures_then_reveals_the_wallpaper() -> Result<()>
     {
         // -- Setup & Fixtures
-        let tokens = Tokens::default();
+        let mut tokens = Tokens::default();
+        tokens.set_compositor_blur(crate::theme::BlurCapability::Supported);
         let wallpaper = DecodedWallpaper {
             render_image: std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(
                 image::RgbaImage::from_fn(64, 64, |x, y| image::Rgba([x as u8, y as u8, 0, 255])),
@@ -577,7 +581,8 @@ mod tests {
     fn test_ui_shell_backdrop_fade_shown_moves_between_the_backdrops_for_the_medium_duration()
     -> Result<()> {
         // -- Setup & Fixtures
-        let tokens = Tokens::default();
+        let mut tokens = Tokens::default();
+        tokens.set_compositor_blur(crate::theme::BlurCapability::Supported);
         let now = Instant::now();
         let fade = |ago: u64| Fade {
             from: Backdrop::solid(Color::white()),

@@ -14,8 +14,6 @@ mod launch;
 mod print;
 mod run;
 
-#[cfg(test)]
-pub(crate) use launch::load_emoji_fallback;
 pub use run::run;
 
 // endregion: --- Modules

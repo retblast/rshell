@@ -10,7 +10,7 @@ use gpui::{
 use uuid::Uuid;
 
 use crate::services::hyprland::{self, SocketPaths};
-use crate::theme::Tokens;
+use crate::theme::{Tokens, materials};
 use crate::ui::shell::{BAR_NAMESPACE, ShellApp};
 
 #[derive(Default)]
@@ -31,7 +31,11 @@ impl PassivePointer {
     ) -> Option<(Rc<Self>, Subscription)> {
         let shell = shell.read(cx);
         let preferences = shell.tokens.preferences();
-        if shell.offline_mode || preferences.reduced_motion || preferences.high_contrast {
+        if shell.material_manager
+            || shell.offline_mode
+            || preferences.reduced_motion
+            || preferences.high_contrast
+        {
             return None;
         }
         let existing = cx.default_global::<PassivePointerSource>().0.upgrade();
@@ -98,6 +102,25 @@ impl PassivePointer {
 }
 
 impl ShellApp {
+    /// Whether the compositor supports the Meniscus material manager protocol.
+    pub(in crate::ui) fn uses_material_manager(&self) -> bool {
+        self.material_manager
+    }
+
+    /// Configure a surface for the compositor path in use.
+    pub(in crate::ui) fn configure_surface(
+        &self,
+        window: &mut Window,
+        tokens: &Tokens,
+        overlay_split: bool,
+    ) {
+        if self.material_manager {
+            crate::theme::compositor::configure_window(window, tokens, overlay_split);
+        } else {
+            window.set_background_appearance(materials::glass_window_background(tokens));
+        }
+    }
+
     /// The tokens before any surface's backdrop is known.
     #[cfg(test)]
     pub fn tokens(&self) -> &Tokens {
@@ -151,7 +174,7 @@ impl ShellApp {
         &self,
         namespace: &str,
         tokens: &Tokens,
-    ) -> Option<crate::services::wallpaper_runtime::RefractionBackdrop> {
+    ) -> Option<crate::theme::panel::RefractionBackdrop> {
         self.backdrops.refraction(namespace, tokens)
     }
 

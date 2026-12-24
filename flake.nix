@@ -49,8 +49,8 @@
             cargoLock = {
               lockFile = ./Cargo.lock;
               outputHashes = {
-                "gpui-0.3.0" = "sha256-91UrCGunEbVW9kiXD13HUIag+7JE+d78GBO51jTpmTE=";
-                "meniscus-core-0.1.0" = "sha256-jmInorW3M9CkAIYbG50UEDsOl2Ln+lIChwKBMoaDge8=";
+                "gpui-0.3.0" = "sha256-XtFrLGfNM8Ma+Bf18Id7/4ccDeaQrBk5g3krMs6fYKk=";
+                "meniscus-core-0.2.0" = "sha256-Q1BCxW24DnqnjjekcxHU1iZX0foF/S0dsdg3lwqIbMg=";
                 "zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
                 "wasm_thread-0.3.3" = "sha256-+lRLCIk0S6Y5ORYjDKsYYHia2FtoSoh+rWkQh7mnPBE=";
               };
@@ -84,11 +84,9 @@
             ];
             runtimeDependencies = runtimeLibraryPaths pkgs;
             postInstall = ''
-              install -Dm644 docs/interop/org.rshell.Appearance1.xml $out/share/dbus-1/interfaces/org.rshell.Appearance1.xml
-              install -Dm644 docs/interop/rshell.portal $out/share/xdg-desktop-portal/portals/rshell.portal
               wrapProgram $out/bin/rshell \
                 --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.curl pkgs.ddcutil pkgs.fontconfig.bin pkgs.glib.bin ]} \
-                --set-default RSHELL_EMOJI_FONT "${emojiFont pkgs}" \
+                --set-default MENISCUS_EMOJI_FONT "${emojiFont pkgs}" \
                 --set-default VK_DRIVER_FILES "${intelVulkanManifest pkgs}"
             '';
             meta = {
@@ -153,7 +151,7 @@
               vulkan-loader
               wayland
             ];
-            RSHELL_EMOJI_FONT = emojiFont pkgs;
+            MENISCUS_EMOJI_FONT = emojiFont pkgs;
             RUST_SRC_PATH = "${pkgs.rustPlatform.rustLibSrc}";
             LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath (runtimeLibraryPaths pkgs);
             VK_DRIVER_FILES = intelVulkanManifest pkgs;

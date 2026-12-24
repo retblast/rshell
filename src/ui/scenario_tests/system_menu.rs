@@ -313,7 +313,7 @@ fn test_ui_system_menu_toggle_system_menu_from_the_bar_keeps_a_continuous_edge_a
         for id in ["show-bluetooth", "show-sound", "show-quick-controls"] {
             let shortcut = bounds(id)?;
             assert!((shortcut.size.width - wifi.size.width).abs() <= px(1.));
-            assert_eq!(shortcut.top(), wifi.top());
+            assert_eq!(shortcut.center().y, wifi.center().y);
             assert!(shortcut.left() >= previous.right());
             previous = shortcut;
         }

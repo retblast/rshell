@@ -75,7 +75,7 @@ impl ShellApp {
     /// Close the bar surface.
     fn close_bar_surface(&mut self, cx: &mut Context<Self>) {
         self.close_tooltip(cx);
-        self.close_notification_toast(cx);
+        self.discard_notification_toast(cx);
         self.close_osd(cx);
         self.close_system_menu(cx);
         if let Some(window) = self.bar_window.take()

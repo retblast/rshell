@@ -2,8 +2,6 @@
 
 use std::path::PathBuf;
 
-use crate::ui::icons::IconName;
-use crate::ui::text_input::{Input, InputState};
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, Render, Window,
     WindowBounds, WindowOptions, div, prelude::*, px, size,
@@ -14,7 +12,12 @@ use log::warn;
 use crate::{
     Result,
     services::greetd::{self, Update},
-    theme::{Meniscus, Tokens, controls, manifest, materials},
+    theme::{
+        Meniscus, Tokens, button, controls,
+        icons::{IconName, icon},
+        materials,
+        text_input::{Input, InputState},
+    },
 };
 
 #[derive(Clone)]
@@ -52,7 +55,7 @@ pub(crate) fn load_tokens() -> Tokens {
     let preferences = crate::services::shell_config::load()
         .appearance
         .to_preferences();
-    let meniscus = manifest::load().unwrap_or_else(|error| {
+    let meniscus = crate::services::shell_config::load_tokens().unwrap_or_else(|error| {
         warn!("{error}; using the built-in tokens");
         Meniscus::default()
     });
@@ -217,9 +220,7 @@ impl Render for Greeter {
                     .items_center()
                     .gap_2()
                     .text_color(danger)
-                    .child(
-                        crate::ui::system_menu::icon(IconName::CircleAlert, danger).flex_shrink_0(),
-                    )
+                    .child(icon(IconName::CircleAlert, danger).flex_shrink_0())
                     .child("Could not sign in."),
             });
         if let Some((prompt, secret)) = &self.prompt {
@@ -232,25 +233,26 @@ impl Render for Greeter {
             let field = controls::field(gpui::ElementId::View(input.entity_id()), focus, &tokens)
                 .w_full()
                 .child(Input::new(input).appearance(false).w_full());
-            panel = panel.child(div().child(prompt.clone())).child(field).child(
-                controls::droplet_button(
+            panel = panel
+                .child(div().child(prompt.clone()))
+                .child(field)
+                .child(button::droplet(
                     "greeter-submit",
                     "Continue",
-                    controls::Tone::Accent,
+                    "Continue",
+                    button::Tone::Accent,
                     &tokens,
-                )
-                .on_click(cx.listener(|view, _, _, cx| view.submit(cx))),
-            );
+                    cx.listener(|view, _, _, cx| view.submit(cx)),
+                ));
         } else if self.answer.is_none() {
-            panel = panel.child(
-                controls::droplet_button(
-                    "greeter-retry",
-                    "Try Again",
-                    controls::Tone::Accent,
-                    &tokens,
-                )
-                .on_click(cx.listener(|view, _, _, cx| view.begin(cx))),
-            );
+            panel = panel.child(button::droplet(
+                "greeter-retry",
+                "Try Again",
+                "Try Again",
+                button::Tone::Accent,
+                &tokens,
+                cx.listener(|view, _, _, cx| view.begin(cx)),
+            ));
         }
         div()
             .id("greeter")

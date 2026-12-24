@@ -8,8 +8,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::Result;
-use crate::services::output_router::Area;
-use crate::theme::{Backdrop, Color};
+
+pub use crate::theme::backdrop::wallpaper_overscan;
+pub use crate::theme::{ImageRegion, WallpaperFit, measure_backdrop};
 
 /// Wallpaper display mode.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -20,192 +21,34 @@ pub enum WallpaperMode {
     Slideshow,
 }
 
-/// How the wallpaper fills the output.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum WallpaperFit {
-    /// Stretch the image to the output size.
-    #[default]
-    Fill,
+/// Save and load a [`WallpaperFit`] as its lowercase name.
+mod fit_serde {
+    use crate::theme::WallpaperFit;
+    use serde::{Deserialize, Deserializer, Serializer};
 
-    /// Scale the image to fit inside the output.
-    Fit,
-
-    /// Scale the image to cover the output and crop the overflow.
-    Cover,
-
-    /// Keep the image at its own size in the center of the output.
-    Center,
-}
-
-/// A rectangle of image pixels, from `(left, top)` up to but not including
-/// `(right, bottom)`.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct ImageRegion {
-    pub left: u32,
-    pub top: u32,
-    pub right: u32,
-    pub bottom: u32,
-}
-
-/// The wallpaper's fit transform on one output, in logical px.
-pub(crate) struct WallpaperPlacement {
-    size: [f32; 2],
-    fitted: [f32; 2],
-    clip_origin: [f32; 2],
-    overscan: [f32; 2],
-}
-
-impl WallpaperPlacement {
-    /// Map a position relative to the output into image pixel coordinates.
-    /// A point outside the wallpaper can map outside the image.
-    pub(crate) fn image_point(&self, point: [f32; 2]) -> [f32; 2] {
-        std::array::from_fn(|axis| {
-            let origin = self.clip_origin[axis] - self.overscan[axis] / 2.;
-            (point[axis] - origin) * self.scale(axis)
+    pub fn serialize<S: Serializer>(fit: &WallpaperFit, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(match fit {
+            WallpaperFit::Fill => "fill",
+            WallpaperFit::Fit => "fit",
+            WallpaperFit::Cover => "cover",
+            WallpaperFit::Center => "center",
         })
     }
 
-    fn scale(&self, axis: usize) -> f32 {
-        self.size[axis] / (self.fitted[axis] + self.overscan[axis])
-    }
-}
-
-impl WallpaperFit {
-    /// The size the image is drawn at on an output, both in logical px. The
-    /// drawn image is centred on the output and clipped to it.
-    pub fn drawn_size(self, output: [f32; 2], image: [f32; 2]) -> [f32; 2] {
-        let horizontal = output[0] / image[0];
-        let vertical = output[1] / image[1];
-        match self {
-            Self::Fill => output,
-            Self::Fit => image.map(|dimension| dimension * horizontal.min(vertical)),
-            Self::Cover => image.map(|dimension| dimension * horizontal.max(vertical)),
-            Self::Center => image,
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<WallpaperFit, D::Error> {
+        match String::deserialize(deserializer)?.as_str() {
+            "fill" => Ok(WallpaperFit::Fill),
+            "fit" => Ok(WallpaperFit::Fit),
+            "cover" => Ok(WallpaperFit::Cover),
+            "center" => Ok(WallpaperFit::Center),
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["fill", "fit", "cover", "center"],
+            )),
         }
     }
-
-    /// The position of the drawn image and its scale on this output.
-    pub(crate) fn placement(self, output: [i32; 2], image: [u32; 2]) -> Option<WallpaperPlacement> {
-        if output.iter().any(|&dimension| dimension <= 0) || image.contains(&0) {
-            return None;
-        }
-        let output = output.map(|dimension| dimension as f32);
-        let size = image.map(|dimension| dimension as f32);
-        let fitted = self.drawn_size(output, size);
-        let clip_origin = std::array::from_fn(|axis| (output[axis] - fitted[axis]) / 2.);
-        let overscan = wallpaper_overscan(fitted, size);
-        Some(WallpaperPlacement {
-            size,
-            fitted,
-            clip_origin,
-            overscan,
-        })
-    }
-
-    /// The image pixels that the output shows in `area`, with the pixels
-    /// around them that scaling can blend in. `None` when the image does not
-    /// cover the whole of `area` that is on the output, because what shows
-    /// beside the image is not the wallpaper.
-    pub fn image_region(
-        self,
-        output: [i32; 2],
-        image: [u32; 2],
-        area: Area,
-    ) -> Option<ImageRegion> {
-        let area = area.clipped(output)?;
-        let placement = self.placement(output, image)?;
-        let start = [area.x as f32, area.y as f32];
-        let end = [(area.x + area.width) as f32, (area.y + area.height) as f32];
-        let first_pixel = placement.image_point(start);
-        let last_pixel = placement.image_point(end);
-        let span = |axis: usize| {
-            // The drawn image is centred, so it starts this far from the
-            // output's edge, or beyond the edge when the offset is negative.
-            let offset = placement.clip_origin[axis];
-            let (start, end) = (start[axis] - offset, end[axis] - offset);
-            // An edge that falls between two pixels may leave one uncovered.
-            let slack = if offset > 0. { 1. } else { 0. };
-            if start < slack || end > placement.fitted[axis] - slack {
-                return None;
-            }
-            // Scaling blends each output pixel from the image pixels around
-            // its position: one of them, or as many as the image is reduced by.
-            let scale = placement.scale(axis);
-            let blend = scale.ceil().max(1.) + 1.;
-            let first = (first_pixel[axis].floor() - blend).max(0.);
-            let last = (last_pixel[axis].ceil() + blend).min(placement.size[axis]);
-            Some((first as u32, last as u32))
-        };
-        let (left, right) = span(0)?;
-        let (top, bottom) = span(1)?;
-        Some(ImageRegion {
-            left,
-            top,
-            right,
-            bottom,
-        })
-    }
-}
-
-/// The extra extent of a scaled wallpaper that the fitted rectangle clips.
-/// Each side hides GPUI's blend between the edge pixels and the empty space
-/// next to the image. A one-pixel image gets enough room to keep the blend
-/// loss below half a step of an 8-bit channel.
-pub(crate) fn wallpaper_overscan(fitted: [f32; 2], image: [f32; 2]) -> [f32; 2] {
-    std::array::from_fn(|axis| {
-        let (fitted, image) = (fitted[axis], image[axis]);
-        if image <= 0. || fitted <= image {
-            return 0.;
-        }
-        let side = (fitted / image / 2.).ceil() + 1.;
-        let enlarged = if image < 2. {
-            fitted * 255.
-        } else {
-            (fitted / (image - 1.) / 2.).ceil()
-        };
-        2. * side.max(enlarged)
-    })
-}
-
-/// The range of the colours in `region` of a BGRA image `width` pixels wide:
-/// the least and the greatest of each channel over every pixel, so that one
-/// dark pixel counts in full. `None` when the region is empty, reaches
-/// outside the image, or holds a pixel that is not opaque, because what shows
-/// through that pixel is not the wallpaper.
-pub fn measure_backdrop(pixels: &[u8], width: u32, region: ImageRegion) -> Option<Backdrop> {
-    let ImageRegion {
-        left,
-        top,
-        right,
-        bottom,
-    } = region;
-    if left >= right || top >= bottom || right > width {
-        return None;
-    }
-    let (width, left, right) = (width as usize, left as usize, right as usize);
-    let mut least = [u8::MAX; 3];
-    let mut greatest = [u8::MIN; 3];
-    for row in top as usize..bottom as usize {
-        let start = row.checked_mul(width)?;
-        let line = pixels.get((start + left) * 4..(start + right) * 4)?;
-        for &[blue, green, red, alpha] in line.as_chunks::<4>().0 {
-            if alpha != u8::MAX {
-                return None;
-            }
-            for (index, channel) in [red, green, blue].into_iter().enumerate() {
-                least[index] = least[index].min(channel);
-                greatest[index] = greatest[index].max(channel);
-            }
-        }
-    }
-    let [red, green, blue] = least;
-    let darkest = Color::from_rgb(red, green, blue);
-    let [red, green, blue] = greatest;
-    Some(Backdrop {
-        darkest,
-        lightest: Color::from_rgb(red, green, blue),
-    })
 }
 
 /// Validated wallpaper settings.
@@ -225,6 +68,7 @@ pub struct WallpaperSettings {
     pub mode: WallpaperMode,
 
     /// How the image fills the output.
+    #[serde(with = "fit_serde")]
     pub fit: WallpaperFit,
 
     /// Shuffle the slideshow order.
@@ -411,208 +255,6 @@ mod tests {
 
     use super::*;
     use std::fs;
-
-    #[test]
-    fn test_services_wallpaper_image_region_fill_scales_each_axis_on_its_own() -> Result<()> {
-        // -- Setup & Fixtures
-        // A 2560x1440 image stretched over a 1280x720 output: 2 image px for
-        // each output px, and 3 px of blend beside them.
-        let bar = Area::new(0, 0, 1280, 36);
-
-        // -- Exec
-        let region = WallpaperFit::Fill
-            .image_region([1280, 720], [2560, 1440], bar)
-            .ok_or("Should cover the bar")?;
-
-        // -- Check
-        assert_eq!(
-            region,
-            ImageRegion {
-                left: 0,
-                top: 0,
-                right: 2560,
-                bottom: 75
-            }
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_services_wallpaper_image_region_fill_follows_an_unequal_stretch() -> Result<()> {
-        // -- Setup & Fixtures
-        // A square image on a wide output: 1 image px across and 2 down for
-        // each output px.
-        let area = Area::new(100, 100, 200, 50);
-
-        // -- Exec
-        let region = WallpaperFit::Fill
-            .image_region([1000, 500], [1000, 1000], area)
-            .ok_or("Should cover the area")?;
-
-        // -- Check
-        assert_eq!(
-            region,
-            ImageRegion {
-                left: 98,
-                top: 197,
-                right: 302,
-                bottom: 303
-            }
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_services_wallpaper_image_region_fit_has_no_image_in_the_letterbox() -> Result<()> {
-        // -- Setup & Fixtures
-        // A 1440x1440 image fitted in 1280x720 is 720 px wide, from x = 280.
-        let fit = WallpaperFit::Fit;
-        let (output, image) = ([1280, 720], [1440, 1440]);
-
-        // -- Exec & Check
-        // The bar spans the whole width, bars of the letterbox included.
-        assert_eq!(
-            fit.image_region(output, image, Area::new(0, 0, 1280, 36)),
-            None
-        );
-        // A panel inside the image maps at 2 image px for each px.
-        let region = fit
-            .image_region(output, image, Area::new(640, 360, 72, 72))
-            .ok_or("Should cover the panel")?;
-        assert_eq!(
-            region,
-            ImageRegion {
-                left: 717,
-                top: 717,
-                right: 867,
-                bottom: 867
-            }
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_services_wallpaper_image_region_cover_skips_the_cropped_edges() -> Result<()> {
-        // -- Setup & Fixtures
-        // The 1280 px square fit crops 280 px above and below. GPUI draws a
-        // further 2 px on each side, so the first visible row maps to
-        // 282 * 1000 / 1284 image px.
-        let bar = Area::new(0, 0, 1280, 36);
-
-        // -- Exec
-        let region = WallpaperFit::Cover
-            .image_region([1280, 720], [1000, 1000], bar)
-            .ok_or("Should cover the bar")?;
-
-        // -- Check
-        assert_eq!(
-            region,
-            ImageRegion {
-                left: 0,
-                top: 217,
-                right: 1000,
-                bottom: 250
-            }
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_services_wallpaper_image_region_center_maps_pixel_for_pixel() -> Result<()> {
-        // -- Setup & Fixtures
-        let fit = WallpaperFit::Center;
-        let bar = Area::new(0, 0, 1280, 36);
-
-        // -- Exec & Check
-        // A small image in the middle leaves the bar over no image at all.
-        assert_eq!(fit.image_region([1280, 720], [400, 300], bar), None);
-        // A larger one is cropped: 640 px off each side and 360 off the top.
-        let region = fit
-            .image_region([1280, 720], [2560, 1440], bar)
-            .ok_or("Should cover the bar")?;
-        assert_eq!(
-            region,
-            ImageRegion {
-                left: 638,
-                top: 358,
-                right: 1922,
-                bottom: 398
-            }
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_services_wallpaper_image_region_area_off_the_output_has_none() -> Result<()> {
-        // -- Exec & Check
-        assert_eq!(
-            WallpaperFit::Fill.image_region([1280, 720], [1280, 720], Area::new(1300, 0, 10, 10)),
-            None
-        );
-        assert_eq!(
-            WallpaperFit::Fill.image_region([1280, 720], [0, 0], Area::new(0, 0, 10, 10)),
-            None
-        );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_services_wallpaper_measure_backdrop_takes_each_channel_from_every_pixel() -> Result<()>
-    {
-        // -- Setup & Fixtures
-        // Four BGRA pixels in a row; the last lies outside the region.
-        let pixels = [
-            [200, 150, 100, 255],
-            [10, 220, 90, 255],
-            [120, 130, 250, 255],
-            [0, 0, 0, 255],
-        ]
-        .concat();
-        let region = ImageRegion {
-            left: 0,
-            top: 0,
-            right: 3,
-            bottom: 1,
-        };
-
-        // -- Exec
-        let backdrop = measure_backdrop(&pixels, 4, region).ok_or("Should measure")?;
-
-        // -- Check
-        // One dark blue channel counts in full, with no averaging.
-        assert_eq!(backdrop.darkest, Color::from_rgb(90, 130, 10));
-        assert_eq!(backdrop.lightest, Color::from_rgb(250, 220, 200));
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_services_wallpaper_measure_backdrop_rejects_what_is_not_opaque_wallpaper() -> Result<()>
-    {
-        // -- Setup & Fixtures
-        let pixels = [[9, 9, 9, 255], [9, 9, 9, 128]].concat();
-        let region = |right| ImageRegion {
-            left: 0,
-            top: 0,
-            right,
-            bottom: 1,
-        };
-
-        // -- Exec & Check
-        assert!(measure_backdrop(&pixels, 2, region(1)).is_some());
-        // A see-through pixel shows something that is not the wallpaper.
-        assert_eq!(measure_backdrop(&pixels, 2, region(2)), None);
-        assert_eq!(measure_backdrop(&pixels, 2, region(3)), None);
-        assert_eq!(measure_backdrop(&pixels, 2, region(0)), None);
-
-        Ok(())
-    }
 
     #[test]
     fn test_services_wallpaper_validate_default_is_valid() -> Result<()> {

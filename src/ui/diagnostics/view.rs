@@ -5,7 +5,7 @@ use std::time::Duration;
 use gpui::{Context, Entity, IntoElement, Render, Window, div, prelude::*, px};
 
 use crate::services::diagnostics::DiagnosticsReport;
-use crate::theme::{controls, materials};
+use crate::theme::{controls, level, materials, slider};
 use crate::ui::shell::ShellApp;
 use crate::ui::system_menu;
 
@@ -63,12 +63,12 @@ impl Render for DiagnosticsView {
             });
             cx.notify();
         });
-        let drag_motion = controls::level_well("drag-elasticity-well", &tokens)
+        let drag_motion = level::well("drag-elasticity-well", &tokens)
             .flex()
             .flex_col()
             .gap_2()
             .child(format!("Window shrink elasticity · {elasticity}%"))
-            .child(controls::slider(
+            .child(slider::slider(
                 "drag-elasticity",
                 "Window shrink elasticity",
                 Some(elasticity),

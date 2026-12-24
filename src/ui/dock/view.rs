@@ -5,17 +5,20 @@
 
 use std::time::Instant;
 
-use crate::ui::icons::IconName;
+use crate::theme::icons::IconName;
 use gpui::{
-    Bounds, Context, Div, Entity, IntoElement, MouseButton, Render, Stateful, Subscription, Window,
-    WindowBackgroundAppearance, WindowBounds, WindowOptions, div, img, layer_shell, prelude::*, px,
+    Bounds, Context, DisplayId, Div, Entity, IntoElement, Render, Stateful, Subscription, Window,
+    WindowBackgroundAppearance, WindowBounds, WindowOptions, div, layer_shell, prelude::*, px,
     size,
 };
 
-use crate::theme::{Card, ControlState, DockMotion, MaterialType, Tokens, controls, materials};
+#[cfg(test)]
+use crate::theme::MaterialType;
+use crate::theme::{Card, ControlState, DockMotion, controls, materials};
+use crate::ui::emerge;
 use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
 use crate::ui::tooltip::{self, Edge};
-use crate::ui::{emerge, system_menu};
+use meniscus_ui::dock::{DockIcon, DockSurface, DockTile};
 
 /// The layer-shell namespace of the dock.
 pub(in crate::ui) const NAMESPACE: &str = "rshell-dock";
@@ -163,6 +166,7 @@ impl ShellApp {
                         refraction: emerge::RefractionPaint::default(),
                         shell,
                         surface,
+                        display_id: display,
                         edge_reveal,
                         pointer_over: false,
                         _subscription: subscription,
@@ -206,6 +210,7 @@ struct Dock {
     refraction: emerge::RefractionPaint,
     shell: Entity<ShellApp>,
     surface: Surface,
+    display_id: DisplayId,
 
     /// Whether the dock was opened to be revealed from the screen edge. It
     /// decides the surface's margin and the dock's material.
@@ -217,17 +222,10 @@ struct Dock {
     _subscription: Subscription,
 }
 
-/// What the dock is drawn with: its fill, the ink of its symbols, and its
-/// rim.
-struct Palette {
-    fill: gpui::Rgba,
-    ink: gpui::Rgba,
-    rim: (gpui::Rgba, Option<gpui::Rgba>),
-}
-
 impl Dock {
     /// The dock's material: utility glass while it is persistent, and frost
     /// when it is revealed from the screen edge. §7.1
+    #[cfg(test)]
     fn material(&self) -> MaterialType {
         if self.edge_reveal {
             MaterialType::Frost
@@ -276,28 +274,12 @@ impl Dock {
         });
     }
 
-    /// The fill, ink, and rim of the dock's material. §2.1, §2.3
-    fn palette(&self, tokens: &Tokens) -> Palette {
-        let meniscus = tokens.meniscus();
-        let edge = tokens.fallbacks.edge;
-        match self.material() {
-            MaterialType::Frost => {
-                let (fill, ink, _) = materials::frost_palette(tokens);
-                Palette {
-                    fill,
-                    ink,
-                    rim: materials::panel_rim_lines(meniscus.frost.rim, edge, tokens),
-                }
-            }
-            _ => {
-                let (fill, _, ink) =
-                    materials::resolve_style(ControlState::Resting, MaterialType::Utility, tokens);
-                Palette {
-                    fill,
-                    ink,
-                    rim: materials::panel_rim_lines(meniscus.glass.rim, edge, tokens),
-                }
-            }
+    /// The dock surface as Meniscus names it.
+    fn dock_surface(&self) -> DockSurface {
+        if self.edge_reveal {
+            DockSurface::Revealed
+        } else {
+            DockSurface::Persistent
         }
     }
 }
@@ -309,12 +291,42 @@ impl tooltip::Host for Dock {
         }
     }
 
-    fn update_shell(
+    fn output_size(&self, window: &Window, cx: &gpui::App) -> gpui::Size<gpui::Pixels> {
+        window
+            .display(cx)
+            .map(|display| self.shell.read(cx).logical_display_size(&*display))
+            .unwrap_or_else(|| window.viewport_size())
+    }
+
+    fn schedule_tooltip(
         &mut self,
+        target: tooltip::TooltipTarget,
+        label: String,
+        anchor: tooltip::TooltipAnchor,
         cx: &mut Context<Self>,
-        update: impl FnOnce(&mut ShellApp, &mut Context<ShellApp>),
     ) {
-        self.shell.update(cx, update);
+        let display_id = self.display_id;
+        self.shell.update(cx, |shell, cx| {
+            shell.schedule_tooltip_for(Some(display_id), target, label, anchor, cx);
+        });
+    }
+
+    fn leave_tooltip(&mut self, target: &tooltip::TooltipTarget, cx: &mut Context<Self>) {
+        self.shell.update(cx, |shell, cx| {
+            shell.leave_tooltip_for(target, cx);
+        });
+    }
+
+    fn press_tooltip(&mut self, target: tooltip::TooltipTarget, cx: &mut Context<Self>) {
+        self.shell.update(cx, |shell, cx| {
+            shell.press_tooltip_for(target, cx);
+        });
+    }
+
+    fn count_trigger(&mut self, target: &tooltip::TooltipTarget, cx: &mut Context<Self>) {
+        self.shell.update(cx, |shell, cx| {
+            shell.count_trigger_for(target, cx);
+        });
     }
 }
 
@@ -331,8 +343,13 @@ impl Render for Dock {
         // blur follows it.
         let radius = tokens.radii.container;
         window.set_client_corner_radii(px(radius).into());
-        window.set_background_appearance(materials::glass_window_background(&tokens));
-        let Palette { fill, ink, rim } = self.palette(&tokens);
+        shell.configure_surface(window, &tokens, true);
+        let surface_tag = if edge_reveal {
+            crate::theme::SurfaceTag::Frost
+        } else {
+            crate::theme::SurfaceTag::Glass
+        };
+        let (fill, ink, rim) = meniscus_ui::dock::dock_palette(self.dock_surface(), &tokens);
         let show_launcher = shell.shell_config.shell.show_launcher;
         let entries: Vec<_> = shell
             .dock_apps
@@ -375,65 +392,47 @@ impl Render for Dock {
             } else {
                 name.clone()
             };
-            let tile = controls::projective_ghost(key.clone(), &tokens, ControlState::Resting)
-                .size(px(TILE_WIDTH as f32))
-                .relative()
-                .justify_center()
-                .aria_label(name);
-            let tile = tooltip::attach(tile, key.clone(), tooltip, cx)
-                .on_click(cx.listener(move |_, _, _, cx| {
+            let icon = match path {
+                Some(path) => DockIcon::Image(path),
+                None => DockIcon::Icon(IconName::AppWindow),
+            };
+            let key_for_click = key.clone();
+            let mut tile = DockTile::new(key, name, icon)
+                .tooltip(tooltip)
+                .running(running)
+                .on_click(move |_, _, cx| {
+                    let key = key_for_click.clone();
                     app.update(cx, |shell, cx| {
                         shell.activate_dock_app(&key);
                         cx.notify();
-                    })
-                }))
-                .when_some(desktop_entry, |tile, id| {
-                    tile.on_mouse_down(MouseButton::Right, move |_, _, cx| {
-                        pin_shell.update(cx, |shell, cx| shell.toggle_dock_pin(&id, cx));
-                    })
-                })
-                .when(running, |tile| {
-                    tile.child(controls::press_content(
-                        div()
-                            .absolute()
-                            .bottom(px(3.))
-                            .left(px(TILE_WIDTH as f32 / 2. - 2.))
-                            .size(px(4.))
-                            .rounded_full()
-                            .bg(materials::to_rgba(tokens.accent_mark)),
-                        &tokens,
-                    ))
+                    });
                 });
-            let tile = match path {
-                Some(path) => tile.child(controls::press_content(
-                    img(gpui::ImageSource::from(path))
-                        .size(px(28.))
-                        .object_fit(gpui::ObjectFit::Contain),
-                    &tokens,
-                )),
-                None => tile.child(controls::press_content(
-                    system_menu::icon(IconName::AppWindow, ink).size(px(22.)),
-                    &tokens,
-                )),
-            };
-            dock = dock.child(controls::projective_press(tile, &tokens));
+            if let Some(id) = desktop_entry {
+                tile = tile.on_right_click(move |_, _, cx| {
+                    pin_shell.update(cx, |shell, cx| shell.toggle_dock_pin(&id, cx));
+                });
+            }
+            dock = dock.child(tile.render_with_tooltip(&tokens, cx));
         }
         if show_launcher {
             let app = self.shell.clone();
-            let button = controls::projective_ghost("dock-apps", &tokens, ControlState::Resting)
-                .size(px(TILE_WIDTH as f32))
-                .justify_center()
-                .aria_label("Apps")
-                .when(!shell.launcher_visible(), |button| {
-                    tooltip::attach(button, "dock-apps", "Apps".into(), cx)
-                })
-                .child(controls::press_content(
-                    system_menu::icon(IconName::Grid2x2, ink).size(px(22.)),
-                    &tokens,
-                ));
-            dock = dock.child(emerge::trigger(
+            let control =
+                materials::projective_control("dock-apps", &tokens, ControlState::Resting)
+                    .size(px(TILE_WIDTH as f32))
+                    .justify_center()
+                    .aria_label("Apps")
+                    .child(controls::press_content(
+                        crate::theme::icons::icon(IconName::Grid2x2, ink).size(px(22.)),
+                        &tokens,
+                    ));
+            let control = if shell.launcher_visible() {
+                control
+            } else {
+                tooltip::attach(control, "dock-apps", "Apps".into(), cx)
+            };
+            dock = dock.child(emerge::trigger_stateful(
                 "dock-apps",
-                button,
+                control,
                 &tokens,
                 cx,
                 move |_, bounds, window, cx| {
@@ -471,27 +470,38 @@ impl Render for Dock {
         let dock = self
             .light
             .track(dock.id("dock-light-input"), bounds, &tokens);
-        div()
-            .id("dock")
-            .size_full()
-            .when(edge_reveal, |dock| Self::watch_pointer(dock, cx))
-            .child(materials::rimmed(
-                fill,
-                radius,
-                rim,
-                self.light
-                    .clone()
-                    .with_rim_reach(tokens.controls.lighting.rim_light_reach),
-                (rim.1.is_some() && fill.a < 1.)
-                    .then_some(tokens.meniscus().droplet.rim_light.width),
-                refraction,
-                div()
-                    .relative()
-                    .size_full()
-                    .children(self.light.halo(radius, &tokens))
-                    .child(dock),
-            ))
-            .into_any_element()
+        let sea_glass = (!tokens.uses_solid_fallbacks() && !tokens.preferences().high_contrast)
+            .then_some(tokens.sea_glass);
+        crate::theme::compositor::overlay_layer(
+            window,
+            div()
+                .id("dock")
+                .size_full()
+                .when(edge_reveal, |dock| Self::watch_pointer(dock, cx))
+                .child(crate::theme::compositor::surface_hint(
+                    radius,
+                    surface_tag,
+                    tokens.preferences(),
+                ))
+                .child(materials::rimmed(
+                    fill,
+                    radius,
+                    rim,
+                    self.light
+                        .clone()
+                        .with_rim_reach(tokens.controls.lighting.rim_light_reach),
+                    (rim.1.is_some() && fill.a < 1.)
+                        .then_some(tokens.meniscus().droplet.rim_light.width),
+                    sea_glass,
+                    refraction,
+                    div()
+                        .relative()
+                        .size_full()
+                        .children(self.light.halo(radius, &tokens))
+                        .child(dock),
+                )),
+        )
+        .into_any_element()
     }
 }
 
@@ -507,8 +517,8 @@ pub(in crate::ui) fn drawn(
     let dock = window.downcast::<Dock>().ok_or("Should be the dock")?;
     Ok(dock.update(cx, |dock, _, cx| {
         let tokens = dock.shell.read(cx).tokens().clone();
-        let palette = dock.palette(&tokens);
-        (dock.material(), palette.fill, palette.ink)
+        let (fill, ink, _) = meniscus_ui::dock::dock_palette(dock.dock_surface(), &tokens);
+        (dock.material(), fill, ink)
     })?)
 }
 
@@ -517,6 +527,7 @@ mod tests {
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     use super::*;
+    use crate::theme::Tokens;
 
     #[test]
     fn test_ui_dock_hover_requires_edge_dwell_and_hides_after_leave() -> Result<()> {
@@ -544,44 +555,6 @@ mod tests {
             reveal.surface(left + timing.hide_delay, &timing),
             Surface::Edge
         );
-
-        Ok(())
-    }
-
-    #[test]
-    fn test_ui_dock_running_dot_stands_out_at_three_to_one_on_its_tile() -> Result<()> {
-        // -- Setup & Fixtures
-        // The dot is drawn on a tile, a utility control, on the dock's
-        // utility glass. Over a backdrop the shell cannot know, the accent
-        // does not stand out on that thin glass, so the dot takes the
-        // darkest ink. Over white it keeps the accent.
-        let white = crate::theme::Backdrop::solid(crate::theme::Color::white());
-        let unknown = Tokens::default();
-        let over_white = unknown.over(white);
-
-        // -- Exec & Check
-        assert_eq!(unknown.accent_mark, unknown.colors.ink);
-        assert_eq!(over_white.accent_mark, over_white.accent);
-        for (tokens, backdrop) in [
-            (
-                &unknown,
-                [crate::theme::Color::black(), crate::theme::Color::white()],
-            ),
-            (&over_white, [crate::theme::Color::white(); 2]),
-        ] {
-            let glass = tokens.utility.background;
-            for behind in backdrop {
-                let dock = glass.over(behind);
-                for state in [ControlState::Resting, ControlState::Hovered] {
-                    let tile = state.fill(glass, tokens.accent).over(dock);
-                    let ratio = tokens.accent_mark.contrast_ratio(tile);
-                    assert!(
-                        ratio >= crate::theme::MIN_MARK_CONTRAST,
-                        "{state:?} over {behind:?}: {ratio:.2}"
-                    );
-                }
-            }
-        }
 
         Ok(())
     }

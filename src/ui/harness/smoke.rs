@@ -24,9 +24,14 @@ pub fn open_smoke_window(cx: &mut App, seconds: u64) {
     };
 
     cx.spawn(async move |cx| {
-        let startup = cx
+        let (startup, display) = cx
             .background_executor()
-            .spawn(async { StartupSettings::load() })
+            .spawn(async {
+                (
+                    StartupSettings::load(),
+                    crate::services::display_socket::DisplayEnvironment::probe_from_env(),
+                )
+            })
             .await;
         let session = match Session::start(SessionConfig::from_env()) {
             Ok(session) => session,
@@ -44,7 +49,7 @@ pub fn open_smoke_window(cx: &mut App, seconds: u64) {
         };
         cx.update(|cx| {
             if let Err(error) = cx.open_window_sync(options, |_, cx| {
-                cx.new(|cx| ShellApp::new(cx, startup, session, runtimes))
+                cx.new(|cx| ShellApp::new(cx, startup, session, runtimes, display))
             }) {
                 eprintln!("failed to open rshell window: {error:#}");
                 std::process::exit(1);
