@@ -82,11 +82,23 @@ fn decode_reply(stream: &mut impl Read) -> io::Result<Vec<u8>> {
         res?;
     }
     if body.len() >= 2 {
+        let version = u16::from_le_bytes([body[0], body[1]]);
+        if version != PROTOCOL_VERSION {
+            zero_bytes(&mut body);
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "unexpected rshell protocol version",
+            ));
+        }
         let payload = body[2..].to_vec();
         zero_bytes(&mut body);
         Ok(payload)
     } else {
-        Ok(body)
+        zero_bytes(&mut body);
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "truncated rshell protocol reply",
+        ))
     }
 }
 
@@ -308,6 +320,15 @@ mod tests {
         let decoded = decode_reply(&mut cursor)?;
         assert_eq!(decoded, b"ping");
         Ok(())
+    }
+
+    #[test]
+    fn test_rshell_pinentry_decode_reply_rejects_bad_version_and_truncation() {
+        let bad_version = [0x04, 0x00, 0x00, 0x00, 0x02, 0x00, b'o', b'k'];
+        assert!(decode_reply(&mut io::Cursor::new(bad_version)).is_err());
+
+        let truncated = [0x01, 0x00, 0x00, 0x00, 0x01];
+        assert!(decode_reply(&mut io::Cursor::new(truncated)).is_err());
     }
 
     #[test]

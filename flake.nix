@@ -128,7 +128,7 @@
             postInstall = ''
               cat > $out/bin/rshell-ssh-askpass <<EOF
               #!/bin/sh
-              exec $out/bin/rshell-pinentry --ssh-askpass "\$@"
+              exec "$out/bin/rshell-pinentry" --ssh-askpass "\$@"
               EOF
               chmod +x $out/bin/rshell-ssh-askpass
             '';
