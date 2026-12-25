@@ -54,9 +54,6 @@ pub(in crate::ui) const CLIPBOARD_NAMESPACE: &str = "rshell-clipboard";
 /// The layer-shell namespace of the overview.
 pub(in crate::ui) const OVERVIEW_NAMESPACE: &str = "rshell-overview";
 
-/// The layer-shell namespace of the unified authentication prompt.
-pub(in crate::ui) const AUTH_PROMPT_NAMESPACE: &str = "rshell-auth-prompt";
-
 /// Environment variable that names the preferred Hyprland output.
 const OUTPUT_ENV: &str = "RSHELL_OUTPUT";
 
@@ -128,18 +125,6 @@ pub struct ShellApp {
 
     /// The pending clipboard history window request, if any.
     pub(in crate::ui) clipboard_window_request: Option<DeferredWindowRequest>,
-
-    /// FIFO queue for Polkit and SSH askpass prompts (owned on the GPUI thread).
-    pub(in crate::ui) auth_queue: crate::services::auth_prompt::AuthPromptQueue,
-
-    /// Active handle for the background Polkit authentication agent worker.
-    pub(in crate::ui) polkit_agent: Option<crate::services::polkit_agent::PolkitAgentHandle>,
-
-    /// The unified authentication prompt window, when it is open.
-    pub(in crate::ui) auth_prompt_window: Option<AnyWindowHandle>,
-
-    /// The pending authentication prompt window request, if any.
-    pub(in crate::ui) auth_prompt_window_request: Option<DeferredWindowRequest>,
     pub(in crate::ui) wallpaper_runtime: crate::services::wallpaper_runtime::WallpaperRuntime,
 
     /// The latest user wallpaper request. Save results use its generation to
@@ -1145,7 +1130,6 @@ impl ShellApp {
             display,
         );
         if !shell.offline_mode {
-            shell.start_polkit_agent(cx);
             match meniscus_client::AppearanceClient::spawn() {
                 Ok(client) => {
                     shell._appearance_subscription = Some(cx.spawn(async move |this, cx| {
@@ -1267,10 +1251,6 @@ impl ShellApp {
             system_scroll: system_menu::SystemScroll::default(),
             clipboard_worker: None,
             clipboard_history: crate::services::clipboard_history::ClipboardHistory::default(),
-            auth_queue: crate::services::auth_prompt::AuthPromptQueue::default(),
-            polkit_agent: None,
-            auth_prompt_window: None,
-            auth_prompt_window_request: None,
             clipboard_status: if shell_config.shell.clipboard_history {
                 crate::services::clipboard_history::ClipboardStatus::Starting
             } else {
