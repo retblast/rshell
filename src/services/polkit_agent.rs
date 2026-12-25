@@ -324,9 +324,20 @@ fn extract_identity(identities: &[(String, HashMap<String, OwnedValue>)]) -> Str
         && let Some(uid_val) = details.get("uid")
         && let Ok(uid) = u32::try_from(uid_val)
     {
+        if uid == rustix::process::geteuid().as_raw()
+            && let Ok(user) = std::env::var("USER").or_else(|_| std::env::var("LOGNAME"))
+            && !user.is_empty()
+        {
+            return user;
+        }
+        if uid == 0 {
+            return "root".to_owned();
+        }
         return uid.to_string();
     }
-    std::env::var("USER").unwrap_or_else(|_| "root".to_owned())
+    std::env::var("USER")
+        .or_else(|_| std::env::var("LOGNAME"))
+        .unwrap_or_else(|_| "root".to_owned())
 }
 
 /// Starts the Polkit authentication agent worker thread.
@@ -426,11 +437,17 @@ mod tests {
     }
 
     #[test]
-    fn test_services_polkit_agent_extract_identity_prefers_uid_or_user() {
-        let mut details = HashMap::new();
-        details.insert("uid".to_owned(), OwnedValue::from(1000_u32));
-        let identities = vec![("unix-user".to_owned(), details)];
-        assert_eq!(extract_identity(&identities), "1000");
+    fn test_services_polkit_agent_extract_identity_prefers_username_or_root() {
+        let mut root_details = HashMap::new();
+        root_details.insert("uid".to_owned(), OwnedValue::from(0_u32));
+        let root_ids = vec![("unix-user".to_owned(), root_details)];
+        assert_eq!(extract_identity(&root_ids), "root");
+
+        let mut other_details = HashMap::new();
+        other_details.insert("uid".to_owned(), OwnedValue::from(424242_u32));
+        let other_ids = vec![("unix-user".to_owned(), other_details)];
+        assert_eq!(extract_identity(&other_ids), "424242");
+
         assert!(!extract_identity(&[]).is_empty());
     }
 }

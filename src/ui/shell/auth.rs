@@ -52,18 +52,7 @@ impl ShellApp {
         cx: &mut Context<Self>,
     ) {
         let (_id, reply_rx) = self.auth_queue.enqueue(AuthKind::SshAskpass { prompt });
-        cx.spawn(async move |_weak, _cx| {
-            let reply = reply_rx.recv().await.unwrap_or(AuthReply::Shutdown);
-            let response = match reply {
-                AuthReply::Submit(secret) => secret.expose().to_owned(),
-                AuthReply::Cancel => "error: cancelled".to_owned(),
-                AuthReply::Shutdown => "error: shutdown".to_owned(),
-            };
-            let _ = reply_tx.send(response);
-        })
-        .detach();
-        self.sync_auth_prompt_window(cx);
-        cx.notify();
+        self.forward_secret_reply(reply_rx, reply_tx, cx);
     }
 
     /// Handles a request from `rshell --pinentry` over the command socket.
@@ -85,6 +74,15 @@ impl ShellApp {
         if let Some(error) = initial_error {
             self.auth_queue.set_error_for_id(id, error);
         }
+        self.forward_secret_reply(reply_rx, reply_tx, cx);
+    }
+
+    fn forward_secret_reply(
+        &mut self,
+        reply_rx: async_channel::Receiver<AuthReply>,
+        reply_tx: std::sync::mpsc::Sender<String>,
+        cx: &mut Context<Self>,
+    ) {
         cx.spawn(async move |_weak, _cx| {
             let reply = reply_rx.recv().await.unwrap_or(AuthReply::Shutdown);
             let response = match reply {

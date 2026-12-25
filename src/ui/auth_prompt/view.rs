@@ -5,7 +5,7 @@ use gpui::{
     prelude::*, px,
 };
 
-use crate::services::auth_prompt::{AuthKind, Secret, zero_string};
+use crate::services::auth_prompt::{AuthKind, AuthRequestId, Secret, zero_string};
 use crate::theme::{Tokens, button, materials};
 use crate::ui::emerge;
 use crate::ui::shell::{AUTH_PROMPT_NAMESPACE, ShellApp};
@@ -62,6 +62,7 @@ impl Render for AuthPromptWindow {
 pub struct AuthPromptView {
     shell: Entity<ShellApp>,
     input: String,
+    active_id: Option<AuthRequestId>,
     focus_handle: FocusHandle,
     focused_once: bool,
 }
@@ -71,6 +72,7 @@ impl AuthPromptView {
         Self {
             shell,
             input: String::new(),
+            active_id: None,
             focus_handle: cx.focus_handle(),
             focused_once: false,
         }
@@ -165,8 +167,16 @@ impl Render for AuthPromptView {
         }
 
         let Some(request) = self.shell.read(cx).active_auth_request() else {
+            if self.active_id.take().is_some() {
+                zero_string(&mut self.input);
+            }
             return div().into_any_element();
         };
+
+        if self.active_id != Some(request.id) {
+            zero_string(&mut self.input);
+            self.active_id = Some(request.id);
+        }
 
         let tokens = self
             .shell
@@ -244,9 +254,10 @@ impl Render for AuthPromptView {
                     .child(format!("1 of {}", request.queue_len)),
             );
         }
-        root = root
-            .child(header)
-            .child(div().text_size(px(13.0)).text_color(ink_2).child(message));
+        root = root.child(header);
+        if !message.is_empty() {
+            root = root.child(div().text_size(px(13.0)).text_color(ink_2).child(message));
+        }
 
         if let Some(identity) = identity_line {
             root = root.child(div().text_size(px(11.0)).text_color(ink_2).child(identity));

@@ -7,7 +7,7 @@ use std::process::ExitCode;
 
 use super::{client, print};
 use crate::Result;
-use crate::services::auth_prompt::{PinentryRequest, zero_string};
+use crate::services::auth_prompt::{PinentryRequest, zero_bytes, zero_string};
 
 const ASSUAN_CANCELLED: &str = "ERR 83886179 Operation cancelled <Pinentry>";
 
@@ -32,15 +32,16 @@ pub(super) fn assuan_unescape(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Percent-escapes bytes that cannot appear literally on an Assuan `D ` line.
+/// Percent-escapes bytes that cannot appear literally on an Assuan `D ` line
+/// while preserving valid UTF-8 characters.
 pub(super) fn assuan_escape(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        match byte {
-            b'%' => out.push_str("%25"),
-            b'\r' => out.push_str("%0D"),
-            b'\n' => out.push_str("%0A"),
-            _ => out.push(byte as char),
+    for ch in input.chars() {
+        match ch {
+            '%' => out.push_str("%25"),
+            '\r' => out.push_str("%0D"),
+            '\n' => out.push_str("%0A"),
+            _ => out.push(ch),
         }
     }
     out
@@ -136,10 +137,14 @@ pub(super) fn run() -> ExitCode {
         let (reply, done) = handle_line(&mut state, &line, &mut |req| {
             let payload = serde_json::to_string(req)?;
             let command = format!("auth-pinentry:{payload}");
-            let bytes = client::send(&command)?;
-            let text = String::from_utf8_lossy(&bytes).into_owned();
+            let mut bytes = client::send(&command)?;
+            let mut text = String::from_utf8_lossy(&bytes).into_owned();
+            zero_bytes(&mut bytes);
+            bytes.clear();
             if text.starts_with("error:") {
-                return Err(crate::Error::custom(text));
+                let err = crate::Error::custom(text.clone());
+                zero_string(&mut text);
+                return Err(err);
             }
             Ok(text)
         });
@@ -166,6 +171,11 @@ mod tests {
         assert!(!escaped.contains('\n'));
         assert!(!escaped.contains('\r'));
         assert_eq!(assuan_unescape(&escaped), raw);
+
+        let utf8 = "café-日本語-🔐-100%\n";
+        let escaped_utf8 = assuan_escape(utf8);
+        assert!(!escaped_utf8.contains('\n'));
+        assert_eq!(assuan_unescape(&escaped_utf8), utf8);
     }
 
     #[test]

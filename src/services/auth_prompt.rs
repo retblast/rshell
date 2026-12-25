@@ -45,16 +45,21 @@ impl Drop for Secret {
     }
 }
 
+/// Overwrite a byte slice with zeros without letting the optimizer drop the
+/// writes.
+pub fn zero_bytes(bytes: &mut [u8]) {
+    for byte in bytes {
+        // SAFETY: `byte` is a valid, uniquely borrowed byte within `bytes`.
+        unsafe { std::ptr::write_volatile(byte, 0) };
+    }
+    compiler_fence(Ordering::SeqCst);
+}
+
 /// Overwrite a string's bytes with zeros without letting the optimizer drop
 /// the writes, then clear its length.
 pub fn zero_string(value: &mut String) {
     // SAFETY: Overwriting UTF-8 bytes with ASCII zero (0x00) preserves valid UTF-8.
-    let bytes = unsafe { value.as_bytes_mut() };
-    for byte in bytes {
-        // SAFETY: `byte` is a valid, uniquely borrowed byte within `value`.
-        unsafe { std::ptr::write_volatile(byte, 0) };
-    }
-    compiler_fence(Ordering::SeqCst);
+    zero_bytes(unsafe { value.as_bytes_mut() });
     value.clear();
 }
 
