@@ -67,6 +67,7 @@ pub(in crate::ui) enum Surface {
     Overview,
     ClipboardHistory,
     SystemMenu,
+    AuthPrompt,
 }
 
 impl Mishap {
@@ -108,6 +109,7 @@ impl Mishap {
             Self::Open(Surface::Launcher) => "Couldn't open the launcher",
             Self::Open(Surface::Overview) => "Couldn't open Overview",
             Self::Open(Surface::ClipboardHistory) => "Couldn't open clipboard history",
+            Self::Open(Surface::AuthPrompt) => "Couldn't open the authentication prompt",
             Self::Open(Surface::SystemMenu) => "Couldn't open the system menu",
             Self::Other => GENERIC_SENTENCE,
         };
@@ -149,6 +151,7 @@ impl Mishap {
             Self::Open(Surface::Launcher) => "Open the launcher",
             Self::Open(Surface::Overview) => "Open Overview",
             Self::Open(Surface::ClipboardHistory) => "Open clipboard history",
+            Self::Open(Surface::AuthPrompt) => "Open authentication prompt",
             Self::Open(Surface::SystemMenu) => "Open the system menu",
             Self::Other => "Shell action",
         };

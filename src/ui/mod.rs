@@ -11,6 +11,7 @@
 
 // region:    --- Modules
 
+mod auth_prompt;
 mod background;
 mod bar;
 mod clipboard;

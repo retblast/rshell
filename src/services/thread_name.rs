@@ -33,6 +33,7 @@ thread_names! {
     NETWORK = "rshell-network";
     NIGHT_LIGHT = "rshell-night-light";
     NOTIFICATIONS = "rshell-notifications";
+    POLKIT = "rshell-polkit";
     POPUP_BACKDROP = "rshell-popup-backdrop";
     POPUP_BLUR = "rshell-popup-blur";
     SENSORS = "rshell-sensors";

@@ -23,6 +23,16 @@ const USAGE: u8 = 2;
 pub fn run(args: impl Iterator<Item = String>) -> ExitCode {
     logging::init();
     let mut args = args.peekable();
+    if args.peek().is_some_and(|arg| arg == "--pinentry") {
+        args.next();
+        if args.next().is_some() {
+            print::usage_error(&crate::Error::custom(
+                "rshell: --pinentry must be used alone",
+            ));
+            return ExitCode::from(USAGE);
+        }
+        return super::pinentry::run();
+    }
     if args.peek().is_some_and(|arg| arg == "--replace") {
         args.next();
         if args.next().is_some() {
@@ -52,6 +62,9 @@ pub fn run(args: impl Iterator<Item = String>) -> ExitCode {
     // CLI commands: exit before GPUI starts.
     if let Some(command) = &args.command {
         return match client::send(command) {
+            Ok(reply) if command.starts_with("auth-askpass:") && reply.starts_with(b"error:") => {
+                ExitCode::from(FAILED)
+            }
             Ok(reply) => {
                 print::command_reply(&reply);
                 ExitCode::SUCCESS
