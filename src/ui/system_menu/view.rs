@@ -96,7 +96,7 @@ pub(super) fn battery_indicator(
         .items_center()
         .gap_1()
         .aria_label(label)
-        .child(crate::theme::icons::sized_icon(symbol, 18., ink))
+        .child(crate::theme::icons::sized_icon(symbol, 18., ink).flex_shrink_0())
 }
 
 #[derive(Clone, Copy)]
@@ -495,7 +495,7 @@ pub(in crate::ui) fn render_trigger(
             .on_scroll(cx.listener(move |shell, event: &ScrollEvent, _, _| {
                 shell.scroll_system_control(control, event);
             }))
-            .child(crate::theme::icons::sized_icon(symbol, 18., ink))
+            .child(crate::theme::icons::sized_icon(symbol, 18., ink).flex_shrink_0())
     });
     let date = shell.date(shell.shell_config.shell.date_display);
     let (network_symbol, network_label) = network_indicator(&shell.network_status);
@@ -506,7 +506,7 @@ pub(in crate::ui) fn render_trigger(
             div()
                 .id("network-status")
                 .aria_label(network_label.clone())
-                .child(crate::theme::icons::sized_icon(network_symbol, 18., ink)),
+                .child(crate::theme::icons::sized_icon(network_symbol, 18., ink).flex_shrink_0()),
             "network",
             network_label,
             cx,
@@ -547,11 +547,9 @@ pub(in crate::ui) fn render_trigger(
                         );
                     }),
                 )
-                .child(crate::theme::icons::sized_icon(
-                    IconName::Clipboard,
-                    18.,
-                    ink,
-                ))
+                .child(
+                    crate::theme::icons::sized_icon(IconName::Clipboard, 18., ink).flex_shrink_0(),
+                )
         }))
         .children(shell.shell_config.shell.show_tray.then(|| {
             div().flex().items_center().gap_1().children(

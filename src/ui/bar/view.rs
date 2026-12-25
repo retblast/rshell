@@ -267,11 +267,14 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .when_some(chip.gaming, |chip, number| {
             chip.role(gpui::Role::Button)
                 .aria_label(format!("Gaming over workspace {number}"))
-                .child(crate::theme::icons::sized_icon(
-                    IconName::Joystick,
-                    18.,
-                    materials::to_rgba(tokens.colors.ink),
-                ))
+                .child(
+                    crate::theme::icons::sized_icon(
+                        IconName::Joystick,
+                        18.,
+                        materials::to_rgba(tokens.colors.ink),
+                    )
+                    .flex_shrink_0(),
+                )
         })
         .when(chip.gaming.is_none(), |element| {
             element.child(chip.label.clone())
@@ -357,11 +360,14 @@ fn render_launcher_button(
             .child(materials::finish_projective_control(
                 materials::projective_control("launcher-button", tokens, ControlState::Resting)
                     .aria_label("Apps")
-                    .child(crate::theme::icons::sized_icon(
-                        IconName::Grid2x2,
-                        18.,
-                        materials::bar_inks(tokens).0,
-                    )),
+                    .child(
+                        crate::theme::icons::sized_icon(
+                            IconName::Grid2x2,
+                            18.,
+                            materials::bar_inks(tokens).0,
+                        )
+                        .flex_shrink_0(),
+                    ),
                 tokens,
             )),
         shell.launcher_visible(),
