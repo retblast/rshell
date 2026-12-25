@@ -2,6 +2,7 @@
 
 // region:    --- Modules
 
+mod color_section;
 mod default_apps_page;
 mod view;
 

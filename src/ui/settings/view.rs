@@ -4,9 +4,11 @@ use crate::theme::icons::IconName;
 use gpui::{Context, Entity, Focusable, IntoElement, Render, Role, Window, div, prelude::*, px};
 use log::{error, warn};
 
+use super::color_section;
 use super::default_apps_page::DefaultAppsPage;
 use crate::services::file_chooser::{self, Choice};
 use crate::services::night_light;
+use crate::services::rcomp_color::{ColorTelemetry, MonitorColorConfig};
 use crate::services::shell_config::{
     AppearanceSettings, Knob, MAX_DOCK_ITEMS, MAX_MIN_CORNER_RADIUS,
 };
@@ -85,6 +87,11 @@ pub(in crate::ui) struct SettingsPanel {
 
     /// The Default Apps page, which owns its own state and worker.
     pub(in crate::ui) default_apps: Entity<DefaultAppsPage>,
+
+    /// Per-monitor rcomp color state, present only when running under rcomp.
+    color_config: Option<MonitorColorConfig>,
+    color_telemetry: Option<ColorTelemetry>,
+    color_warnings: Vec<String>,
 
     /// Where the page is scrolled to. The page brings the control that
     /// takes the keyboard into view.
@@ -186,6 +193,9 @@ impl SettingsPanel {
             choosing_folder: None,
             pending_bar_output: None,
             default_apps,
+            color_config: None,
+            color_telemetry: None,
+            color_warnings: Vec::new(),
             scroll: controls::PageScroll::default(),
             page: SettingsPage::Wallpaper,
             showing_pages: true,
@@ -1332,6 +1342,104 @@ impl SettingsPanel {
                 on_apply,
             )))
             .child(self.night_light_row(tokens, cx))
+            .when_some(
+                self.color_config.as_ref().zip(self.color_telemetry.as_ref()),
+                |el, (config, telemetry)| {
+                    let entity = cx.entity().clone();
+                    let entity_sdr = entity.clone();
+                    let entity_peak_toggle = entity.clone();
+                    let entity_peak = entity.clone();
+                    let entity_tone = entity.clone();
+                    let entity_night = entity.clone();
+                    let entity_auto = entity.clone();
+                    let entity_compare = entity.clone();
+                    let default_peak = telemetry.edid.effective_peak_nits();
+                    let actions = color_section::ColorActions {
+                        on_mode: Box::new(move |mode, _, cx| {
+                            entity.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.mode = mode;
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_sdr_white_delta: Box::new(move |delta, _, cx| {
+                            entity_sdr.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.sdr_white_in_hdr_nits += delta;
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_peak_override_toggle: Box::new(move |_, cx| {
+                            entity_peak_toggle.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.peak_luminance_nits = match cfg.peak_luminance_nits {
+                                        Some(_) => None,
+                                        None => Some(default_peak),
+                                    };
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_peak_delta: Box::new(move |delta, _, cx| {
+                            entity_peak.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    if let Some(peak) = &mut cfg.peak_luminance_nits {
+                                        *peak += delta;
+                                    }
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_tone_map: Box::new(move |tone, _, cx| {
+                            entity_tone.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.tone_map = tone;
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_night_light_delta: Box::new(move |delta, _, cx| {
+                            entity_night.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    let next = i64::from(cfg.night_light_kelvin) + i64::from(delta);
+                                    cfg.night_light_kelvin = next.max(0) as u32;
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_auto_hdr_toggle: Box::new(move |_, cx| {
+                            entity_auto.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.auto_hdr.enabled = !cfg.auto_hdr.enabled;
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_edid_compare_toggle: Box::new(move |_, cx| {
+                            entity_compare.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.use_edid_defaults = !cfg.use_edid_defaults;
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                    };
+                    el.child(color_section::render(
+                        config,
+                        telemetry,
+                        &self.color_warnings,
+                        tokens,
+                        actions,
+                    ))
+                },
+            )
     }
 
     /// The Shell page. It owns the bar layout choices.
