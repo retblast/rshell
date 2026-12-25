@@ -5,8 +5,8 @@ use std::time::Duration;
 use gpui::{TestAppContext, prelude::*, px, size};
 
 use super::support::{
-    DARK_WALLPAPER, FakeWpctl, LIGHT_WALLPAPER, bar_layout, create_shell, open_bar,
-    poll_volume_until, remove_scenario_files, report_layers, run_scenario, scenario_path,
+    DARK_WALLPAPER, FakeWpctl, LIGHT_WALLPAPER, bar_layout, confirm_compositor_blur, create_shell,
+    open_bar, poll_volume_until, remove_scenario_files, report_layers, run_scenario, scenario_path,
     settled_tokens, show_wallpaper, shows_wpctl_stderr, start_volume_worker, sync_osd,
 };
 use crate::services::hyprland::Blur;
@@ -247,6 +247,7 @@ fn test_ui_osd_pill_frost_rises_only_as_far_as_what_is_behind_it_needs(cx: &mut 
         // -- Setup & Fixtures
         let config_path = scenario_path("osd-backdrop");
         let shell = create_shell(cx, &config_path)?;
+        confirm_compositor_blur(cx, &shell);
         let image_path = config_path.with_extension("png");
         let assumed = cx.read(|cx| shell.read(cx).tokens().opacity.frost);
         // The pill's surface starts at the bar's bottom edge.

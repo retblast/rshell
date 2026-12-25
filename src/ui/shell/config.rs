@@ -49,7 +49,11 @@ impl ShellApp {
                 if let Some(launcher) = &self.launcher_entity {
                     launcher.update(cx, |_, cx| cx.notify());
                 }
-                self.tokens.set_preferences(appearance.to_preferences());
+                let current = self.tokens.preferences();
+                let mut preferences = appearance.to_preferences();
+                preferences.compositor_blur = current.compositor_blur;
+                preferences.force_opaque = current.force_opaque;
+                self.tokens.set_preferences(preferences);
                 self.sync_wallpaper_accent();
                 self.sync_backdrop_wallpaper(cx);
                 if !config.shell.show_weather {

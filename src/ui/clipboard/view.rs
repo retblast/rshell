@@ -5,7 +5,7 @@ use gpui::{
     div, prelude::*, px,
 };
 
-use crate::theme::{ControlState, controls, materials};
+use crate::theme::{button, controls, materials, row};
 use crate::ui::emerge;
 use crate::ui::launcher::{RowFocus, next_selection_index};
 use crate::ui::shell::{CLIPBOARD_NAMESPACE, ShellApp};
@@ -85,7 +85,8 @@ impl Render for ClipboardHistoryWindow {
             .shell
             .read(cx)
             .refraction_backdrop(CLIPBOARD_NAMESPACE, &tokens);
-        self.motion.panel(window, &tokens, content, backdrop, cx)
+        self.motion
+            .panel(window, &tokens, &self.shell, content, backdrop, cx)
     }
 }
 
@@ -288,54 +289,32 @@ impl Render for ClipboardHistoryView {
 
         for (index, preview) in entries.iter().enumerate() {
             let selected = index == self.selected_index;
-            let state = if selected {
-                ControlState::Selected
-            } else {
-                ControlState::Resting
-            };
             let shell_entity = self.shell.clone();
             let on_copy = cx.listener(move |_view, _, _, cx| {
                 shell_entity.update(cx, |shell, cx| {
                     shell.copy_clipboard_entry(index, cx);
                 });
             });
-            let row = div()
-                .id(format!("clipboard-entry-{index}"))
-                .debug_selector(move || format!("clipboard-entry-{index}"))
-                .track_focus(&self.rows.handles[index])
-                .role(Role::ListBoxOption)
-                .aria_label(preview.clone())
-                .aria_selected(selected)
-                .px_2()
-                .py_1()
-                .flex()
-                .flex_shrink_0()
-                .items_center()
-                .text_size(px(13.0))
-                .on_click(on_copy);
-            let radius = tokens.inset_radius();
-            let row = controls::focus_ring(
-                controls::ghost_face_projective(row, radius, &tokens, state).child(
-                    controls::press_content(
-                        div().min_w(px(0.)).truncate().child(preview.clone()),
-                        &tokens,
-                    ),
-                ),
-                radius,
-                &tokens,
+            list = list.child(
+                row::Row::new(format!("clipboard-entry-{index}"), preview.clone())
+                    .role(Role::ListBoxOption)
+                    .selected(selected)
+                    .aria_selected(selected)
+                    .focus_handle(&self.rows.handles[index])
+                    .on_click(on_copy)
+                    .build(&tokens),
             );
-            list = list.child(controls::projective_press(row, &tokens));
         }
 
         let on_clear = cx.listener(|view, _, _, cx| view.clear_history(cx));
-        let clear_button = controls::projective_press(
-            controls::projective_ghost("clear-clipboard-history", &tokens, ControlState::Resting)
-                .debug_selector(|| "clear-clipboard-history".to_owned())
-                .aria_label("Clear history")
-                .flex_shrink_0()
-                .on_click(on_clear)
-                .child(controls::press_content("Clear history", &tokens)),
+        let clear_button = button::button(
+            "clear-clipboard-history",
+            "Clear history",
+            "Clear history",
+            None,
+            true,
             &tokens,
+            on_clear,
         );
 
         div()

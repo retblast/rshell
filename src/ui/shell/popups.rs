@@ -49,7 +49,7 @@ impl ShellApp {
                         .toast_window
                         .is_some_and(|window| window.window_id() == id)
                     {
-                        shell.close_notification_toast(cx);
+                        shell.discard_notification_toast(cx);
                     }
                     if let Some(popup) = popup {
                         shell.dismiss_popup(popup, cx);

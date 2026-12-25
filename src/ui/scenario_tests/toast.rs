@@ -76,7 +76,7 @@ fn test_ui_toast_activate_notification_toast_click_hides_an_unmatched_toast(
 }
 
 #[gpui::test]
-fn test_ui_toast_sync_notification_toast_card_keeps_its_size_on_a_surface_with_shadow_room(
+fn test_ui_toast_sync_notification_toast_card_keeps_its_size_on_its_surface(
     cx: &mut TestAppContext,
 ) {
     run_scenario(cx, |cx| {
@@ -99,22 +99,20 @@ fn test_ui_toast_sync_notification_toast_card_keeps_its_size_on_a_surface_with_s
                 .map_err(|_| "Should hold the toast")?;
             Ok((window.bounds(), view.read(cx).card()))
         })??;
-        // The card is still 352 by 132, 12 px from the right edge of the
-        // 1920 px output and 8 px under the bar. Its surface adds 32 px on
-        // the left, the 12 px to the output's edge on the right, 20 px
-        // above, and 44 px below, and takes input only on the card.
+        // The card is 352 by 132, 12 px from the right edge of the 1920 px
+        // output and 8 px under the bar, on a surface of its own size.
         assert_eq!(
             card,
             Some(Bounds::new(
-                gpui::point(px(32.), px(20.)),
+                gpui::point(px(0.), px(0.)),
                 size(px(352.), px(132.))
             ))
         );
         assert_eq!(
             surface,
             Bounds::new(
-                gpui::point(px(1920. - 12. - 352. - 32.), px(bar::BAR_HEIGHT + 8. - 20.)),
-                size(px(396.), px(196.))
+                gpui::point(px(1920. - 12. - 352.), px(bar::BAR_HEIGHT + 8.)),
+                size(px(352.), px(132.))
             )
         );
 

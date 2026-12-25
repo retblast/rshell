@@ -166,6 +166,7 @@ impl AppearanceSettings {
             glass_opacity: self.glass_opacity.value().map(Opacity::from_percent),
             frost_opacity: self.frost_opacity.value().map(Opacity::from_percent),
             min_corner_radius: self.min_corner_radius.value(),
+            ..Preferences::default()
         }
     }
 
@@ -292,6 +293,17 @@ impl ShellConfig {
 /// Resolve the path of the shell configuration file.
 pub fn config_path() -> PathBuf {
     crate::services::wallpaper::config_dir().join("shell.json")
+}
+
+/// Resolve the path of the Meniscus token manifest, next to `shell.json`.
+pub fn tokens_path() -> PathBuf {
+    crate::services::wallpaper::config_dir().join("tokens.toml")
+}
+
+/// Load the Meniscus token manifest from the config directory.
+pub fn load_tokens()
+-> std::result::Result<crate::theme::Meniscus, meniscus_core::theme::manifest::Error> {
+    meniscus_core::theme::manifest::load_from_path(&tokens_path())
 }
 
 /// Load the configuration from a path. A missing file gives the defaults.
@@ -670,6 +682,7 @@ mod tests {
             glass_opacity: Some(Opacity::from_percent(70)),
             frost_opacity: None,
             min_corner_radius: Some(4),
+            ..Preferences::default()
         };
 
         // -- Exec

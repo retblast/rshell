@@ -3,13 +3,17 @@
 use std::time::Duration;
 
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, IntoElement, MouseButton, Role, Subscription,
-    Task, Window, div, prelude::*, px,
+    App, Context, Entity, FocusHandle, Focusable, IntoElement, Role, Subscription, Task, Window,
+    div, prelude::*, px,
 };
 
 use crate::domain::WindowId;
 use crate::services::launcher_search::{self, FileMatch, Plugin};
-use crate::theme::{ControlState, MaterialType, controls, materials};
+use crate::theme::{
+    ControlState, MaterialType, controls,
+    icons::{IconName, icon},
+    materials, row,
+};
 use crate::ui::emerge;
 use crate::ui::shell::{LAUNCHER_NAMESPACE, ShellApp};
 
@@ -17,7 +21,7 @@ use crate::ui::shell::{LAUNCHER_NAMESPACE, ShellApp};
 pub struct LauncherView {
     shell: Entity<ShellApp>,
     pub(in crate::ui) motion: emerge::Emerge,
-    pub(in crate::ui) search: Entity<crate::ui::text_input::InputState>,
+    pub(in crate::ui) search: Entity<crate::theme::text_input::InputState>,
     pub(in crate::ui) query: String,
     pub(in crate::ui) selected_id: Option<String>,
     scroll: gpui::UniformListScrollHandle,
@@ -164,7 +168,7 @@ impl LauncherView {
         motion: emerge::Emerge,
         windows_only: bool,
     ) -> Self {
-        let search = cx.new(|cx| crate::ui::text_input::InputState::new(window, cx));
+        let search = cx.new(|cx| crate::theme::text_input::InputState::new(window, cx));
         search.update(cx, |state, cx| {
             let placeholder = if windows_only {
                 "Search open windows"
@@ -176,7 +180,7 @@ impl LauncherView {
         });
         cx.subscribe(
             &search,
-            |view, state, _event: &crate::ui::text_input::InputEvent, cx| {
+            |view, state, _event: &crate::theme::text_input::InputEvent, cx| {
                 let query = state.read(cx).value().to_string();
                 view.set_query(query, cx);
             },
@@ -251,7 +255,7 @@ impl LauncherView {
     fn backspace_in_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.search.update(cx, |state, cx| state.focus(window, cx));
         let query = self.search.read(cx).focus_handle(cx);
-        query.dispatch_action(&crate::ui::text_input::Backspace, window, cx);
+        query.dispatch_action(&crate::theme::text_input::Backspace, window, cx);
     }
 
     fn start_searches(&mut self, cx: &mut Context<Self>) {
@@ -651,11 +655,6 @@ impl gpui::Render for LauncherView {
                     let item = &items[index];
                     let tokens = &row_tokens;
                     let selected = index == selection;
-                    let state = if selected {
-                        ControlState::Selected
-                    } else {
-                        ControlState::Resting
-                    };
                     let activate = launcher.clone();
                     let action = item.action.clone();
                     let name = item.name.clone();
@@ -710,67 +709,34 @@ impl gpui::Render for LauncherView {
                         None => letter_tile(),
                     };
 
-                    let radius = tokens.radii.concentric(tokens.inset_radius(), room);
-                    let search_focus = search_focus.clone();
-                    let row = div()
-                        .id(format!("launch-{}", item.id))
-                        .debug_selector(move || format!("launcher-row-{index}"))
-                        .track_focus(&row_focus[index])
+                    let mut row = row::Row::new(format!("launch-{}", item.id), item.name.clone())
                         .role(Role::ListBoxOption)
+                        .selected(selected)
+                        .aria_selected(selected)
                         .aria_label(item.detail.as_ref().map_or_else(
                             || item.name.clone(),
                             |detail| format!("{}, {detail}", item.name),
                         ))
-                        .aria_selected(selected)
-                        .w_full()
-                        .px_2()
-                        .min_h(px(36.))
-                        .flex_shrink_0()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .text_size(px(14.0))
-                        .on_click(on_launch)
-                        .when_some(pin_id, |row, pin_id| {
-                            row.on_mouse_down(MouseButton::Right, move |_, window, cx| {
-                                // Pinning leaves the keyboard in the query.
-                                window.prevent_default();
-                                search_focus.focus(window, cx);
-                                pin_shell
-                                    .update(cx, |shell, cx| shell.toggle_dock_pin(&pin_id, cx));
-                            })
+                        .leading(icon)
+                        .focus_handle(&row_focus[index])
+                        .on_click(on_launch);
+                    if let Some(detail) = item.detail.clone() {
+                        row = row.secondary(detail);
+                    }
+                    if pinned {
+                        row = row.trailing_label("Pinned");
+                    }
+                    if let Some(pin_id) = pin_id {
+                        let search_focus = search_focus.clone();
+                        let pin_shell = pin_shell.clone();
+                        row = row.on_right_click(move |_, window, cx| {
+                            // Pinning leaves the keyboard in the query.
+                            window.prevent_default();
+                            search_focus.focus(window, cx);
+                            pin_shell.update(cx, |shell, cx| shell.toggle_dock_pin(&pin_id, cx));
                         });
-                    let row = controls::ghost_face_projective(row, radius, tokens, state)
-                        .child(controls::press_content(icon, tokens))
-                        .child(controls::press_content(
-                            div()
-                                .min_w(px(0.))
-                                .flex_1()
-                                .truncate()
-                                .child(item.name.clone()),
-                            tokens,
-                        ))
-                        .when_some(item.detail.clone(), |row, detail| {
-                            row.child(controls::press_content(
-                                div()
-                                    .max_w(px(190.))
-                                    .truncate()
-                                    .text_size(px(11.))
-                                    .text_color(secondary)
-                                    .child(detail),
-                                tokens,
-                            ))
-                        })
-                        .when(pinned, |row| {
-                            row.child(controls::press_content(
-                                div()
-                                    .text_size(px(11.))
-                                    .text_color(secondary)
-                                    .child("Pinned"),
-                                tokens,
-                            ))
-                        });
-                    controls::projective_press(controls::focus_ring(row, radius, tokens), tokens)
+                    }
+                    row.build(tokens)
                 })
                 .collect::<Vec<_>>()
         })
@@ -807,14 +773,9 @@ impl gpui::Render for LauncherView {
                     .min_h(px(34.))
                     .shadow_sm()
                     .child(
-                        crate::ui::text_input::Input::new(&self.search)
+                        crate::theme::text_input::Input::new(&self.search)
                             .appearance(false)
-                            .prefix(
-                                gpui::svg()
-                                    .path("icons/search.svg")
-                                    .size(px(14.))
-                                    .text_color(secondary),
-                            )
+                            .prefix(icon(IconName::Search, secondary))
                             .w_full(),
                     ),
             )
@@ -853,7 +814,8 @@ impl gpui::Render for LauncherView {
             .shell
             .read(cx)
             .refraction_backdrop(LAUNCHER_NAMESPACE, &tokens);
-        self.motion.panel(window, &tokens, content, backdrop, cx)
+        self.motion
+            .panel(window, &tokens, &self.shell, content, backdrop, cx)
     }
 }
 

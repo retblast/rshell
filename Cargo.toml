@@ -1,6 +1,6 @@
 [package]
 name = "rshell"
-version = "0.26.3"
+version = "0.26.4"
 edition = "2024"
 rust-version = "1.92"
 description = "A personal GPUI desktop shell for Hyprland"
@@ -19,10 +19,11 @@ url = "=2.5.8"
 chrono = { version = "=0.4.45", default-features = false, features = ["clock", "std"] }
 derive_more = { version = "=2.1.1", default-features = false, features = ["display", "from"] }
 env_logger = { version = "=0.11.12", default-features = false, features = ["auto-color", "humantime"] }
-gpui = { git = "https://github.com/retblast/gpui.git", rev = "839dab41bd0ed5cd43fcd5971e9dd10d1b143f58" }
-gpui_platform = { git = "https://github.com/retblast/gpui.git", rev = "839dab41bd0ed5cd43fcd5971e9dd10d1b143f58", features = ["wayland"] }
-meniscus-core = { git = "https://github.com/retblast/meniscus.git", rev = "20e68732974ec08c4133a0bac0cdc662e5e7eb34" }
-meniscus-ui = { git = "https://github.com/retblast/meniscus.git", rev = "20e68732974ec08c4133a0bac0cdc662e5e7eb34" }
+gpui = { git = "https://github.com/retblast/gpui.git", rev = "32e777506226813e1a20199347e121230894e21e" }
+gpui_platform = { git = "https://github.com/retblast/gpui.git", rev = "32e777506226813e1a20199347e121230894e21e", features = ["wayland"] }
+meniscus-core = { git = "https://github.com/retblast/meniscus.git", rev = "376630c2b912f0d6257725f784fbc62bc82cc89c" }
+meniscus-ui = { git = "https://github.com/retblast/meniscus.git", rev = "376630c2b912f0d6257725f784fbc62bc82cc89c" }
+meniscus-client = { git = "https://github.com/retblast/meniscus.git", rev = "376630c2b912f0d6257725f784fbc62bc82cc89c" }
 image = { version = "=0.25.10", default-features = false, features = ["png"] }
 log = "=0.4.35"
 rustix = { version = "=1.1.6", features = ["event", "fs", "net", "process"] }
@@ -57,5 +58,5 @@ unwrap_used = "deny"
 wrong_self_convention = "deny"
 
 [dev-dependencies]
-gpui = { git = "https://github.com/retblast/gpui.git", rev = "839dab41bd0ed5cd43fcd5971e9dd10d1b143f58", features = ["test-support"] }
-gpui-wgpu = { package = "gpui_renderer_wgpu", git = "https://github.com/retblast/gpui.git", rev = "839dab41bd0ed5cd43fcd5971e9dd10d1b143f58", features = ["test-support"] }
+gpui = { git = "https://github.com/retblast/gpui.git", rev = "32e777506226813e1a20199347e121230894e21e", features = ["test-support"] }
+gpui-wgpu = { package = "gpui_renderer_wgpu", git = "https://github.com/retblast/gpui.git", rev = "32e777506226813e1a20199347e121230894e21e", features = ["test-support"] }

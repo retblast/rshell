@@ -57,9 +57,14 @@ pub fn open_shell(
     // entity owns that decision, because the snapshot carries the output
     // scale that the layer surface needs.
     cx.spawn(async move |cx| {
-        let startup = cx
+        let (startup, display) = cx
             .background_executor()
-            .spawn(async { StartupSettings::load() })
+            .spawn(async {
+                (
+                    StartupSettings::load(),
+                    crate::services::display_socket::DisplayEnvironment::probe_from_env(),
+                )
+            })
             .await;
         let session = match Session::start(SessionConfig::from_env()) {
             Ok(session) => session,
@@ -75,7 +80,8 @@ pub fn open_shell(
                 std::process::exit(1);
             }
         };
-        let shell = cx.update(|cx| cx.new(|cx| ShellApp::new(cx, startup, session, runtimes)));
+        let shell =
+            cx.update(|cx| cx.new(|cx| ShellApp::new(cx, startup, session, runtimes, display)));
         while let Ok((command, reply)) = commands.recv().await {
             shell.update(cx, |shell, cx| {
                 shell.dispatch_command_request(&command, reply, cx);

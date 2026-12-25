@@ -18,7 +18,7 @@ pub enum Error {
 
     // -- Theme
     #[from]
-    Tokens(crate::theme::manifest::Error),
+    Tokens(meniscus_core::theme::manifest::Error),
 
     // -- Externals
     #[from]

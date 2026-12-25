@@ -32,7 +32,7 @@ Preconditions:
 - **Server identity.** Run `V run -- gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.GetServerInformation`. Exit code `0` and stdout `('rshell', 'rshell', '0.1', '1.2')`.
 - **Second shell.** Run `V run -- rshell --smoke-test --smoke-test-seconds 2`, which starts a whole second shell and stops it. It waits behind the first shell for both names, so its stderr carries `another program owns org.freedesktop.Notifications and shows notifications; rshell takes over when it exits`, the same line for `org.kde.StatusNotifierWatcher`, and no `notification server failed`. Afterwards `V doctor` still prints `ok    rshell owns org.freedesktop.Notifications on the private session bus`, and `O` prints the PID of the first shell for both names. `O` stands for `V run -- sh -c 'for n in org.freedesktop.Notifications org.kde.StatusNotifierWatcher; do gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.GetConnectionUnixProcessID $n; done'`. The tray's watcher name follows the same rule.
 - **Post.** Run `V run -- notify-send -p -a verify-rshell "Build finished" "rshell verification toast"`. Exit code `0`, and stdout is the new notification ID, such as `1`.
-- **Toast shown.** Run `V wait-layer rshell-notification-toast`, then `V shot notify-toast --settle rshell-notification-toast`. The layer is 396x196 at 884,24: the 352x132 card at 916,44 and the room for its shadow. An `rshell-popup-blur` layer of the same size lies behind it. The screenshot shows `verify-rshell`, `Build finished`, `rshell verification toast`, and a close button.
+- **Toast shown.** Run `V wait-layer rshell-notification-toast`, then `V shot notify-toast --settle rshell-notification-toast`. The layer is 352x132 at 916,44, the card's own size. On the Hyprland fallback an `rshell-popup-blur` layer of the same size lies behind it. The screenshot shows `verify-rshell`, `Build finished`, `rshell verification toast`, and a close button.
 - **Long body.** Wait for the toast to expire, then run `V run -- notify-send -p -a Messages "Ana" "Did you see the new dock? The icons look much calmer now, but the toast still feels heavy and the body runs on for far longer than two lines can hold."`, `V wait-layer rshell-notification-toast`, and `V shot notify-ellipsis --settle rshell-notification-toast`. The card keeps its 352x132, and the body shows two lines, the second ending `still feels h…`. `V contrast notify-ellipsis 952 110 1196 127 --ink 2E3436 --min 4.5` measures the body's first line and `V contrast notify-ellipsis 952 60 1008 75 --ink 656769 --min 4.5` the app name. Both exit 0, and over a pale `#F4F2EA` wallpaper they report 11.72:1 and 5.26:1.
 - **App closes it.** Post a second notification with `V run -- notify-send -p -a verify-rshell "Second notice" "closed by the app"` and note the printed ID. Run `V wait-layer rshell-notification-toast`, then right away run `V run -- gdbus call --session --dest org.freedesktop.Notifications --object-path /org/freedesktop/Notifications --method org.freedesktop.Notifications.CloseNotification <ID>`. Exit code `0` and stdout `()`. Then `V wait-layer rshell-notification-toast --absent --timeout 2` reports 0 layer surfaces, well inside the five-second expiry.
 - **Expiry.** Post a third notification and leave it alone. `V wait-layer rshell-notification-toast --absent --timeout 8` reports 0 layer surfaces about five seconds after the toast mapped.
@@ -74,13 +74,13 @@ Run this Bash block from the repository root after a fresh launch and `doctor`. 
             Messages "$id" "" Ana "$body" "$1" '{}' 0)
         [[ $result == "(uint32 $id,)" ]]
     }
-    capture_toast notify-plain 196
+    capture_toast notify-plain 132
     replace_toast "['read','Mark as read']"
-    capture_toast notify-action-body 234
+    capture_toast notify-action-body 170
     replace_toast "['default','Open','read','Mark as read','reply','Reply']"
-    capture_toast notify-two-actions 234
+    capture_toast notify-two-actions 170
     replace_toast "['default','Open']"
-    capture_toast notify-restored 196
+    capture_toast notify-restored 132
 )
 ```
 

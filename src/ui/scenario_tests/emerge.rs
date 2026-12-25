@@ -93,7 +93,10 @@ fn test_ui_emerge_finish_popup_menu_reopened_before_its_removal_stays_open(
 fn test_ui_emerge_panel_configured_larger_shrinks_surface_to_panel(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
+        let config_path = scenario_path("emerge-panel");
+        let shell = create_shell(cx, &config_path)?;
         let panel = size(px(520.), px(440.));
+        let shell = shell.clone();
         let window = cx.update(|cx| -> Result<_> {
             let mut options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
@@ -115,6 +118,7 @@ fn test_ui_emerge_panel_configured_larger_shrinks_surface_to_panel(cx: &mut Test
                 cx.new(|_| EmptyPanel {
                     motion,
                     tokens: Tokens::default(),
+                    shell,
                 })
             })?;
             Ok(AnyWindowHandle::from(window))
@@ -144,6 +148,7 @@ fn test_ui_emerge_panel_configured_larger_shrinks_surface_to_panel(cx: &mut Test
             region,
             Some(Bounds::new(gpui::point(px(32.), px(20.)), panel))
         );
+        remove_scenario_files(&config_path);
 
         Ok(())
     });
