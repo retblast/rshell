@@ -143,6 +143,8 @@ impl SystemMenu {
                         "Cancel",
                         "Cancel",
                         button::Tone::Neutral,
+                        None,
+                        true,
                         tokens,
                         cx.listener(|view, _, _, cx| {
                             view.power_actions.confirm = None;

@@ -382,19 +382,18 @@ fn sound_level(
         Some(value) => format!("{value}%"),
         None => "Unavailable".to_owned(),
     };
-    level::well(format!("{id}-well"), tokens)
-        .flex()
-        .flex_col()
-        .gap_1()
+    level::Well::new(format!("{id}-well"))
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
+                .pb_1()
                 .child(label)
                 .child(div().text_color(secondary).child(reading)),
         )
         .child(slider::slider(id, label, value, on_change, tokens))
+        .build(tokens)
 }
 
 /// Keep at most one write on the worker. A drag may cross many positions

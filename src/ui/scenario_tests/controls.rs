@@ -131,7 +131,8 @@ impl Render for PanelProbe {
             .flex_col()
             .gap_2()
             .child(
-                level::well("probe-well", tokens)
+                level::Well::new("probe-well")
+                    .build(tokens)
                     .debug_selector(|| "probe-well".to_owned())
                     .h(px(50.)),
             )

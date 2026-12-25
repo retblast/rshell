@@ -241,6 +241,8 @@ impl Render for Greeter {
                     "Continue",
                     "Continue",
                     button::Tone::Accent,
+                    None,
+                    true,
                     &tokens,
                     cx.listener(|view, _, _, cx| view.submit(cx)),
                 ));
@@ -250,6 +252,8 @@ impl Render for Greeter {
                 "Try Again",
                 "Try Again",
                 button::Tone::Accent,
+                None,
+                true,
                 &tokens,
                 cx.listener(|view, _, _, cx| view.begin(cx)),
             ));

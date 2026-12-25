@@ -1172,33 +1172,22 @@ fn test_ui_settings_toggle_settings_focused_droplet_draws_two_rings_and_other_co
 
         // -- Exec
         let rectangle = controls::focus_rings(FocusShape::Rectangle, &tokens);
-        let droplet = controls::focus_rings(FocusShape::Droplet, &tokens);
         let input = controls::focus_rings(FocusShape::Input, &tokens);
 
         // -- Check
-        // A rounded rectangle draws one ring that stands off it.
+        // Meniscus 0.3 unifies controls on a rounded rectangle with one ring
+        // that stands off the edge.
         let [ring] = rectangle.as_slice() else {
             return Err("a rounded rectangle should draw one ring".into());
         };
         assert!(ring.gap > 0. && ring.width > 0.);
-        // A droplet draws two: a softer one outside the first.
-        let [inner, halo] = droplet.as_slice() else {
-            return Err("a droplet should draw two rings".into());
-        };
-        assert!(halo.gap >= inner.gap + inner.width);
-        assert!(halo.color.a < inner.color.a);
-        assert_ne!(inner, ring);
         // A text input draws its ring at its edge, around an accent border.
         let [edge] = input.as_slice() else {
             return Err("a text input should draw one ring".into());
         };
         assert_eq!(edge.gap, 0.);
         assert_ne!(edge, ring);
-        // The droplet's rings reach furthest, and Settings keeps that room.
-        assert!(
-            controls::focus_room(FocusShape::Droplet, &tokens)
-                > controls::focus_room(FocusShape::Rectangle, &tokens)
-        );
+        assert!(controls::focus_room(FocusShape::Rectangle, &tokens) > 0.);
 
         remove_scenario_files(&config_path);
 

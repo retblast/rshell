@@ -473,7 +473,10 @@ impl Render for SettingsPanel {
             controls::FocusShape::Rectangle,
             &tokens,
         ));
-        let rings = px(controls::focus_room(controls::FocusShape::Droplet, &tokens));
+        let rings = px(controls::focus_room(
+            controls::FocusShape::Rectangle,
+            &tokens,
+        ));
 
         let body = if self.showing_pages {
             self.page_list(&tokens, cx).into_any_element()
@@ -870,6 +873,8 @@ impl SettingsPanel {
                                     "Browse",
                                     "Browse",
                                     button::Tone::Neutral,
+                                    None,
+                                    true,
                                     tokens,
                                     on_browse,
                                 )),
@@ -900,6 +905,8 @@ impl SettingsPanel {
                                     pause_label,
                                     pause_label,
                                     button::Tone::Neutral,
+                                    None,
+                                    true,
                                     tokens,
                                     on_toggle_pause,
                                 ))
@@ -962,6 +969,8 @@ impl SettingsPanel {
                         "Apply Wallpaper",
                         "Apply Wallpaper",
                         button::Tone::Accent,
+                        None,
+                        true,
                         tokens,
                         apply,
                     )),
@@ -1137,6 +1146,8 @@ impl SettingsPanel {
                         "Apply Appearance",
                         "Apply Appearance",
                         button::Tone::Accent,
+                        None,
+                        true,
                         tokens,
                         on_apply,
                     )),
@@ -1172,15 +1183,13 @@ impl SettingsPanel {
             *tuning.knob_mut(&mut panel.appearance) = Knob::Set(*value);
             cx.notify();
         });
-        level::well(format!("{slider_id}-well"), tokens)
-            .flex()
-            .flex_col()
-            .gap_1()
+        level::Well::new(format!("{slider_id}-well"))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
+                    .pb_1()
                     .text_color(ink)
                     .child(div().flex_1().child(label))
                     .child(
@@ -1217,10 +1226,12 @@ impl SettingsPanel {
             ))
             .child(
                 div()
+                    .pt_1()
                     .text_size(px(12.0))
                     .text_color(secondary)
                     .child(caption),
             )
+            .build(tokens)
     }
 
     /// Display preferences and the scheduled color adjustment.
@@ -1315,6 +1326,8 @@ impl SettingsPanel {
                 "Apply Displays",
                 "Apply Displays",
                 button::Tone::Accent,
+                None,
+                true,
                 tokens,
                 on_apply,
             )))
@@ -1512,12 +1525,10 @@ impl SettingsPanel {
                     .debug_selector(|| "date-display".to_owned()),
             )
             .child(
-                level::well("dock-item-limit-well", tokens)
-                    .flex()
-                    .flex_col()
-                    .gap_2()
+                level::Well::new("dock-item-limit-well")
                     .child(
                         div()
+                            .pb_2()
                             .text_color(ink)
                             .child(format!("Dock items · {dock_max_items}")),
                     )
@@ -1528,7 +1539,8 @@ impl SettingsPanel {
                         1..=MAX_DOCK_ITEMS,
                         move |value, window, cx| set_dock_limit(&value, window, cx),
                         tokens,
-                    )),
+                    ))
+                    .build(tokens),
             )
             .child(toggle_row(
                 "Keyboard layout",
@@ -1626,6 +1638,8 @@ impl SettingsPanel {
                 "Apply Shell",
                 "Apply Shell",
                 button::Tone::Accent,
+                None,
+                true,
                 tokens,
                 on_apply,
             )))

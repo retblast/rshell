@@ -261,19 +261,9 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         }
     });
 
-    let mut element = materials::projective_control(("workspace", id.value()), tokens, state)
-        .h(px(CHIP_HEIGHT))
-        .min_w(px(CHIP_HEIGHT))
-        .justify_center()
+    let element = materials::projective_control(("workspace", id.value()), tokens, state)
         .aria_label(format!("Workspace {}", chip.label))
         .on_click(on_click)
-        .on_key_down(on_key);
-    // A failed request marks the chip's edge in the danger tone. The OSD
-    // pill carries the sentence, so the chip keeps its width.
-    if chip.failed {
-        element = element.border_color(materials::to_rgba(tokens.colors.danger));
-    }
-    let element = element
         .when_some(chip.gaming, |chip, number| {
             chip.role(gpui::Role::Button)
                 .aria_label(format!("Gaming over workspace {number}"))
@@ -289,7 +279,23 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .when(chip.gaming.is_none(), |element| {
             element.child(controls::press_content(chip.label.clone(), tokens))
         });
-    materials::finish_projective_control(element, tokens)
+    let mut slot = div()
+        .id(("workspace-slot", id.value()))
+        .h(px(CHIP_HEIGHT))
+        .min_w(px(CHIP_HEIGHT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .on_key_down(on_key);
+    // A failed request marks the chip's edge in the danger tone. The OSD
+    // pill carries the sentence, so the chip keeps its width.
+    if chip.failed {
+        slot = slot
+            .rounded(px(tokens.radii.chip))
+            .border_1()
+            .border_color(materials::to_rgba(tokens.colors.danger));
+    }
+    slot.child(materials::finish_projective_control(element, tokens))
 }
 
 /// Render the focused window title.
@@ -346,17 +352,22 @@ fn render_launcher_button(
 ) -> impl IntoElement {
     emerge::bar_trigger(
         "launcher-button-fade",
-        materials::projective_control("launcher-button", tokens, ControlState::Resting)
-            .aria_label("Apps")
+        div()
+            .id("launcher-button-slot")
             .when(!shell.launcher_visible(), |button| {
                 crate::ui::tooltip::attach(button, "apps", "Apps".into(), cx)
             })
-            .child(controls::press_content(
-                crate::theme::icons::sized_icon(
-                    IconName::Grid2x2,
-                    18.,
-                    materials::bar_inks(tokens).0,
-                ),
+            .child(materials::finish_projective_control(
+                materials::projective_control("launcher-button", tokens, ControlState::Resting)
+                    .aria_label("Apps")
+                    .child(controls::press_content(
+                        crate::theme::icons::sized_icon(
+                            IconName::Grid2x2,
+                            18.,
+                            materials::bar_inks(tokens).0,
+                        ),
+                        tokens,
+                    )),
                 tokens,
             )),
         shell.launcher_visible(),
@@ -457,7 +468,7 @@ fn render_status(
     window: &Window,
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
-    let (ink, secondary) = materials::bar_inks(tokens);
+    let (_, secondary) = materials::bar_inks(tokens);
 
     let mut cluster = div()
         .min_w(px(0.))
@@ -488,40 +499,19 @@ fn render_status(
             shell.media_play_pause(player_name.clone());
             cx.notify();
         });
-        // The play and pause control is a button like the rest of the bar,
-        // so it carries the same face and the same press depth.
-        let button = materials::finish_projective_control(
-            materials::projective_control("media-playpause", tokens, ControlState::Resting)
-                .size(px(CHIP_HEIGHT))
-                .px(px(0.))
-                .justify_center()
-                .aria_label(action_label)
-                .on_click(on_click)
-                .child(controls::press_content(
-                    crate::theme::icons::sized_icon(
-                        if playing {
-                            IconName::Pause
-                        } else {
-                            IconName::Play
-                        },
-                        18.,
-                        ink,
-                    ),
-                    tokens,
-                )),
-            tokens,
-        );
-        cluster = cluster.child(
-            div()
-                .id("media-control")
-                .flex()
-                .items_center()
-                .gap_1()
-                .text_color(secondary)
-                .text_size(px(BODY_SIZE))
-                .child(button)
-                .child(render_media_label(label, tokens, window, cx)),
-        );
+        let media_widget = meniscus_ui::widget::status("media-control", label.clone())
+            .action(
+                action_label,
+                if playing {
+                    IconName::Pause
+                } else {
+                    IconName::Play
+                },
+                on_click,
+            )
+            .metadata(render_media_label(label, tokens, window, cx))
+            .build(tokens);
+        cluster = cluster.child(media_widget);
     }
     cluster
 }

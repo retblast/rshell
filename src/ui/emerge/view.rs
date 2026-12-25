@@ -112,15 +112,13 @@ pub(in crate::ui) fn trigger<V: 'static, E: IntoElement>(
 pub(in crate::ui) fn trigger_stateful<V: 'static>(
     id: &str,
     control: Stateful<Div>,
-    tokens: &Tokens,
+    _tokens: &Tokens,
     cx: &Context<V>,
     activate: impl Fn(&mut V, Bounds<Pixels>, &mut Window, &mut Context<V>) + 'static,
 ) -> AnyElement {
-    materials::finish_projective_control(
-        trigger_with(control, cx, activate, |control| control).id(format!("emerge-trigger-{id}")),
-        tokens,
-    )
-    .into_any_element()
+    trigger_with(control, cx, activate, |control| control)
+        .id(format!("emerge-trigger-{id}"))
+        .into_any_element()
 }
 
 pub(in crate::ui) fn bar_trigger(
@@ -147,7 +145,7 @@ pub(in crate::ui) fn bar_trigger(
             .border_color(materials::blend_toward(rest_edge, edge, progress))
     };
     let target = if open { 1.0 } else { 0.0 };
-    let trigger = trigger_with(control, cx, activate, move |control| {
+    trigger_with(control, cx, activate, move |control| {
         if reduced {
             colors(control, target).into_any_element()
         } else {
@@ -166,8 +164,8 @@ pub(in crate::ui) fn bar_trigger(
                 .into_any_element()
         }
     })
-    .id(format!("bar-trigger-{id}"));
-    materials::finish_projective_control(trigger, tokens).into_any_element()
+    .id(format!("bar-trigger-{id}"))
+    .into_any_element()
 }
 
 fn trigger_with<V: 'static, E: IntoElement>(

@@ -416,15 +416,21 @@ impl Render for Dock {
         }
         if show_launcher {
             let app = self.shell.clone();
-            let control =
-                materials::projective_control("dock-apps", &tokens, ControlState::Resting)
-                    .size(px(TILE_WIDTH as f32))
-                    .justify_center()
-                    .aria_label("Apps")
-                    .child(controls::press_content(
-                        crate::theme::icons::icon(IconName::Grid2x2, ink).size(px(22.)),
-                        &tokens,
-                    ));
+            let control = div()
+                .id("dock-apps-slot")
+                .size(px(TILE_WIDTH as f32))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(materials::finish_projective_control(
+                    materials::projective_control("dock-apps", &tokens, ControlState::Resting)
+                        .aria_label("Apps")
+                        .child(controls::press_content(
+                            crate::theme::icons::icon(IconName::Grid2x2, ink).size(px(22.)),
+                            &tokens,
+                        )),
+                    &tokens,
+                ));
             let control = if shell.launcher_visible() {
                 control
             } else {

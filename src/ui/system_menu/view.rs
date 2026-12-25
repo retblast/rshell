@@ -438,20 +438,20 @@ pub(in crate::ui) fn render_sensor_trigger(
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
     let open = shell.system_menu_entry == Some(MenuEntry::Sensors);
-    let control = materials::projective_control("sensor-menu", tokens, ControlState::Resting)
-        .aria_label("System sensors")
-        .gap_2()
+    let summary = sensor_indicators(shell.sensors.read(cx))
+        .collect::<Vec<_>>()
+        .join("  ");
+    let mut widget =
+        meniscus_ui::widget::status("sensor-menu", "System sensors").icon(IconName::Activity);
+    if !summary.is_empty() {
+        widget = widget.metadata(summary);
+    }
+    let control = div()
+        .id("sensor-menu-slot")
         .when(!open, |control| {
             tooltip::attach(control, "sensors", "System sensors".into(), cx)
         })
-        .child(controls::press_content(
-            crate::theme::icons::sized_icon(IconName::Activity, 18., materials::bar_inks(tokens).0),
-            tokens,
-        ))
-        .children(
-            sensor_indicators(shell.sensors.read(cx))
-                .map(|label| controls::press_content(label, tokens)),
-        );
+        .child(widget.build(tokens));
     emerge::bar_trigger(
         "sensor-menu-fade",
         control,
@@ -612,7 +612,9 @@ pub(in crate::ui) fn render_trigger(
         ));
     emerge::bar_trigger(
         "system-menu-fade",
-        control,
+        div()
+            .id("system-menu-slot")
+            .child(materials::finish_projective_control(control, tokens)),
         open,
         tokens,
         cx,
@@ -1203,6 +1205,8 @@ impl SystemMenu {
                         "Confirm",
                         "Confirm",
                         button::Tone::Accent,
+                        None,
+                        true,
                         tokens,
                         cx.listener(|view, _, _, cx| view.answer_pairing(true, cx)),
                     )),
@@ -1443,6 +1447,8 @@ impl SystemMenu {
                         "Lock",
                         IconName::Lock,
                         button::Tone::Accent,
+                        None,
+                        true,
                         tokens,
                         cx.listener(|view, _, _, cx| {
                             view.confirm_logout = false;
@@ -1482,6 +1488,8 @@ impl SystemMenu {
                         "Cancel",
                         "Cancel",
                         button::Tone::Neutral,
+                        None,
+                        true,
                         tokens,
                         cx.listener(|view, _, _, cx| {
                             view.confirm_logout = false;
@@ -1920,20 +1928,10 @@ impl SystemMenu {
                 let id = format!("tray-{}{}", identity.bus_name, identity.object_path);
                 let tip_tokens = tokens.clone();
                 let tip = title.clone();
-                row = row.child(materials::finish_projective_control(
-                    materials::projective_control(id.clone(), tokens, ControlState::Resting)
-                        .aria_label(title)
+                row = row.child(
+                    div()
+                        .id(format!("tip-{id}"))
                         .tooltip(move |_, cx| tooltip::inline(tip.clone(), &tip_tokens, cx))
-                        .on_click(cx.listener(move |view, _, _, cx| {
-                            view.shell.update(cx, |shell, cx| {
-                                if menu_only {
-                                    shell.request_tray_menu(identity.clone(), Vec::new());
-                                } else {
-                                    shell.activate_tray_item(identity.clone());
-                                }
-                                cx.notify();
-                            });
-                        }))
                         .on_mouse_down(
                             MouseButton::Right,
                             cx.listener(move |view, _, _, cx| {
@@ -1943,9 +1941,27 @@ impl SystemMenu {
                                 });
                             }),
                         )
-                        .child(controls::press_content(image, tokens)),
-                    tokens,
-                ));
+                        .child(materials::finish_projective_control(
+                            materials::projective_control(
+                                id.clone(),
+                                tokens,
+                                ControlState::Resting,
+                            )
+                            .aria_label(title)
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.shell.update(cx, |shell, cx| {
+                                    if menu_only {
+                                        shell.request_tray_menu(identity.clone(), Vec::new());
+                                    } else {
+                                        shell.activate_tray_item(identity.clone());
+                                    }
+                                    cx.notify();
+                                });
+                            }))
+                            .child(controls::press_content(image, tokens)),
+                            tokens,
+                        )),
+                );
             }
             groups = groups.child(row);
         }
@@ -2113,7 +2129,7 @@ impl SystemMenu {
         output: Option<&str>,
         tokens: &Tokens,
         cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    ) -> gpui::AnyElement {
         let shell_state = self.shell.read(cx);
         let (symbol, mut value, muted) = control.reading(shell_state);
         let mut name = control.label().to_owned();
@@ -2237,12 +2253,8 @@ impl SystemMenu {
             Control::Volume => "Open sound settings".to_owned(),
             Control::Brightness => format!("Open display settings for {title}"),
         };
-        let well = level::well(name.clone(), tokens);
-        let header = Row::new(format!("{name}-settings"), title.clone())
-            .leading_icon(symbol)
-            .aria_label(page_label)
-            .trailing_hint(label);
-        well.child(emerge::trigger(
+        let header = level::header(symbol, title.clone(), label, tokens);
+        emerge::trigger(
             &format!("{name}-details"),
             cx,
             move |view, bounds, window, cx| match control {
@@ -2258,12 +2270,14 @@ impl SystemMenu {
                 }
             },
             |click| {
-                header
+                level::Well::new(name.clone())
+                    .aria_label(page_label)
                     .on_click(move |event, window, cx| click(event, window, cx))
+                    .child(header)
+                    .child(slider)
                     .build(tokens)
             },
-        ))
-        .child(slider)
+        )
     }
 }
 
@@ -2548,7 +2562,7 @@ impl Render for SystemMenu {
                 // further than a row's one. The clip keeps their room.
                 let page = div().flex_1().min_h(px(0.)).overflow_hidden();
                 menu.child(
-                    controls::ring_room(page, controls::FocusShape::Droplet, &tokens)
+                    controls::ring_room(page, controls::FocusShape::Rectangle, &tokens)
                         .child(settings),
                 )
             })
