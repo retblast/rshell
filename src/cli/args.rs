@@ -81,6 +81,13 @@ impl Args {
                 "--capture-app-id" => {
                     capture_target_app_id = Some(required("--capture-app-id", args.next())?);
                 }
+                "--ssh-askpass" if is_first => {
+                    let prompt = args
+                        .next()
+                        .unwrap_or_else(|| "Enter passphrase:".to_owned());
+                    command = Some(format!("auth-askpass:{prompt}"));
+                    break;
+                }
                 "ping" | "settings" | "launcher" | "windows" | "overview" | "menu"
                 | "notifications" | "clipboard"
                     if is_first =>
