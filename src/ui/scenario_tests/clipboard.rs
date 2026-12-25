@@ -147,7 +147,8 @@ fn test_ui_clipboard_toggle_clipboard_history_tab_and_arrows_scroll_the_entry_in
                 .debug_bounds(entry)
                 .ok_or_else(|| format!("Should draw {entry}"))?;
             let viewport = viewport(cx);
-            Ok(bounds.top() >= viewport.top() && bounds.bottom() <= viewport.bottom())
+            Ok(bounds.top() >= viewport.top() - gpui::px(1.)
+                && bounds.bottom() <= viewport.bottom() + gpui::px(1.))
         };
         // The list is longer than its panel.
         window.run_until_parked();

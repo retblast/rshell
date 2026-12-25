@@ -1,20 +1,21 @@
 //! Settings pages and form state.
 
-use crate::ui::icons::IconName;
+use crate::theme::icons::IconName;
 use gpui::{Context, Entity, Focusable, IntoElement, Render, Role, Window, div, prelude::*, px};
 use log::{error, warn};
 
+use super::color_section;
 use super::default_apps_page::DefaultAppsPage;
 use crate::services::file_chooser::{self, Choice};
 use crate::services::night_light;
+use crate::services::rcomp_color::{ColorTelemetry, MonitorColorConfig};
 use crate::services::shell_config::{
     AppearanceSettings, Knob, MAX_DOCK_ITEMS, MAX_MIN_CORNER_RADIUS,
 };
 use crate::services::wallpaper::WallpaperMode;
-use crate::theme::{ControlState, Tokens, controls, materials};
+use crate::theme::{Tokens, button, controls, level, materials, row::Row, slider, toggle};
 use crate::ui::osd::Mishap;
 use crate::ui::shell::ShellApp;
-use crate::ui::system_menu::icon;
 
 /// Settings panel surface.
 ///
@@ -45,11 +46,11 @@ pub(in crate::ui) struct SettingsPanel {
     /// is in the tree at once, so returning restores focus to the source.
     navigation_focus: gpui::FocusHandle,
 
-    static_path_state: Entity<crate::ui::text_input::InputState>,
-    slideshow_folder_state: Entity<crate::ui::text_input::InputState>,
-    interval_state: Entity<crate::ui::text_input::InputState>,
-    accent_state: Entity<crate::ui::text_input::InputState>,
-    bar_output_state: Entity<crate::ui::text_input::InputState>,
+    static_path_state: Entity<crate::theme::text_input::InputState>,
+    slideshow_folder_state: Entity<crate::theme::text_input::InputState>,
+    interval_state: Entity<crate::theme::text_input::InputState>,
+    accent_state: Entity<crate::theme::text_input::InputState>,
+    bar_output_state: Entity<crate::theme::text_input::InputState>,
 
     /// The pending wallpaper fit.
     wallpaper_fit: crate::services::wallpaper::WallpaperFit,
@@ -87,6 +88,11 @@ pub(in crate::ui) struct SettingsPanel {
     /// The Default Apps page, which owns its own state and worker.
     pub(in crate::ui) default_apps: Entity<DefaultAppsPage>,
 
+    /// Per-monitor rcomp color state, present only when running under rcomp.
+    color_config: Option<MonitorColorConfig>,
+    color_telemetry: Option<ColorTelemetry>,
+    color_warnings: Vec<String>,
+
     /// Where the page is scrolled to. The page brings the control that
     /// takes the keyboard into view.
     pub(in crate::ui) scroll: controls::PageScroll,
@@ -101,19 +107,19 @@ impl SettingsPanel {
         config: crate::services::shell_config::ShellConfig,
     ) -> Self {
         let static_path_state = cx.new(|cx| {
-            crate::ui::text_input::InputState::new(window, cx)
+            crate::theme::text_input::InputState::new(window, cx)
                 .default_value(settings.static_path.unwrap_or_default())
         });
         let slideshow_folder_state = cx.new(|cx| {
-            crate::ui::text_input::InputState::new(window, cx)
+            crate::theme::text_input::InputState::new(window, cx)
                 .default_value(settings.slideshow_folder.unwrap_or_default())
         });
         let interval_state = cx.new(|cx| {
-            crate::ui::text_input::InputState::new(window, cx)
+            crate::theme::text_input::InputState::new(window, cx)
                 .default_value(settings.interval_seconds.to_string())
         });
         let accent_state = cx.new(|cx| {
-            crate::ui::text_input::InputState::new(window, cx).default_value(
+            crate::theme::text_input::InputState::new(window, cx).default_value(
                 config
                     .appearance
                     .accent
@@ -122,7 +128,7 @@ impl SettingsPanel {
             )
         });
         let bar_output_state = cx.new(|cx| {
-            crate::ui::text_input::InputState::new(window, cx)
+            crate::theme::text_input::InputState::new(window, cx)
                 .default_value(config.shell.bar_output.clone().unwrap_or_default())
         });
         let mut night_light_mishap = None;
@@ -187,6 +193,9 @@ impl SettingsPanel {
             choosing_folder: None,
             pending_bar_output: None,
             default_apps,
+            color_config: None,
+            color_telemetry: None,
+            color_warnings: Vec::new(),
             scroll: controls::PageScroll::default(),
             page: SettingsPage::Wallpaper,
             showing_pages: true,
@@ -220,7 +229,6 @@ impl SettingsPanel {
 
     /// Keep the menu's narrow column for the form or its list of pages.
     fn page_list(&self, tokens: &Tokens, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
-        let (_, ink, secondary) = materials::frost_palette(tokens);
         let mut list = div()
             .id("settings-pages")
             .role(Role::List)
@@ -265,14 +273,11 @@ impl SettingsPanel {
                 "Files and links",
             ),
         ] {
-            let row = controls::projective_ghost(id, tokens, ControlState::Resting)
+            let mut entry = Row::new(id, name)
                 .role(Role::Button)
                 .aria_label(name)
-                .when(self.page == page, |row| {
-                    row.track_focus(&self.navigation_focus)
-                })
-                .w_full()
-                .py_2()
+                .leading_icon(symbol)
+                .trailing_hint(hint)
                 .on_click(cx.listener(move |panel, _, window, cx| {
                     panel.navigation_focus.focus(window, cx);
                     if page == SettingsPage::DefaultApps {
@@ -280,33 +285,15 @@ impl SettingsPanel {
                     } else {
                         panel.show_page(page, cx);
                     }
-                }))
-                .child(controls::press_content(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(icon(symbol, ink))
-                        .child(div().font_weight(gpui::FontWeight::SEMIBOLD).child(name))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .truncate()
-                                .text_right()
-                                .text_size(px(13.))
-                                .text_color(secondary)
-                                .child(hint),
-                        )
-                        .child(icon(IconName::ChevronRight, secondary)),
-                    tokens,
-                ));
+                }));
+            if self.page == page {
+                entry = entry.focus_handle(&self.navigation_focus);
+            }
             list = list.child(
                 div()
                     .id(format!("{id}-row"))
                     .role(Role::ListItem)
-                    .child(controls::projective_press(row, tokens)),
+                    .child(entry.build(tokens)),
             );
         }
         list
@@ -387,38 +374,21 @@ impl SettingsPanel {
         let target = state
             .and_then(State::toggle_target)
             .filter(|_| self.night_light_pending.is_none() && self.night_light_actions.is_some());
-        let available = target.is_some();
         let note = self.night_light_note();
         let (_, _, secondary) = materials::frost_palette(tokens);
         let on = state == Some(State::Active);
         // The track shows on and off. Any other status stays in words.
         let status = (!matches!(value, "On" | "Off")).then_some(value);
         let faded = f32::from(tokens.meniscus().droplet.disabled.percent()) / 100.;
-        div().flex().flex_col().gap_1().child(controls::maybe_projective_press(
-            controls::projective_ghost("settings-night-light", tokens, if target.is_none() {
-                ControlState::Disabled
-            } else {
-                ControlState::Resting
-            })
-            .w_full()
-            .gap_2()
-            .role(Role::Switch)
-            .aria_toggled(controls::toggled(on))
+        let label = status.map_or_else(
+            || "Night Light".to_owned(),
+            |status| format!("Night Light · {status}"),
+        );
+        let row = toggle::row("settings-night-light", label, on, tokens)
             .aria_label(format!("Night Light, {value}"))
-            .child(controls::press_content(
-                div().flex_1().min_w(px(0.)).truncate().child("Night Light"),
-                tokens,
-            ))
-            .children(status.map(|status| {
-                controls::press_content(div().text_color(secondary).child(status), tokens)
-            }))
-            .child(controls::press_content(
-                controls::switch(on, tokens)
-                    .when(target.is_none(), |track| track.opacity(faded)),
-                tokens,
-            ))
-            .when_some(target, |button, enabled| {
-                button.on_click(cx.listener(move |panel, _, _, cx| {
+            .when(target.is_none(), |control| control.opacity(faded))
+            .when_some(target, |control, enabled| {
+                control.on_click(cx.listener(move |panel, _, _, cx| {
                     if panel.night_light_pending.is_some() {
                         return;
                     }
@@ -441,19 +411,26 @@ impl SettingsPanel {
                         cx.notify();
                     }
                 }))
-            }),
-            tokens,
-            available,
-        ))
-        .child(div().text_size(px(12.)).text_color(secondary)
-            .child("Enable scheduled color adjustment for this session. Daytime can use a neutral temperature."))
-        .children(note.map(|note| {
-            div()
-                .debug_selector(|| "settings-night-light-note".to_owned())
-                .text_size(px(12.))
-                .text_color(secondary)
-                .child(note)
-        }))
+            });
+        let control = if target.is_some() {
+            controls::projective_press(row, tokens).into_any_element()
+        } else {
+            controls::block_panel_press(row).into_any_element()
+        };
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(control)
+            .child(div().text_size(px(12.)).text_color(secondary)
+                .child("Enable scheduled color adjustment for this session. Daytime can use a neutral temperature."))
+            .children(note.map(|note| {
+                div()
+                    .debug_selector(|| "settings-night-light-note".to_owned())
+                    .text_size(px(12.))
+                    .text_color(secondary)
+                    .child(note)
+            }))
     }
 
     /// The pending configuration that the panel would apply.
@@ -506,7 +483,10 @@ impl Render for SettingsPanel {
             controls::FocusShape::Rectangle,
             &tokens,
         ));
-        let rings = px(controls::focus_room(controls::FocusShape::Droplet, &tokens));
+        let rings = px(controls::focus_room(
+            controls::FocusShape::Rectangle,
+            &tokens,
+        ));
 
         let body = if self.showing_pages {
             self.page_list(&tokens, cx).into_any_element()
@@ -534,32 +514,25 @@ impl Render for SettingsPanel {
             .flex_col()
             .gap_3()
             .when(!self.showing_pages, |panel| {
-                panel.child(controls::projective_press(
-                    controls::projective_ghost(
-                        "settings-pages-link",
-                        &tokens,
-                        ControlState::Resting,
-                    )
-                    .track_focus(&self.navigation_focus)
-                    .role(Role::Button)
-                    .aria_label("Back to Settings pages")
-                    .self_start()
-                    .gap_2()
-                    .on_click(cx.listener(|panel, _, window, cx| {
-                        panel.navigation_focus.focus(window, cx);
-                        panel.showing_pages = true;
-                        panel.scroll.cancel();
-                        panel.scroll.set_offset(Default::default());
-                        panel.status = None;
-                        cx.notify();
-                    }))
-                    .child(controls::press_content(
-                        icon(IconName::Grid2x2, secondary),
-                        &tokens,
-                    ))
-                    .child(controls::press_content("Settings pages", &tokens)),
-                    &tokens,
-                ))
+                panel.child(
+                    div().self_start().child(
+                        Row::new("settings-pages-link", "Settings pages")
+                            .full_width(false)
+                            .role(Role::Button)
+                            .aria_label("Back to Settings pages")
+                            .leading_icon(IconName::Grid2x2)
+                            .focus_handle(&self.navigation_focus)
+                            .on_click(cx.listener(|panel, _, window, cx| {
+                                panel.navigation_focus.focus(window, cx);
+                                panel.showing_pages = true;
+                                panel.scroll.cancel();
+                                panel.scroll.set_offset(Default::default());
+                                panel.status = None;
+                                cx.notify();
+                            }))
+                            .build(&tokens),
+                    ),
+                )
             })
             .child(
                 controls::reveal_focus(
@@ -592,7 +565,7 @@ impl Render for SettingsPanel {
 /// A text input in its paper field, which draws the input's keyboard focus:
 /// an accent border and the input's ring.
 fn text_field(
-    state: &Entity<crate::ui::text_input::InputState>,
+    state: &Entity<crate::theme::text_input::InputState>,
     tokens: &Tokens,
     window: &Window,
     cx: &gpui::App,
@@ -600,7 +573,7 @@ fn text_field(
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
     let id = gpui::ElementId::View(state.entity_id());
     controls::field(id, focused, tokens).w_full().child(
-        crate::ui::text_input::Input::new(state)
+        crate::theme::text_input::Input::new(state)
             .appearance(false)
             .w_full(),
     )
@@ -870,7 +843,8 @@ impl SettingsPanel {
                         )
                     },
                 )
-                .finish(),
+                .finish()
+                .debug_selector(|| "wallpaper-mode".to_owned()),
             )
             .when(self.wallpaper_mode == WallpaperMode::Static, |page| {
                 page.child(
@@ -901,14 +875,19 @@ impl SettingsPanel {
                         )
                         .child(text_field(&self.slideshow_folder_state, tokens, window, cx))
                         .child(
-                            controls::droplet_button(
-                                "browse-slideshow",
-                                "Browse",
-                                controls::Tone::Neutral,
-                                tokens,
-                            )
-                            .self_start()
-                            .on_click(on_browse),
+                            div()
+                                .self_start()
+                                .debug_selector(|| "browse-slideshow".to_owned())
+                                .child(button::droplet(
+                                    "browse-slideshow",
+                                    "Browse",
+                                    "Browse",
+                                    button::Tone::Neutral,
+                                    None,
+                                    true,
+                                    tokens,
+                                    on_browse,
+                                )),
                         )
                         .child(
                             div()
@@ -924,24 +903,31 @@ impl SettingsPanel {
                             tokens,
                         ))
                         .child(if slideshow_active {
-                            controls::droplet_button(
-                                "toggle-slideshow-pause",
-                                if slideshow_paused {
-                                    "Resume Slideshow"
-                                } else {
-                                    "Pause Slideshow"
-                                },
-                                controls::Tone::Neutral,
-                                tokens,
-                            )
-                            .self_start()
-                            .on_click(on_toggle_pause)
+                            let pause_label = if slideshow_paused {
+                                "Resume Slideshow"
+                            } else {
+                                "Pause Slideshow"
+                            };
+                            div()
+                                .self_start()
+                                .child(button::droplet(
+                                    "toggle-slideshow-pause",
+                                    pause_label,
+                                    pause_label,
+                                    button::Tone::Neutral,
+                                    None,
+                                    true,
+                                    tokens,
+                                    on_toggle_pause,
+                                ))
+                                .into_any_element()
                         } else {
                             div()
                                 .id("slideshow-pause-unavailable")
                                 .text_color(secondary)
                                 .text_size(px(12.0))
                                 .child("Start a slideshow to enable pause and resume.")
+                                .into_any_element()
                         }),
                 )
             })
@@ -980,18 +966,24 @@ impl SettingsPanel {
                                     == crate::services::wallpaper::WallpaperFit::Center,
                                 on_fit_center,
                             )
-                            .finish(),
+                            .finish()
+                            .debug_selector(|| "wallpaper-fit".to_owned()),
                     ),
             )
             .child(
-                controls::droplet_button(
-                    "apply-wallpaper",
-                    "Apply Wallpaper",
-                    controls::Tone::Accent,
-                    tokens,
-                )
-                .self_start()
-                .on_click(apply),
+                div()
+                    .self_start()
+                    .debug_selector(|| "apply-wallpaper".to_owned())
+                    .child(button::droplet(
+                        "apply-wallpaper",
+                        "Apply Wallpaper",
+                        "Apply Wallpaper",
+                        button::Tone::Accent,
+                        None,
+                        true,
+                        tokens,
+                        apply,
+                    )),
             )
     }
 
@@ -1003,7 +995,7 @@ impl SettingsPanel {
             .role(Role::RadioGroup)
             .aria_label("Accent colour")
             .flex()
-            .flex_wrap()
+            .flex_col()
             .gap_1();
         let choices = std::iter::once(("Theme", None)).chain(
             crate::theme::Palette::ACCENTS
@@ -1014,15 +1006,14 @@ impl SettingsPanel {
             let hex = color.map(|color| color.to_string()).unwrap_or_default();
             let selected =
                 !self.appearance.wallpaper_accent && value.trim().eq_ignore_ascii_case(&hex);
-            let state = if selected {
-                ControlState::Selected
-            } else {
-                ControlState::Resting
-            };
-            let button = controls::projective_ghost(format!("accent-{name}"), tokens, state)
+            let entry = Row::new(format!("accent-{name}"), name)
                 .role(Role::RadioButton)
                 .aria_label(name)
-                .aria_toggled(controls::toggled(selected))
+                .aria_toggled(selected)
+                .selected(selected)
+                .leading(div().size(px(12.)).rounded_full().bg(materials::to_rgba(
+                    color.unwrap_or(tokens.meniscus().colors.accent),
+                )))
                 .on_click(cx.listener(move |panel, _, window, cx| {
                     panel.appearance.wallpaper_accent = false;
                     panel
@@ -1030,18 +1021,8 @@ impl SettingsPanel {
                         .update(cx, |input, cx| input.set_value(hex.clone(), window, cx));
                     cx.notify();
                 }))
-                .child(controls::press_content(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_1()
-                        .child(div().size(px(12.)).rounded_full().bg(materials::to_rgba(
-                            color.unwrap_or(tokens.meniscus().colors.accent),
-                        )))
-                        .child(name),
-                    tokens,
-                ));
-            group = group.child(controls::projective_press(button, tokens));
+                .build(tokens);
+            group = group.child(entry);
         }
         group
     }
@@ -1167,14 +1148,19 @@ impl SettingsPanel {
             .child(self.tuning_row(Tuning::FrostOpacity, tokens, ink, secondary, cx))
             .child(self.tuning_row(Tuning::MinCornerRadius, tokens, ink, secondary, cx))
             .child(
-                controls::droplet_button(
-                    "apply-appearance",
-                    "Apply Appearance",
-                    controls::Tone::Accent,
-                    tokens,
-                )
-                .self_start()
-                .on_click(on_apply),
+                div()
+                    .self_start()
+                    .debug_selector(|| "apply-appearance".to_owned())
+                    .child(button::droplet(
+                        "apply-appearance",
+                        "Apply Appearance",
+                        "Apply Appearance",
+                        button::Tone::Accent,
+                        None,
+                        true,
+                        tokens,
+                        on_apply,
+                    )),
             )
     }
 
@@ -1207,15 +1193,13 @@ impl SettingsPanel {
             *tuning.knob_mut(&mut panel.appearance) = Knob::Set(*value);
             cx.notify();
         });
-        controls::level_well(format!("{slider_id}-well"), tokens)
-            .flex()
-            .flex_col()
-            .gap_1()
+        level::Well::new(format!("{slider_id}-well"))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
+                    .pb_1()
                     .text_color(ink)
                     .child(div().flex_1().child(label))
                     .child(
@@ -1225,27 +1209,24 @@ impl SettingsPanel {
                             .text_color(secondary)
                             .child(value),
                     )
-                    .child(controls::projective_press(
-                        controls::projective_ghost(
-                            auto_id,
-                            tokens,
-                            if knob == Knob::Auto {
-                                ControlState::Selected
-                            } else {
-                                ControlState::Resting
-                            },
-                        )
-                        .aria_selected(knob == Knob::Auto)
-                        .aria_label(format!("{label} follows the theme"))
-                        .child(controls::press_content("Auto", tokens))
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            *tuning.knob_mut(&mut panel.appearance) = Knob::Auto;
-                            cx.notify();
-                        })),
-                        tokens,
-                    )),
+                    .child(
+                        div()
+                            .debug_selector(|| auto_id.to_owned())
+                            .child(button::button(
+                                auto_id,
+                                format!("{label} follows the theme"),
+                                "Auto",
+                                Some(knob == Knob::Auto),
+                                true,
+                                tokens,
+                                cx.listener(move |panel, _, _, cx| {
+                                    *tuning.knob_mut(&mut panel.appearance) = Knob::Auto;
+                                    cx.notify();
+                                }),
+                            )),
+                    ),
             )
-            .child(controls::ranged_slider(
+            .child(slider::ranged_slider(
                 slider_id,
                 label,
                 Some(knob.value().unwrap_or(auto)),
@@ -1255,10 +1236,12 @@ impl SettingsPanel {
             ))
             .child(
                 div()
+                    .pt_1()
                     .text_size(px(12.0))
                     .text_color(secondary)
                     .child(caption),
             )
+            .build(tokens)
     }
 
     /// Display preferences and the scheduled color adjustment.
@@ -1348,8 +1331,115 @@ impl SettingsPanel {
                             .child("Automatic keeps the current display until it disconnects. A preferred display takes priority when available."),
                     ),
             )
-            .child(controls::droplet_button("apply-displays", "Apply Displays", controls::Tone::Accent, tokens).self_start().on_click(on_apply))
+            .child(div().self_start().child(button::droplet(
+                "apply-displays",
+                "Apply Displays",
+                "Apply Displays",
+                button::Tone::Accent,
+                None,
+                true,
+                tokens,
+                on_apply,
+            )))
             .child(self.night_light_row(tokens, cx))
+            .when_some(
+                self.color_config.as_ref().zip(self.color_telemetry.as_ref()),
+                |el, (config, telemetry)| {
+                    let entity = cx.entity().clone();
+                    let entity_sdr = entity.clone();
+                    let entity_peak_toggle = entity.clone();
+                    let entity_peak = entity.clone();
+                    let entity_tone = entity.clone();
+                    let entity_night = entity.clone();
+                    let entity_auto = entity.clone();
+                    let entity_compare = entity.clone();
+                    let default_peak = telemetry.edid.effective_peak_nits();
+                    let actions = color_section::ColorActions {
+                        on_mode: Box::new(move |mode, _, cx| {
+                            entity.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.mode = mode;
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_sdr_white_delta: Box::new(move |delta, _, cx| {
+                            entity_sdr.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.sdr_white_in_hdr_nits += delta;
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_peak_override_toggle: Box::new(move |_, cx| {
+                            entity_peak_toggle.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.peak_luminance_nits = match cfg.peak_luminance_nits {
+                                        Some(_) => None,
+                                        None => Some(default_peak),
+                                    };
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_peak_delta: Box::new(move |delta, _, cx| {
+                            entity_peak.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    if let Some(peak) = &mut cfg.peak_luminance_nits {
+                                        *peak += delta;
+                                    }
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_tone_map: Box::new(move |tone, _, cx| {
+                            entity_tone.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.tone_map = tone;
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_night_light_delta: Box::new(move |delta, _, cx| {
+                            entity_night.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    let next = i64::from(cfg.night_light_kelvin) + i64::from(delta);
+                                    cfg.night_light_kelvin = next.max(0) as u32;
+                                    panel.color_warnings = cfg.validate_and_clamp();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_auto_hdr_toggle: Box::new(move |_, cx| {
+                            entity_auto.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.auto_hdr.enabled = !cfg.auto_hdr.enabled;
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                        on_edid_compare_toggle: Box::new(move |_, cx| {
+                            entity_compare.update(cx, |panel, cx| {
+                                if let Some(cfg) = &mut panel.color_config {
+                                    cfg.use_edid_defaults = !cfg.use_edid_defaults;
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                    };
+                    el.child(color_section::render(
+                        config,
+                        telemetry,
+                        &self.color_warnings,
+                        tokens,
+                        actions,
+                    ))
+                },
+            )
     }
 
     /// The Shell page. It owns the bar layout choices.
@@ -1433,33 +1523,15 @@ impl SettingsPanel {
         }
         for (id, name) in favorites {
             dock_pins = dock_pins.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .truncate()
-                            .text_color(ink)
-                            .child(name.clone()),
-                    )
-                    .child(controls::projective_press(
-                        controls::projective_ghost(
-                            format!("remove-dock-pin-{id}"),
-                            tokens,
-                            ControlState::Resting,
-                        )
-                        .aria_label(format!("Remove {name} from dock"))
-                        .child(controls::press_content("Remove", tokens))
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel
-                                .shell
-                                .update(cx, |shell, cx| shell.set_dock_pin(&id, false, cx));
-                        })),
-                        tokens,
-                    )),
+                Row::new(format!("remove-dock-pin-{id}"), name.clone())
+                    .aria_label(format!("Remove {name} from dock"))
+                    .trailing_label("Remove")
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel
+                            .shell
+                            .update(cx, |shell, cx| shell.set_dock_pin(&id, false, cx));
+                    }))
+                    .build(tokens),
             );
         }
 
@@ -1531,7 +1603,8 @@ impl SettingsPanel {
                             == crate::services::shell_config::ClockFormat::TwelveHour,
                         on_clock_12,
                     )
-                    .finish(),
+                    .finish()
+                    .debug_selector(|| "clock-format".to_owned()),
             )
             .child(
                 controls::segmented("date-display", tokens)
@@ -1556,26 +1629,26 @@ impl SettingsPanel {
                             == crate::services::shell_config::DateDisplay::Hidden,
                         on_date_hidden,
                     )
-                    .finish(),
+                    .finish()
+                    .debug_selector(|| "date-display".to_owned()),
             )
             .child(
-                controls::level_well("dock-item-limit-well", tokens)
-                    .flex()
-                    .flex_col()
-                    .gap_2()
+                level::Well::new("dock-item-limit-well")
                     .child(
                         div()
+                            .pb_2()
                             .text_color(ink)
                             .child(format!("Dock items · {dock_max_items}")),
                     )
-                    .child(controls::ranged_slider(
+                    .child(slider::ranged_slider(
                         "dock-item-limit",
                         "Dock items",
                         Some(dock_max_items),
                         1..=MAX_DOCK_ITEMS,
                         move |value, window, cx| set_dock_limit(&value, window, cx),
                         tokens,
-                    )),
+                    ))
+                    .build(tokens),
             )
             .child(toggle_row(
                 "Keyboard layout",
@@ -1668,16 +1741,16 @@ impl SettingsPanel {
                 }),
                 tokens,
             ))
-            .child(
-                controls::droplet_button(
-                    "apply-shell",
-                    "Apply Shell",
-                    controls::Tone::Accent,
-                    tokens,
-                )
-                .self_start()
-                .on_click(on_apply),
-            )
+            .child(div().self_start().child(button::droplet(
+                "apply-shell",
+                "Apply Shell",
+                "Apply Shell",
+                button::Tone::Accent,
+                None,
+                true,
+                tokens,
+                on_apply,
+            )))
     }
 }
 
@@ -1771,8 +1844,7 @@ fn toggle_row(
     tokens: &Tokens,
 ) -> impl IntoElement {
     controls::projective_press(
-        controls::projective_toggle(format!("toggle-{label}"), label.to_owned(), value, tokens)
-            .on_click(on_click),
+        toggle::row(format!("toggle-{label}"), label.to_owned(), value, tokens).on_click(on_click),
         tokens,
     )
 }
@@ -1784,22 +1856,12 @@ fn output_choice(
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
-    let state = if selected {
-        ControlState::Selected
-    } else {
-        ControlState::Resting
-    };
-    controls::projective_press(
-        controls::projective_ghost(id, tokens, state)
-            .role(Role::RadioButton)
-            .aria_label(label.clone())
-            .aria_toggled(controls::toggled(selected))
-            .max_w_full()
-            .on_click(on_click)
-            .child(controls::press_content(
-                div().min_w(px(0.)).truncate().child(label),
-                tokens,
-            )),
-        tokens,
-    )
+    Row::new(id, label.clone())
+        .role(Role::RadioButton)
+        .aria_label(label)
+        .aria_toggled(selected)
+        .selected(selected)
+        .full_width(false)
+        .on_click(on_click)
+        .build(tokens)
 }

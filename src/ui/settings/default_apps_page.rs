@@ -6,7 +6,7 @@ use gpui::{Context, Entity, FontWeight, IntoElement, Render, Window, div, prelud
 use log::error;
 
 use crate::services::default_apps::{self, Category, Command, Reading, Update};
-use crate::theme::{ControlState, controls, materials};
+use crate::theme::{materials, row::Row as ListRow};
 use crate::ui::shell::ShellApp;
 use crate::{Error, Failure};
 
@@ -282,30 +282,15 @@ impl Render for DefaultAppsPage {
         for (index, row) in self.rows(cx).into_iter().enumerate() {
             let category = row.category;
             let label = category.label();
-            let state = if row.enabled {
-                ControlState::Resting
-            } else {
-                ControlState::Disabled
-            };
-            page = page.child(controls::maybe_projective_press(
-                controls::projective_ghost(format!("default-app-{index}"), &tokens, state)
-                    .w_full()
-                    .justify_between()
-                    .gap_2()
-                    .aria_label(format!("{label}, {}", row.value))
-                    .child(controls::press_content(label, &tokens))
-                    .child(controls::press_content(
-                        div().min_w(px(0.)).truncate().child(row.value),
-                        &tokens,
-                    ))
-                    .when(row.enabled, |control| {
-                        control.on_click(
-                            cx.listener(move |page, _, _, cx| page.toggle_choices(category, cx)),
-                        )
-                    }),
-                &tokens,
-                row.enabled,
-            ));
+            let mut entry = ListRow::new(format!("default-app-{index}"), label)
+                .aria_label(format!("{label}, {}", row.value))
+                .trailing_label(row.value)
+                .disabled(!row.enabled);
+            if row.enabled {
+                entry = entry
+                    .on_click(cx.listener(move |page, _, _, cx| page.toggle_choices(category, cx)));
+            }
+            page = page.child(entry.build(&tokens));
             if self.open == Some(category) {
                 for choice in row.choices {
                     page = page.child(self.choice(choice, category, row.enabled, &tokens, cx));
@@ -330,36 +315,22 @@ impl DefaultAppsPage {
     ) -> impl IntoElement + use<> {
         let label = category.label();
         let Choice { id, name, selected } = choice;
-        let state = match (selected, enabled) {
-            (true, _) => ControlState::Selected,
-            (false, true) => ControlState::Resting,
-            (false, false) => ControlState::Disabled,
-        };
-        controls::maybe_projective_press(
-            controls::projective_ghost(format!("default-app-choice-{id}"), tokens, state)
-                .ml_3()
-                .aria_selected(selected)
-                .justify_between()
-                .gap_2()
-                .aria_label(if selected {
-                    format!("{label}: {name}, the default")
-                } else {
-                    format!("{label}: {name}")
-                })
-                .child(controls::press_content(
-                    div().min_w(px(0.)).truncate().child(name),
-                    tokens,
-                ))
-                .when(selected, |control| {
-                    control.child(controls::press_content("Default", tokens))
-                })
-                .when(!selected && enabled, |control| {
-                    control.on_click(
-                        cx.listener(move |page, _, _, cx| page.choose(category, id.clone(), cx)),
-                    )
-                }),
-            tokens,
-            enabled && !selected,
-        )
+        let mut entry = ListRow::new(format!("default-app-choice-{id}"), name.clone())
+            .selected(selected)
+            .aria_selected(selected)
+            .aria_label(if selected {
+                format!("{label}: {name}, the default")
+            } else {
+                format!("{label}: {name}")
+            })
+            .disabled(!enabled);
+        if selected {
+            entry = entry.trailing_label("Default");
+        }
+        if !selected && enabled {
+            entry = entry
+                .on_click(cx.listener(move |page, _, _, cx| page.choose(category, id.clone(), cx)));
+        }
+        div().ml_3().child(entry.build(tokens))
     }
 }

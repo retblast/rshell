@@ -8,9 +8,9 @@ use std::time::Duration;
 use gpui::TestAppContext;
 
 use super::support::{
-    DARK_WALLPAPER, FakeWpctl, LIGHT_WALLPAPER, create_shell, poll_volume_until,
-    remove_scenario_files, report_surfaces, run_scenario, scenario_path, settled_bar_tokens,
-    settled_tokens, show_wallpaper, shows_wpctl_stderr, start_volume_worker,
+    DARK_WALLPAPER, FakeWpctl, LIGHT_WALLPAPER, confirm_compositor_blur, create_shell,
+    poll_volume_until, remove_scenario_files, report_surfaces, run_scenario, scenario_path,
+    settled_bar_tokens, settled_tokens, show_wallpaper, shows_wpctl_stderr, start_volume_worker,
     wait_for_wallpaper_result,
 };
 use crate::services::command_server::{CommandMessage, CommandServer, connect_and_send_at};
@@ -392,6 +392,7 @@ fn test_ui_shell_backdrop_tokens_light_wallpaper_draws_a_thinner_bar_than_a_dark
         // -- Setup & Fixtures
         let config_path = scenario_path("backdrop-light-dark");
         let shell = create_shell(cx, &config_path)?;
+        confirm_compositor_blur(cx, &shell);
         let image_path = config_path.with_extension("png");
         let assumed = cx.read(|cx| shell.read(cx).tokens().opacity);
         report_surfaces(cx, &shell, &[], Blur::Off);
@@ -433,6 +434,7 @@ fn test_ui_shell_backdrop_tokens_window_under_the_bar_raises_it_to_the_worst_cas
         // -- Setup & Fixtures
         let config_path = scenario_path("backdrop-window");
         let shell = create_shell(cx, &config_path)?;
+        confirm_compositor_blur(cx, &shell);
         let image_path = config_path.with_extension("png");
         let assumed = cx.read(|cx| shell.read(cx).tokens().opacity.glass);
         report_surfaces(cx, &shell, &[], Blur::Off);
@@ -491,6 +493,7 @@ fn test_ui_shell_backdrop_tokens_window_within_the_blur_reach_counts_unless_the_
         // -- Setup & Fixtures
         let config_path = scenario_path("backdrop-reach");
         let shell = create_shell(cx, &config_path)?;
+        confirm_compositor_blur(cx, &shell);
         let image_path = config_path.with_extension("png");
         let assumed = cx.read(|cx| shell.read(cx).tokens().opacity.glass);
         let blur = |xray| Blur::Kawase {
@@ -537,6 +540,7 @@ fn test_ui_shell_backdrop_tokens_panel_is_checked_behind_its_card_not_behind_its
         // -- Setup & Fixtures
         let config_path = scenario_path("backdrop-card");
         let shell = create_shell(cx, &config_path)?;
+        confirm_compositor_blur(cx, &shell);
         let image_path = config_path.with_extension("png");
         let assumed = cx.read(|cx| shell.read(cx).tokens().opacity.frost);
         // The launcher's 520x440 card at 380,140, on a surface with 32 px at
@@ -608,6 +612,7 @@ fn test_ui_shell_backdrop_tokens_slideshow_advance_measures_the_new_wallpaper(
         // -- Setup & Fixtures
         let config_path = scenario_path("backdrop-slideshow");
         let shell = create_shell(cx, &config_path)?;
+        confirm_compositor_blur(cx, &shell);
         let folder = config_path.with_extension("slides");
         std::fs::create_dir_all(&folder)?;
         let solid = |[red, green, blue]: [u8; 3]| {
@@ -655,11 +660,12 @@ fn test_ui_shell_backdrop_tokens_solid_preferences_and_the_switch_keep_the_worst
 ) {
     run_scenario(cx, |cx| {
         use crate::services::wallpaper::WallpaperFit;
-        use crate::theme::{Meniscus, Preferences};
+        use crate::theme::{BlurCapability, Meniscus, Preferences};
 
         // -- Setup & Fixtures
         let config_path = scenario_path("backdrop-solid");
         let shell = create_shell(cx, &config_path)?;
+        confirm_compositor_blur(cx, &shell);
         let image_path = config_path.with_extension("png");
         let assumed = cx.read(|cx| shell.read(cx).tokens().opacity.glass);
         report_surfaces(cx, &shell, &[], Blur::Off);
@@ -675,14 +681,18 @@ fn test_ui_shell_backdrop_tokens_solid_preferences_and_the_switch_keep_the_worst
         // -- Exec & Check
         // Reduced transparency and high contrast stay solid over a light
         // wallpaper.
+        let supported = || Preferences {
+            compositor_blur: BlurCapability::Supported,
+            ..Preferences::default()
+        };
         for preferences in [
             Preferences {
                 reduced_transparency: true,
-                ..Preferences::default()
+                ..supported()
             },
             Preferences {
                 high_contrast: true,
-                ..Preferences::default()
+                ..supported()
             },
         ] {
             set_tokens(cx, Tokens::new(Meniscus::default(), preferences));
@@ -693,11 +703,13 @@ fn test_ui_shell_backdrop_tokens_solid_preferences_and_the_switch_keep_the_worst
         // `measure_wallpaper = false` in tokens.toml turns measuring off.
         let mut meniscus = Meniscus::default();
         meniscus.contrast.measure_wallpaper = false;
-        set_tokens(cx, Tokens::new(meniscus, Preferences::default()));
+        set_tokens(cx, Tokens::new(meniscus, supported()));
         assert_eq!(settled_bar_tokens(cx, &shell)?.opacity.glass, assumed);
         // A wallpaper that leaves part of the bar uncovered proves nothing
         // about that part: a square image fitted inside a wide output.
-        set_tokens(cx, Tokens::default());
+        let mut tokens = Tokens::default();
+        tokens.set_compositor_blur(BlurCapability::Supported);
+        set_tokens(cx, tokens);
         assert!(settled_bar_tokens(cx, &shell)?.opacity.glass < assumed);
         image::RgbImage::from_pixel(36, 36, image::Rgb(LIGHT_WALLPAPER)).save(&image_path)?;
         cx.update(|cx| {
@@ -725,11 +737,12 @@ fn test_ui_shell_backdrop_tokens_polls_the_compositor_only_while_a_window_could_
 ) {
     run_scenario(cx, |cx| {
         use crate::services::session::{SessionConfig, tests::Fixture};
-        use crate::theme::{Meniscus, Preferences};
+        use crate::theme::{BlurCapability, Meniscus, Preferences};
 
         // -- Setup & Fixtures
         let config_path = scenario_path("backdrop-poll");
         let shell = create_shell(cx, &config_path)?;
+        confirm_compositor_blur(cx, &shell);
         let image_path = config_path.with_extension("png");
         // The surface worker asks this compositor for the layout, and it
         // counts the requests.
@@ -752,12 +765,16 @@ fn test_ui_shell_backdrop_tokens_polls_the_compositor_only_while_a_window_could_
         };
         let mut unmeasured = Meniscus::default();
         unmeasured.contrast.measure_wallpaper = false;
+        let supported = || Preferences {
+            compositor_blur: BlurCapability::Supported,
+            ..Preferences::default()
+        };
 
         // -- Exec
         // Measuring is off, over a pale wallpaper.
         cx.update(|cx| {
             shell.update(cx, |shell, _| {
-                shell.tokens = Tokens::new(unmeasured, Preferences::default());
+                shell.tokens = Tokens::new(unmeasured, supported());
             });
         });
         show_wallpaper(cx, &shell, &image_path, LIGHT_WALLPAPER)?;
@@ -766,7 +783,9 @@ fn test_ui_shell_backdrop_tokens_polls_the_compositor_only_while_a_window_could_
 
         // Measuring is on, over a black wallpaper: it asks for the tints the
         // assumed backdrop asks for.
-        cx.update(|cx| shell.update(cx, |shell, _| shell.tokens = Tokens::default()));
+        let mut measuring = Tokens::default();
+        measuring.set_compositor_blur(BlurCapability::Supported);
+        cx.update(|cx| shell.update(cx, |shell, _| shell.tokens = measuring));
         show_wallpaper(cx, &shell, &image_path, [0, 0, 0])?;
         report_surfaces(cx, &shell, &[Area::new(0, 400, 10, 10)], Blur::Off);
         let nothing_to_gain = reads(cx)?;
@@ -797,6 +816,31 @@ fn test_ui_shell_backdrop_tokens_polls_the_compositor_only_while_a_window_could_
         assert!(polls_under_window);
         assert!(!polls_without_layout);
         let _ = std::fs::remove_file(&image_path);
+        remove_scenario_files(&config_path);
+
+        Ok(())
+    });
+}
+
+#[gpui::test]
+fn test_ui_shell_default_offline_shell_keeps_the_solid_blur_fallback(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        use crate::theme::BlurCapability;
+
+        let config_path = scenario_path("offline-blur");
+        let shell = create_shell(cx, &config_path)?;
+
+        // -- Exec & Check
+        cx.read(|cx| {
+            let shell = shell.read(cx);
+            assert_eq!(
+                shell.tokens().preferences().compositor_blur,
+                BlurCapability::Unknown
+            );
+            assert!(!shell.uses_material_manager());
+            assert!(!shell.tokens().blur_available());
+        });
         remove_scenario_files(&config_path);
 
         Ok(())

@@ -3,10 +3,10 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{App, Context, Window, div, prelude::*, px};
+use gpui::{App, Context, Window, div, prelude::*};
 
 use crate::services::{audio_devices, wifi_networks};
-use crate::theme::{ControlState, Tokens, controls, materials};
+use crate::theme::{Tokens, button, controls, level, materials, row::Row, slider, toggle};
 use crate::ui::osd::Mishap;
 
 use super::view::SystemMenu;
@@ -185,15 +185,14 @@ impl SystemMenu {
         let (_, _, secondary) = materials::frost_palette(tokens);
         let audio = &self.devices.audio;
         let pending = audio.pending || self.devices.microphone_target.is_some();
-        let refresh = controls::maybe_projective_press(
-            controls::projective_ghost("refresh-audio", tokens, ControlState::Resting)
-                .child(controls::press_content("Refresh", tokens))
-                .aria_label("Refresh sound devices")
-                .when(!pending, |button| {
-                    button.on_click(cx.listener(|view, _, _, cx| view.request_audio(None, cx)))
-                }),
-            tokens,
+        let refresh = button::button(
+            "refresh-audio",
+            "Refresh sound devices",
+            "Refresh",
+            None,
             !pending,
+            tokens,
+            cx.listener(|view, _, _, cx| view.request_audio(None, cx)),
         );
         let mut section = div().flex().flex_col().gap_1().child(
             div()
@@ -241,23 +240,19 @@ impl SystemMenu {
                     move |percent, window, cx| on_gain(&percent, window, cx),
                     tokens,
                 ))
-                .child(controls::maybe_projective_press(
-                    controls::projective_toggle(
-                        "microphone-mute",
-                        "Mute microphone",
-                        muted,
-                        tokens,
-                    )
-                    .when(!pending, |button| {
-                        button.on_click(cx.listener(move |view, _, _, cx| {
-                            view.request_audio(
-                                Some(audio_devices::Action::MicrophoneMute(!muted)),
-                                cx,
-                            );
-                        }))
-                    }),
+                .child(controls::projective_press(
+                    toggle::row("microphone-mute", "Mute microphone", muted, tokens).when(
+                        !pending,
+                        |control| {
+                            control.on_click(cx.listener(move |view, _, _, cx| {
+                                view.request_audio(
+                                    Some(audio_devices::Action::MicrophoneMute(!muted)),
+                                    cx,
+                                );
+                            }))
+                        },
+                    ),
                     tokens,
-                    !pending,
                 ));
         }
         if audio.pending {
@@ -283,40 +278,22 @@ impl SystemMenu {
             for device in devices {
                 let id = device.id;
                 let endpoint = device.clone();
-                let state = if device.selected {
-                    ControlState::Selected
-                } else {
-                    ControlState::Resting
-                };
-                section = section.child(controls::maybe_projective_press(
-                    controls::projective_ghost(format!("audio-device-{label}-{id}"), tokens, state)
-                        .w_full()
-                        .gap_2()
-                        .aria_selected(device.selected)
-                        .aria_label(format!("{label}, {}", device.name))
-                        .child(controls::press_content(
-                            div()
-                                .flex_1()
-                                .min_w(px(0.))
-                                .truncate()
-                                .child(device.name.clone()),
-                            tokens,
-                        ))
-                        .children(device.selected.then_some("Default"))
-                        .when(!pending && !device.selected, |button| {
-                            button.on_click(cx.listener(move |view, _, _, cx| {
-                                view.request_audio(
-                                    Some(audio_devices::Action::Select(
-                                        direction,
-                                        endpoint.clone(),
-                                    )),
-                                    cx,
-                                );
-                            }))
-                        }),
-                    tokens,
-                    !pending && !device.selected,
-                ));
+                let mut entry = Row::new(format!("audio-device-{label}-{id}"), device.name.clone())
+                    .selected(device.selected)
+                    .aria_selected(device.selected)
+                    .aria_label(format!("{label}, {}", device.name));
+                if device.selected {
+                    entry = entry.trailing_label("Default");
+                }
+                if !pending && !device.selected {
+                    entry = entry.on_click(cx.listener(move |view, _, _, cx| {
+                        view.request_audio(
+                            Some(audio_devices::Action::Select(direction, endpoint.clone())),
+                            cx,
+                        );
+                    }));
+                }
+                section = section.child(entry.build(tokens));
             }
         }
 
@@ -327,17 +304,16 @@ impl SystemMenu {
         let (_, _, secondary) = materials::frost_palette(tokens);
         let wifi = &self.devices.wifi;
         let pending = wifi.pending;
-        let refresh = controls::maybe_projective_press(
-            controls::projective_ghost("refresh-wifi", tokens, ControlState::Resting)
-                .child(controls::press_content("Scan", tokens))
-                .aria_label("Scan for Wi-Fi networks")
-                .when(!pending, |button| {
-                    button.on_click(cx.listener(|view, _, _, cx| {
-                        view.request_wifi(Some(wifi_networks::Action::Refresh), cx);
-                    }))
-                }),
-            tokens,
+        let refresh = button::button(
+            "refresh-wifi",
+            "Scan for Wi-Fi networks",
+            "Scan",
+            None,
             !pending,
+            tokens,
+            cx.listener(|view, _, _, cx| {
+                view.request_wifi(Some(wifi_networks::Action::Refresh), cx);
+            }),
         );
         let mut section = div().flex().flex_col().gap_1().child(
             div()
@@ -363,11 +339,6 @@ impl SystemMenu {
             section = section.child(div().text_color(secondary).child("No networks found"));
         }
         for (index, network) in wifi.value.iter().flatten().enumerate() {
-            let selection = if network.connected {
-                ControlState::Selected
-            } else {
-                ControlState::Resting
-            };
             let security = if network.security == "--" || network.security.is_empty() {
                 "Open network"
             } else {
@@ -381,31 +352,17 @@ impl SystemMenu {
             let name = network.ssid.clone();
             let enabled = !pending && !network.connected;
             let network = network.clone();
-            section = section.child(controls::maybe_projective_press(
-                controls::projective_ghost(format!("wifi-network-{index}"), tokens, selection)
-                    .w_full()
-                    .gap_2()
-                    .aria_selected(network.connected)
-                    .aria_label(format!("{name}, {security}, {strength}"))
-                    .child(controls::press_content(
-                        div().flex_1().min_w(px(0.)).truncate().child(name),
-                        tokens,
-                    ))
-                    .child(controls::press_content(
-                        format!("{security} · {strength}"),
-                        tokens,
-                    ))
-                    .when(enabled, |button| {
-                        button.on_click(cx.listener(move |view, _, _, cx| {
-                            view.request_wifi(
-                                Some(wifi_networks::Action::Connect(network.clone())),
-                                cx,
-                            );
-                        }))
-                    }),
-                tokens,
-                enabled,
-            ));
+            let mut entry = Row::new(format!("wifi-network-{index}"), name.clone())
+                .selected(network.connected)
+                .aria_selected(network.connected)
+                .aria_label(format!("{name}, {security}, {strength}"))
+                .trailing_label(format!("{security} · {strength}"));
+            if enabled {
+                entry = entry.on_click(cx.listener(move |view, _, _, cx| {
+                    view.request_wifi(Some(wifi_networks::Action::Connect(network.clone())), cx);
+                }));
+            }
+            section = section.child(entry.build(tokens));
         }
         section
     }
@@ -425,19 +382,18 @@ fn sound_level(
         Some(value) => format!("{value}%"),
         None => "Unavailable".to_owned(),
     };
-    controls::level_well(format!("{id}-well"), tokens)
-        .flex()
-        .flex_col()
-        .gap_1()
+    level::Well::new(format!("{id}-well"))
         .child(
             div()
                 .flex()
                 .items_center()
                 .justify_between()
+                .pb_1()
                 .child(label)
                 .child(div().text_color(secondary).child(reading)),
         )
-        .child(controls::slider(id, label, value, on_change, tokens))
+        .child(slider::slider(id, label, value, on_change, tokens))
+        .build(tokens)
 }
 
 /// Keep at most one write on the worker. A drag may cross many positions

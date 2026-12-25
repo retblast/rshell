@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 
-use crate::ui::icons::IconName;
+use crate::theme::icons::IconName;
 use gpui::{
     Animation, AnimationExt, Bounds, Context, Div, FontWeight, IntoElement, SharedString, TextRun,
     Window, div, point, prelude::*, px, size,
@@ -21,7 +21,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::domain::WorkspaceId;
 use crate::services::state_sync::ConnectionStatus;
-use crate::theme::{Card, ControlState, MaterialType, Tokens, controls, materials};
+use crate::theme::{Card, ControlState, Tokens, materials};
 use crate::ui::shell::{BAR_NAMESPACE, ShellApp};
 use crate::ui::{emerge, system_menu};
 
@@ -39,36 +39,6 @@ pub const CHIP_HEIGHT: f32 = 28.0;
 /// Body text size.
 pub const BODY_SIZE: f32 = 13.0;
 
-/// The desktop reference uses larger symbols on the bar than inside a menu.
-pub(in crate::ui) fn bar_icon(name: IconName, ink: gpui::Rgba) -> gpui::Svg {
-    system_menu::icon(name, ink).size(px(18.))
-}
-
-/// Keep the utility tint and its contrast-checked ink together. The selected
-/// chip and an open menu trigger share this face. High contrast keeps the
-/// selection outline and the idle edge.
-pub(in crate::ui) fn bar_face(
-    selected: bool,
-    tokens: &Tokens,
-) -> (gpui::Rgba, gpui::Rgba, gpui::Rgba) {
-    let high_contrast = tokens.preferences().high_contrast;
-    let state = if high_contrast && selected {
-        ControlState::Selected
-    } else {
-        ControlState::Resting
-    };
-    let (fill, edge, ink) = materials::resolve_style(state, MaterialType::Utility, tokens);
-    if high_contrast {
-        return (fill, edge.unwrap_or(fill), ink);
-    }
-    let clear = gpui::Rgba { a: 0., ..fill };
-    if selected {
-        (fill, clear, ink)
-    } else {
-        (clear, clear, materials::bar_inks(tokens).0)
-    }
-}
-
 /// One workspace chip in the strip.
 struct Chip {
     id: WorkspaceId,
@@ -85,6 +55,7 @@ pub fn render(
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
     let tokens = shell.bar_tokens(window);
+    shell.configure_surface(window, &tokens, true);
     let bounds = Bounds::new(
         point(px(0.), px(0.)),
         size(window.viewport_size().width, px(BAR_HEIGHT)),
@@ -109,10 +80,12 @@ pub fn render(
     let chips = workspace_chips(shell);
     let (title, app_name) = focused_window(shell);
     let status = shell.status().clone();
-    let notice = shell
-        .osd
-        .notice()
-        .map(|notice| (notice.text(), notice.failure().is_some()));
+    let notice = shell.osd.notice().map(|notice| {
+        (
+            notice.text(),
+            notice.tone == meniscus_ui::osd::OsdTone::Danger,
+        )
+    });
     let notification = shell.notification_announcement();
     let media = shell
         .device_state()
@@ -166,6 +139,11 @@ pub fn render(
             .border_b_1()
             .border_color(materials::bar_edge(&tokens))
             .children(backdrop)
+            .child(crate::theme::compositor::surface_hint(
+                0.,
+                crate::theme::SurfaceTag::Glass,
+                tokens.preferences(),
+            ))
             .children(shell.bar_light.halo(0., &tokens))
             .children(rim_light.map(|light| {
                 shell
@@ -187,7 +165,10 @@ pub fn render(
         bounds,
         &tokens,
     );
-    div().size_full().font(materials::ui_font(cx)).child(bar)
+    crate::theme::compositor::overlay_layer(
+        window,
+        div().size_full().font(materials::ui_font(cx)).child(bar),
+    )
 }
 
 fn live_status(text: String, urgent: bool) -> accesskit::Node {
@@ -261,18 +242,12 @@ fn render_workspaces(
 
 /// Render one workspace chip.
 fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl IntoElement {
-    let kind = MaterialType::Utility;
-    let (bg, border, text) = bar_face(chip.focused, tokens);
-    let (hover_bg, _, _) = materials::resolve_style(ControlState::Hovered, kind, tokens);
-    let (pressed_bg, _, _) = materials::resolve_style(ControlState::Pressed, kind, tokens);
-    // A failed request marks the chip's edge in the danger tone. The OSD
-    // pill carries the sentence, so the chip keeps its width.
-    let border = if chip.failed {
-        materials::to_rgba(tokens.colors.danger)
-    } else {
-        border
-    };
     let id = chip.id;
+    let state = if chip.focused {
+        ControlState::Selected
+    } else {
+        ControlState::Resting
+    };
 
     let on_click = cx.listener(move |shell, _, _, cx| {
         shell.request_workspace(id);
@@ -286,52 +261,38 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         }
     });
 
-    let element = div()
-        .id(("workspace", id.value()))
-        .relative()
+    let element = materials::projective_control(("workspace", id.value()), tokens, state)
+        .aria_label(format!("Workspace {}", chip.label))
+        .on_click(on_click)
+        .when_some(chip.gaming, |chip, number| {
+            chip.role(gpui::Role::Button)
+                .aria_label(format!("Gaming over workspace {number}"))
+                .child(crate::theme::icons::sized_icon(
+                    IconName::Joystick,
+                    18.,
+                    materials::to_rgba(tokens.colors.ink),
+                ))
+        })
+        .when(chip.gaming.is_none(), |element| {
+            element.child(chip.label.clone())
+        });
+    let mut slot = div()
+        .id(("workspace-slot", id.value()))
         .h(px(CHIP_HEIGHT))
         .min_w(px(CHIP_HEIGHT))
-        .justify_center()
-        .px_2()
-        .rounded(px(tokens.radii.chip))
         .flex()
         .items_center()
-        .text_color(text)
-        .text_size(px(BODY_SIZE))
-        .font_weight(if chip.focused {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::NORMAL
-        })
-        // The chip keeps its edge, drawn or not, so its ring stands the same
-        // distance off it.
-        .border_1()
-        .border_color(border);
-    let element = controls::control_face_projective(
-        element,
-        tokens.radii.chip,
-        tokens,
-        [bg, hover_bg, pressed_bg],
-    )
-    .on_click(on_click)
-    .on_key_down(on_key)
-    .when_some(chip.gaming, |chip, number| {
-        chip.role(gpui::Role::Button)
-            .aria_label(format!("Gaming over workspace {number}"))
-            .child(controls::press_content(
-                bar_icon(IconName::Joystick, text),
-                tokens,
-            ))
-    })
-    .when(chip.gaming.is_none(), |element| {
-        element.child(controls::press_content(chip.label.clone(), tokens))
-    });
-    // Keyboard focus is the ring that stands off the chip, never a change
-    // of its border.
-    controls::projective_press(
-        controls::focus_ring(element, tokens.radii.chip, tokens),
-        tokens,
-    )
+        .justify_center()
+        .on_key_down(on_key);
+    // A failed request marks the chip's edge in the danger tone. The OSD
+    // pill carries the sentence, so the chip keeps its width.
+    if chip.failed {
+        slot = slot
+            .rounded(px(tokens.radii.chip))
+            .border_1()
+            .border_color(materials::to_rgba(tokens.colors.danger));
+    }
+    slot.child(materials::finish_projective_control(element, tokens))
 }
 
 /// Render the focused window title.
@@ -388,13 +349,19 @@ fn render_launcher_button(
 ) -> impl IntoElement {
     emerge::bar_trigger(
         "launcher-button-fade",
-        materials::projective_control("launcher-button", tokens, ControlState::Resting)
-            .aria_label("Apps")
+        div()
+            .id("launcher-button-slot")
             .when(!shell.launcher_visible(), |button| {
                 crate::ui::tooltip::attach(button, "apps", "Apps".into(), cx)
             })
-            .child(controls::press_content(
-                bar_icon(IconName::Grid2x2, materials::bar_inks(tokens).0),
+            .child(materials::finish_projective_control(
+                materials::projective_control("launcher-button", tokens, ControlState::Resting)
+                    .aria_label("Apps")
+                    .child(crate::theme::icons::sized_icon(
+                        IconName::Grid2x2,
+                        18.,
+                        materials::bar_inks(tokens).0,
+                    )),
                 tokens,
             )),
         shell.launcher_visible(),
@@ -495,7 +462,7 @@ fn render_status(
     window: &Window,
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
-    let (ink, secondary) = materials::bar_inks(tokens);
+    let (_, secondary) = materials::bar_inks(tokens);
 
     let mut cluster = div()
         .min_w(px(0.))
@@ -526,49 +493,19 @@ fn render_status(
             shell.media_play_pause(player_name.clone());
             cx.notify();
         });
-        // The play and pause control is a button like the rest of the bar,
-        // so it carries the same face and the same press depth.
-        let kind = MaterialType::Utility;
-        let (bg, _, _) = bar_face(false, tokens);
-        let (hover_bg, _, _) = materials::resolve_style(ControlState::Hovered, kind, tokens);
-        let (pressed_bg, _, _) = materials::resolve_style(ControlState::Pressed, kind, tokens);
-        cluster = cluster.child(
-            div()
-                .id("media-control")
-                .flex()
-                .items_center()
-                .gap_1()
-                .text_color(secondary)
-                .text_size(px(BODY_SIZE))
-                .child(controls::projective_press(
-                    controls::control_face_projective(
-                        div()
-                            .id("media-playpause")
-                            .size(px(CHIP_HEIGHT))
-                            .flex()
-                            .justify_center()
-                            .items_center()
-                            .on_click(on_click)
-                            .aria_label(action_label),
-                        tokens.radii.chip,
-                        tokens,
-                        [bg, hover_bg, pressed_bg],
-                    )
-                    .child(controls::press_content(
-                        bar_icon(
-                            if playing {
-                                IconName::Pause
-                            } else {
-                                IconName::Play
-                            },
-                            ink,
-                        ),
-                        tokens,
-                    )),
-                    tokens,
-                ))
-                .child(render_media_label(label, tokens, window, cx)),
-        );
+        let media_widget = crate::theme::widget::status("media-control", label.clone())
+            .action(
+                action_label,
+                if playing {
+                    IconName::Pause
+                } else {
+                    IconName::Play
+                },
+                on_click,
+            )
+            .metadata(render_media_label(label, tokens, window, cx))
+            .build(tokens);
+        cluster = cluster.child(media_widget);
     }
     cluster
 }
@@ -637,10 +574,11 @@ mod tests {
     fn test_ui_bar_face_selection_and_fallbacks() -> Result<()> {
         // -- Setup & Fixtures
         let mut tokens = Tokens::default();
+        tokens.set_compositor_blur(crate::theme::BlurCapability::Supported);
 
         // -- Exec & Check
-        let (idle, _, _) = bar_face(false, &tokens);
-        let (active, edge, _) = bar_face(true, &tokens);
+        let (idle, _, _) = materials::bar_face(false, &tokens);
+        let (active, edge, _) = materials::bar_face(true, &tokens);
         assert_eq!(idle.a, 0.);
         assert!(active.a > 0. && active.a < 1.);
         assert_eq!(edge.a, 0.);
@@ -648,16 +586,16 @@ mod tests {
         let mut preferences = tokens.preferences();
         preferences.reduced_transparency = true;
         tokens.set_preferences(preferences);
-        assert_eq!(bar_face(true, &tokens).0.a, 1.);
+        assert_eq!(materials::bar_face(true, &tokens).0.a, 1.);
 
         preferences.high_contrast = true;
         tokens.set_preferences(preferences);
         assert_eq!(
-            bar_face(true, &tokens).1,
+            materials::bar_face(true, &tokens).1,
             materials::to_rgba(tokens.accent_ink)
         );
         assert_eq!(
-            bar_face(false, &tokens).1,
+            materials::bar_face(false, &tokens).1,
             materials::to_rgba(tokens.fallbacks.edge)
         );
         Ok(())

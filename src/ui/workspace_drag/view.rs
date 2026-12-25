@@ -1078,7 +1078,9 @@ mod tests {
             assert_eq!(pane_fill(&tokens).a, 1., "{preferences:?}");
         }
         let see_through = Meniscus::default().frost.see_through_opacity;
-        let thin = materials::to_color(pane_fill(&Tokens::default()));
+        let mut thin_tokens = Tokens::default();
+        thin_tokens.set_compositor_blur(crate::theme::BlurCapability::Supported);
+        let thin = to_color(pane_fill(&thin_tokens));
         assert!(thin.alpha <= see_through.alpha(), "{thin}");
 
         Ok(())
@@ -1087,14 +1089,15 @@ mod tests {
     #[test]
     fn test_ui_workspace_drag_pane_fill_needs_text_backing_for_readable_inks() -> Result<()> {
         // -- Setup & Fixtures
-        let tokens = Tokens::default();
+        let mut tokens = Tokens::default();
+        tokens.set_compositor_blur(crate::theme::BlurCapability::Supported);
         let (text_backing, ink, secondary) = materials::frost_palette(&tokens);
 
         // -- Exec & Check
         // Card labels use `ink`, and the titles of uncaptured windows
         // `secondary`. The backing rises until the darkest ink reads, and
         // the secondary text takes that ink where its own would not read.
-        let inks = [ink, secondary].map(materials::to_color);
+        let inks = [ink, secondary].map(to_color);
         assert_eq!(inks, [tokens.colors.ink, tokens.text.frost_2]);
         // A black wallpaper is the darkest backdrop the strip can cover.
         for ink in inks {
@@ -1215,9 +1218,19 @@ mod tests {
         }
     }
 
+    /// Convert a GPUI `Rgba` back into a theme `Color`.
+    fn to_color(rgba: gpui::Rgba) -> crate::theme::Color {
+        crate::theme::Color::new(
+            (rgba.r * 255.0).round() as u8,
+            (rgba.g * 255.0).round() as u8,
+            (rgba.b * 255.0).round() as u8,
+            (rgba.a * 255.0).round() as u8,
+        )
+    }
+
     /// The color `tint` shows over a black backdrop.
     fn over_black(tint: gpui::Rgba) -> crate::theme::Color {
-        materials::to_color(gpui::Rgba {
+        to_color(gpui::Rgba {
             r: tint.r * tint.a,
             g: tint.g * tint.a,
             b: tint.b * tint.a,

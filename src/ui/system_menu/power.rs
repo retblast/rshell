@@ -3,7 +3,7 @@
 use gpui::{Context, div, prelude::*};
 
 use crate::services::power_actions::{self, Action, Capabilities, Capability};
-use crate::theme::{ControlState, Tokens, controls, materials};
+use crate::theme::{Tokens, button, row::Row};
 use crate::ui::osd::Mishap;
 
 use super::view::SystemMenu;
@@ -86,7 +86,6 @@ impl SystemMenu {
         tokens: &Tokens,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
-        let (_, _, secondary) = materials::frost_palette(tokens);
         let power = &self.power_actions;
         let busy = power.checking || power.executing;
         let mut section = div().flex().flex_col().gap_2();
@@ -98,11 +97,6 @@ impl SystemMenu {
             };
             let capability = power.capabilities.get(action);
             let available = !busy && capability.can_request();
-            let state = if available {
-                ControlState::Resting
-            } else {
-                ControlState::Disabled
-            };
             let hint = match capability {
                 _ if power.checking => "Checking…",
                 _ if power.executing => "Waiting…",
@@ -117,26 +111,21 @@ impl SystemMenu {
             } else {
                 format!("{label}, {hint}")
             };
-            section = section.child(controls::maybe_projective_press(
-                controls::projective_ghost(id, tokens, state)
-                    .w_full()
-                    .justify_between()
-                    .aria_label(label_with_status)
-                    .child(controls::press_content(label, tokens))
-                    .child(div().text_color(secondary).child(hint))
-                    .when(available && power.confirm.is_none(), |button| {
-                        button.on_click(cx.listener(move |view, _, _, cx| {
-                            if action == Action::Suspend {
-                                view.execute_power_action(action, cx);
-                            } else {
-                                view.power_actions.confirm = Some(action);
-                                cx.notify();
-                            }
-                        }))
-                    }),
-                tokens,
-                available && power.confirm.is_none(),
-            ));
+            let mut entry = Row::new(id, label)
+                .aria_label(label_with_status)
+                .trailing_label(hint)
+                .disabled(!available);
+            if available && power.confirm.is_none() {
+                entry = entry.on_click(cx.listener(move |view, _, _, cx| {
+                    if action == Action::Suspend {
+                        view.execute_power_action(action, cx);
+                    } else {
+                        view.power_actions.confirm = Some(action);
+                        cx.notify();
+                    }
+                }));
+            }
+            section = section.child(entry.build(tokens));
         }
         if let Some(action) = power.confirm {
             let label = if action == Action::Restart {
@@ -144,38 +133,36 @@ impl SystemMenu {
             } else {
                 "Confirm Shut Down"
             };
+            let enabled = !busy && power.capabilities.get(action).can_request();
             section = section.child(
                 div()
                     .flex()
                     .gap_2()
-                    .child(
-                        controls::droplet_button(
-                            "cancel-power",
-                            "Cancel",
-                            controls::Tone::Neutral,
-                            tokens,
-                        )
-                        .on_click(cx.listener(|view, _, _, cx| {
+                    .child(button::droplet(
+                        "cancel-power",
+                        "Cancel",
+                        "Cancel",
+                        button::Tone::Neutral,
+                        None,
+                        true,
+                        tokens,
+                        cx.listener(|view, _, _, cx| {
                             view.power_actions.confirm = None;
                             cx.notify();
-                        })),
-                    )
-                    .child(
-                        controls::droplet_button(
-                            "confirm-power",
-                            label,
-                            controls::Tone::Danger,
-                            tokens,
-                        )
-                        .when(
-                            !busy && power.capabilities.get(action).can_request(),
-                            |button| {
-                                button.on_click(cx.listener(move |view, _, _, cx| {
-                                    view.execute_power_action(action, cx);
-                                }))
-                            },
-                        ),
-                    ),
+                        }),
+                    ))
+                    .child(button::styled(
+                        "confirm-power",
+                        label,
+                        label,
+                        button::Tone::Danger.style(tokens),
+                        None,
+                        enabled,
+                        tokens,
+                        cx.listener(move |view, _, _, cx| {
+                            view.execute_power_action(action, cx);
+                        }),
+                    )),
             );
         }
         section

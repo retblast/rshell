@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use gpui::{Context, div, prelude::*, px};
 
 use crate::services::screen_capture::{self, Target, Tools};
-use crate::theme::{ControlState, Tokens, controls, materials};
+use crate::theme::{Tokens, button, controls, materials, row::Row, toggle};
 use crate::ui::osd::Mishap;
 use crate::ui::shell::ShellApp;
 
@@ -254,19 +254,18 @@ impl SystemMenu {
                     "Cancel recording".to_owned()
                 };
                 let shell = self.shell.clone();
-                return list.child(
-                    controls::droplet_button(
-                        "stop-recording",
-                        label,
-                        controls::Tone::Danger,
-                        tokens,
-                    )
-                    .when(!*stopping, |button| {
-                        button.on_click(move |_, _, cx| {
-                            shell.update(cx, |shell, cx| shell.stop_recording(cx));
-                        })
-                    }),
-                );
+                return list.child(button::styled(
+                    "stop-recording",
+                    label.clone(),
+                    label,
+                    button::Tone::Danger.style(tokens),
+                    None,
+                    !*stopping,
+                    tokens,
+                    move |_, _, cx| {
+                        shell.update(cx, |shell, cx| shell.stop_recording(cx));
+                    },
+                ));
             }
             Some(CaptureJob::Screenshot) => return list.child("Taking a screenshot…"),
             None => {}
@@ -368,9 +367,8 @@ impl SystemMenu {
                 );
                 let shell = self.shell.clone();
                 let delay = page.delay();
-                list = list.child(controls::projective_press(
-                    controls::projective_ghost(label.clone(), tokens, ControlState::Resting)
-                        .child(controls::press_content(label, tokens))
+                list = list.child(
+                    Row::new(label.clone(), label)
                         .on_click(move |_, _, cx| {
                             let shell = shell.clone();
                             let output = output.clone();
@@ -379,9 +377,9 @@ impl SystemMenu {
                                     shell.start_recording(output, delay, cx)
                                 })
                             });
-                        }),
-                    tokens,
-                ));
+                        })
+                        .build(tokens),
+                );
             }
         } else {
             list = list.child(
@@ -408,24 +406,20 @@ impl SystemMenu {
                 page.delay,
             ),
         ] {
-            list = list.child(controls::projective_press(
-                controls::projective_toggle(id, label, current, tokens).when(
-                    id != "capture-save" || tools.clipboard,
-                    |toggle| {
-                        toggle.on_click(cx.listener(move |menu, _, _, cx| {
-                            if let Some(page) = &mut menu.capture_page {
-                                match id {
-                                    "capture-cursor" => page.cursor = !current,
-                                    "capture-save" => page.save = !current,
-                                    _ => page.delay = !current,
-                                }
-                                cx.notify();
-                            }
-                        }))
-                    },
-                ),
-                tokens,
-            ));
+            let toggle = toggle::row(id, label, current, tokens);
+            let toggle = toggle.when(id != "capture-save" || tools.clipboard, |toggle| {
+                toggle.on_click(cx.listener(move |menu, _, _, cx| {
+                    if let Some(page) = &mut menu.capture_page {
+                        match id {
+                            "capture-cursor" => page.cursor = !current,
+                            "capture-save" => page.save = !current,
+                            _ => page.delay = !current,
+                        }
+                        cx.notify();
+                    }
+                }))
+            });
+            list = list.child(controls::projective_press(toggle, tokens));
         }
         list
     }
@@ -438,31 +432,23 @@ impl SystemMenu {
         tokens: &Tokens,
         cx: &Context<Self>,
     ) -> impl gpui::IntoElement {
-        controls::projective_press(
-            controls::projective_ghost(id, tokens, ControlState::Resting)
-                .aria_label(label.clone())
-                .child(controls::press_content(
-                    div().min_w(px(0.)).truncate().child(label),
-                    tokens,
-                ))
-                .on_click(cx.listener(move |menu, _, _, cx| {
-                    if let Some(page) = &menu.capture_page {
-                        let shell = menu.shell.clone();
-                        let target = target();
-                        let options = CapturePage {
-                            save: page.save,
-                            cursor: page.cursor,
-                            delay: page.delay,
-                            ..Default::default()
-                        };
-                        cx.defer(move |cx| {
-                            shell.update(cx, |shell, cx| {
-                                shell.start_screenshot(target, &options, cx)
-                            })
-                        });
-                    }
-                })),
-            tokens,
-        )
+        Row::new(id, label.clone())
+            .aria_label(label.clone())
+            .on_click(cx.listener(move |menu, _, _, cx| {
+                if let Some(page) = &menu.capture_page {
+                    let shell = menu.shell.clone();
+                    let target = target();
+                    let options = CapturePage {
+                        save: page.save,
+                        cursor: page.cursor,
+                        delay: page.delay,
+                        ..Default::default()
+                    };
+                    cx.defer(move |cx| {
+                        shell.update(cx, |shell, cx| shell.start_screenshot(target, &options, cx))
+                    });
+                }
+            }))
+            .build(tokens)
     }
 }

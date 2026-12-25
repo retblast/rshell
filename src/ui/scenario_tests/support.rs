@@ -8,8 +8,8 @@ use std::sync::{PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyWindowHandle, AppContext, Bounds, Context, Entity, IntoElement, Render, TestAppContext,
-    Window, WindowOptions, px,
+    AnyWindowHandle, AppContext, Bounds, Context, Entity, IntoElement, Pixels, Render,
+    TestAppContext, Window, WindowOptions, px,
 };
 
 use crate::domain::{Notification, NotificationId, WindowId};
@@ -175,6 +175,43 @@ pub(super) fn click_control(cx: &mut gpui::VisualTestContext, id: &'static str) 
     Ok(())
 }
 
+/// The bounds of one choice in a segmented group `id`, which has `count` equal
+/// choices.
+pub(super) fn segment_choice_bounds(
+    cx: &mut gpui::VisualTestContext,
+    id: &'static str,
+    index: usize,
+    count: usize,
+) -> Result<gpui::Bounds<Pixels>> {
+    let bounds = cx
+        .debug_bounds(id)
+        .ok_or_else(|| format!("Should draw the segmented group {id}"))?;
+    let tokens = Tokens::default();
+    let padding = px(tokens.controls.segmented.padding);
+    let gap = px(tokens.controls.segmented.padding * 0.5);
+    let width = (bounds.size.width - padding * 2. - gap * (count - 1) as f32) / count as f32;
+    let left = bounds.origin.x + padding + (width + gap) * index as f32;
+    let top = bounds.origin.y + padding;
+    Ok(gpui::Bounds::new(
+        gpui::point(left, top),
+        gpui::size(width, px(tokens.controls.target)),
+    ))
+}
+
+/// Click one choice in a segmented group `id`, which has `count` equal choices.
+pub(super) fn click_segment_choice(
+    cx: &mut gpui::VisualTestContext,
+    id: &'static str,
+    index: usize,
+    count: usize,
+) -> Result<()> {
+    cx.run_until_parked();
+    let bounds = segment_choice_bounds(cx, id, index, count)?;
+    cx.simulate_click(bounds.center(), gpui::Modifiers::default());
+    cx.run_until_parked();
+    Ok(())
+}
+
 /// Presses and releases one key. A control acts when the key comes up.
 pub(super) fn press_key(cx: &mut gpui::VisualTestContext, key: &str) {
     cx.simulate_keystrokes(key);
@@ -221,6 +258,19 @@ pub(super) fn scenario_path(name: &str) -> PathBuf {
 pub(super) fn create_shell(cx: &TestAppContext, config_path: &Path) -> Result<Entity<ShellApp>> {
     let runtimes = StartupRuntimes::start_for_test(config_path)?;
     Ok(cx.update(|cx| cx.new(|cx| ShellApp::new_for_test(cx, runtimes))))
+}
+
+/// Confirm compositor blur for a scenario that tests translucent tokens.
+/// An offline shell starts with the solid fallbacks until the host confirms
+/// the capability.
+pub(super) fn confirm_compositor_blur(cx: &mut TestAppContext, shell: &Entity<ShellApp>) {
+    cx.update(|cx| {
+        shell.update(cx, |shell, _| {
+            shell
+                .tokens
+                .set_compositor_blur(crate::theme::BlurCapability::Supported);
+        });
+    });
 }
 
 /// Gives the shell a live compositor session with these `(address, class)`
@@ -276,7 +326,21 @@ pub(super) fn post_notification(
     });
     cx.run_until_parked();
     let toast = cx.read(|cx| shell.read(cx).toast_window);
-    Ok(toast.ok_or("Should show the notification toast")?)
+    let toast = toast.ok_or("Should show the notification toast")?;
+    // Let the card finish sliding in before a scenario measures it.
+    cx.update_window(toast, |view, window, cx| -> Result<()> {
+        let view = view
+            .downcast::<toast::ToastView>()
+            .map_err(|_| "Should hold the toast")?;
+        view.update(cx, |view, cx| {
+            view.settle_entrance();
+            cx.notify();
+        });
+        window.refresh();
+        Ok(())
+    })??;
+    cx.run_until_parked();
+    Ok(toast)
 }
 
 /// Clicks the summary text of the toast, away from its close button.
@@ -293,6 +357,19 @@ pub(super) fn click_toast_body(cx: &mut TestAppContext, toast: AnyWindowHandle) 
         gpui::Modifiers::default(),
     );
     cx.run_until_parked();
+    // Finish the card's slide away, then close its surface.
+    cx.update_window(toast, |view, window, cx| -> Result<()> {
+        let view = view
+            .downcast::<toast::ToastView>()
+            .map_err(|_| "Should hold the toast")?;
+        view.update(cx, |view, cx| {
+            view.finish_exit();
+            cx.notify();
+        });
+        window.refresh();
+        Ok(())
+    })??;
+    cx.run_until_parked();
     Ok(())
 }
 
@@ -304,7 +381,7 @@ pub(super) fn assert_toast_hidden_and_history_kept(
 ) -> Result<()> {
     cx.read(|cx| -> Result<()> {
         let shell = shell.read(cx);
-        assert!(shell.notification_toast.is_none());
+        assert!(shell.notification_toast.current().is_none());
         assert!(shell.toast_window.is_none());
         assert_eq!(shell.notification_unread_count(), 1);
         let coordinator = shell
@@ -721,12 +798,13 @@ pub(super) fn connect_folder_chooser(
 pub(super) struct EmptyPanel {
     pub(in crate::ui) motion: emerge::Emerge,
     pub(in crate::ui) tokens: Tokens,
+    pub(in crate::ui) shell: Entity<ShellApp>,
 }
 
 impl Render for EmptyPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.motion
-            .panel(window, &self.tokens, gpui::div(), None, cx)
+            .panel(window, &self.tokens, &self.shell, gpui::div(), None, cx)
     }
 }
 

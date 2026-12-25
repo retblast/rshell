@@ -27,7 +27,7 @@ impl ShellApp {
 
     /// The workspace whose request failed, while the OSD pill says so.
     pub fn failed_workspace(&self) -> Option<WorkspaceId> {
-        match self.osd.notice()?.failure()? {
+        match self.osd.failure()? {
             Mishap::Workspace(id) => Some(*id),
             _ => None,
         }
@@ -378,7 +378,7 @@ impl ShellApp {
                 self.display_brightness.clear();
                 self.close_launcher(cx);
                 self.close_clipboard_history(cx);
-                self.close_notification_toast(cx);
+                self.discard_notification_toast(cx);
                 self.close_system_menu(cx);
                 // The running windows are no longer confirmed, so the dock
                 // shows nothing until a new snapshot lands.

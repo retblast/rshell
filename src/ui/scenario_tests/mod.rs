@@ -16,7 +16,6 @@ mod controls;
 mod diagnostics;
 mod dock;
 mod emerge;
-mod fonts;
 mod launcher;
 mod osd;
 mod overview;

@@ -9,11 +9,56 @@
 
 use std::{ffi::OsString, os::unix::net::UnixStream, path::PathBuf};
 
-use wayland_client::{ConnectError, Connection};
+use wayland_client::{
+    ConnectError, Connection, Dispatch, QueueHandle,
+    globals::{GlobalListContents, registry_queue_init},
+    protocol::wl_registry,
+};
 
 /// The socket of the Wayland display the shell runs on.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DisplaySocket(PathBuf);
+
+/// What the compositor advertises for rshell's glass surfaces.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CompositorCapabilities {
+    /// Whether the Meniscus material manager handles glass and refraction.
+    pub material_manager: bool,
+
+    /// Whether the compositor supports background blur through
+    /// `ext_background_effect_manager_v1`.
+    pub compositor_blur: bool,
+}
+
+impl CompositorCapabilities {
+    /// Whether compositor blur is confirmed for the shell's surfaces.
+    pub fn supports_blur(self) -> bool {
+        self.material_manager || self.compositor_blur
+    }
+}
+
+/// The shell's own display socket and what that display advertises.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct DisplayEnvironment {
+    pub socket: Option<DisplaySocket>,
+    pub capabilities: CompositorCapabilities,
+}
+
+impl DisplayEnvironment {
+    /// Probe the display named by the environment. This runs off the GPUI
+    /// thread, before the shell opens any surface.
+    pub fn probe_from_env() -> Self {
+        let socket = DisplaySocket::from_env();
+        let capabilities = socket
+            .as_ref()
+            .map(DisplaySocket::capabilities)
+            .unwrap_or_default();
+        Self {
+            socket,
+            capabilities,
+        }
+    }
+}
 
 /// Open a new connection to `display`, the shell's display if it has one,
 /// for a worker that holds a connection of its own.
@@ -68,6 +113,37 @@ impl DisplaySocket {
     #[expect(clippy::disallowed_methods, reason = "legacy: lane 14")]
     pub(super) fn connect(&self) -> crate::Result<Connection> {
         Ok(Connection::from_socket(UnixStream::connect(&self.0)?)?)
+    }
+
+    /// The compositor features the display advertises for glass surfaces.
+    pub fn capabilities(&self) -> CompositorCapabilities {
+        struct Probe;
+
+        impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Probe {
+            fn event(
+                _: &mut Self,
+                _: &wl_registry::WlRegistry,
+                _: wl_registry::Event,
+                _: &GlobalListContents,
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+            }
+        }
+
+        let Ok(connection) = self.connect() else {
+            return CompositorCapabilities::default();
+        };
+        let Ok((globals, _queue)) = registry_queue_init::<Probe>(&connection) else {
+            return CompositorCapabilities::default();
+        };
+        globals.contents().with_list(|globals| {
+            let has = |interface: &str| globals.iter().any(|global| global.interface == interface);
+            CompositorCapabilities {
+                material_manager: has("meniscus_material_manager_v1"),
+                compositor_blur: has("ext_background_effect_manager_v1"),
+            }
+        })
     }
 }
 

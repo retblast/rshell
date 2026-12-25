@@ -40,7 +40,7 @@ use crate::ui::osd::Mishap;
 use crate::ui::overview::OverviewPanel;
 use crate::ui::settings::SettingsPanel;
 use crate::ui::shell::{DeferredWindowRequest, backdrop};
-use crate::ui::{bar, dock, osd, system_menu, toast, tooltip, workspace_drag};
+use crate::ui::{bar, dock, osd, system_menu, tooltip, workspace_drag};
 
 /// Namespace of the bar's layer-shell surface.
 pub(in crate::ui) const BAR_NAMESPACE: &str = "rshell-bar";
@@ -101,6 +101,7 @@ pub struct ShellApp {
     /// The display the shell's own Wayland surfaces connect to. An offline
     /// shell has none, so a scenario test never reaches the display it runs in.
     pub(in crate::ui) display_socket: Option<crate::services::display_socket::DisplaySocket>,
+    pub(in crate::ui) material_manager: bool,
     pub(in crate::ui) system_menu_window: Option<AnyWindowHandle>,
     pub(in crate::ui) system_menu_entry: Option<system_menu::MenuEntry>,
     pub(in crate::ui) system_menu_request: Option<DeferredWindowRequest>,
@@ -206,7 +207,8 @@ pub struct ShellApp {
     pub(in crate::ui) keyboard_name: Option<String>,
     pub(in crate::ui) last_notification_revision: u64,
     pub(in crate::ui) notification_dnd: bool,
-    pub(in crate::ui) notification_toast: Option<toast::Toast>,
+    pub(in crate::ui) notification_toast: meniscus_ui::toast::ToastPresenter,
+    pub(in crate::ui) notification_toast_notice: Option<crate::domain::Notification>,
     pub(in crate::ui) toast_window: Option<AnyWindowHandle>,
     pub(in crate::ui) toast_request: Option<DeferredWindowRequest>,
     pub(in crate::ui) notification_commands:
@@ -285,12 +287,12 @@ pub(in crate::ui) struct StartupSettings {
     meniscus: crate::theme::Meniscus,
 
     /// Why `tokens.toml` cannot be used.
-    manifest_error: Option<crate::theme::manifest::Error>,
+    manifest_error: Option<meniscus_core::theme::manifest::Error>,
 }
 
 impl StartupSettings {
     pub(in crate::ui) fn load() -> Self {
-        let (meniscus, manifest_error) = match crate::theme::manifest::load() {
+        let (meniscus, manifest_error) = match crate::services::shell_config::load_tokens() {
             Ok(meniscus) => (meniscus, None),
             Err(error) => (Default::default(), Some(error)),
         };
@@ -355,10 +357,14 @@ impl ShellApp {
         mut startup: StartupSettings,
         session: Session,
         runtimes: StartupRuntimes,
+        display: crate::services::display_socket::DisplayEnvironment,
     ) -> Self {
         let manifest_error = startup.manifest_error.take();
         let shell_config = &startup.shell;
-        let tokens = Tokens::new(startup.meniscus, shell_config.appearance.to_preferences());
+        let mut tokens = Tokens::new(startup.meniscus, shell_config.appearance.to_preferences());
+        if display.capabilities.supports_blur() {
+            tokens.set_compositor_blur(crate::theme::BlurCapability::Supported);
+        }
         let updates = session.receiver();
 
         Self::observe_popup_closes(cx);
@@ -1121,39 +1127,34 @@ impl ShellApp {
             runtimes,
             session,
             preferred_output,
-            crate::services::display_socket::DisplaySocket::from_env(),
+            display,
         );
         if !shell.offline_mode {
-            let subscriber =
-                crate::services::appearance::Subscriber::start(cx.background_executor());
-            shell._appearance_subscription = Some(cx.spawn(async move |this, cx| {
-                while let Some(snapshot) = subscriber.next().await {
-                    let ok = this
-                        .update(cx, |shell, cx| {
-                            let mut prefs = shell.tokens.preferences();
-                            prefs.reduced_motion = snapshot.reduced_motion;
-                            prefs.high_contrast = snapshot.high_contrast;
-                            prefs.reduced_transparency = snapshot.reduced_transparency;
-                            prefs.power_saver = snapshot.power_saver;
-                            shell.tokens.set_preferences(prefs);
-                            if let Some(accent) = snapshot.accent {
-                                shell
-                                    .tokens
-                                    .set_wallpaper_accent(Some(crate::theme::Color::new(
-                                        accent.red,
-                                        accent.green,
-                                        accent.blue,
-                                        accent.alpha,
-                                    )));
+            match meniscus_client::AppearanceClient::spawn() {
+                Ok(client) => {
+                    shell._appearance_subscription = Some(cx.spawn(async move |this, cx| {
+                        while let Some(snapshot) = client.next().await {
+                            let ok = this
+                                .update(cx, |shell, cx| {
+                                    let mut prefs = shell.tokens.preferences();
+                                    snapshot.apply_to(&mut prefs);
+                                    shell.tokens.set_preferences(prefs);
+                                    if let Some(accent) = snapshot.accent {
+                                        shell.tokens.set_wallpaper_accent(Some(accent));
+                                    }
+                                    cx.notify();
+                                })
+                                .is_ok();
+                            if !ok {
+                                break;
                             }
-                            cx.notify();
-                        })
-                        .is_ok();
-                    if !ok {
-                        break;
-                    }
+                        }
+                    }));
                 }
-            }));
+                Err(error) => {
+                    warn!("could not start the appearance client: {error}");
+                }
+            }
         }
         if let Some(error) = sensors_failure {
             shell
@@ -1184,14 +1185,15 @@ impl ShellApp {
             meniscus: Default::default(),
             manifest_error: None,
         };
+        let tokens = Tokens::default();
         Self::build_state(
             cx,
-            Tokens::default(),
+            tokens,
             startup,
             runtimes,
             Session::disabled(),
             None,
-            None,
+            crate::services::display_socket::DisplayEnvironment::default(),
         )
     }
 
@@ -1203,7 +1205,7 @@ impl ShellApp {
         runtimes: StartupRuntimes,
         session: Session,
         preferred_output: Option<String>,
-        display_socket: Option<crate::services::display_socket::DisplaySocket>,
+        display: crate::services::display_socket::DisplayEnvironment,
     ) -> Self {
         let StartupSettings {
             shell: shell_config,
@@ -1211,6 +1213,12 @@ impl ShellApp {
             ..
         } = startup;
         let offline_mode = session.is_inert();
+        let crate::services::display_socket::DisplayEnvironment {
+            socket: display_socket,
+            capabilities,
+        } = display;
+        let mut backdrops = backdrop::Backdrops::default();
+        backdrops.set_material_manager(capabilities.material_manager);
         let subscription = if offline_mode {
             None
         } else {
@@ -1296,7 +1304,8 @@ impl ShellApp {
             keyboard_name: None,
             last_notification_revision: 0,
             notification_dnd: false,
-            notification_toast: None,
+            notification_toast: Default::default(),
+            notification_toast_notice: None,
             toast_window: None,
             toast_request: None,
             notification_commands: None,
@@ -1322,7 +1331,8 @@ impl ShellApp {
             bar_target: None,
             background_surfaces: std::collections::BTreeMap::new(),
             background_image: None,
-            backdrops: Default::default(),
+            backdrops,
+            material_manager: capabilities.material_manager,
             wallpaper_border_queued: false,
             bar_open_pending: false,
             output_router: OutputRouter::default(),

@@ -81,7 +81,7 @@ fn test_ui_bar_gaming_notice_only_follows_a_confirmed_open_after_startup(cx: &mu
         update(cx, monitors(&crt));
         assert_eq!(
             notice(cx),
-            Some(Notice::Message("Entered Gaming workspace".into()))
+            Some(Notice::message("Entered Gaming workspace"))
         );
 
         cx.update(|cx| shell.update(cx, |shell, _| shell.osd.show("Other feedback")));
@@ -92,7 +92,7 @@ fn test_ui_bar_gaming_notice_only_follows_a_confirmed_open_after_startup(cx: &mu
         update(cx, monitors(&crt));
         crt.active_workspace = Some(4);
         update(cx, monitors(&crt));
-        assert_eq!(notice(cx), Some(Notice::Message("Other feedback".into())));
+        assert_eq!(notice(cx), Some(Notice::message("Other feedback")));
 
         remove_scenario_files(&config_path);
         Ok(())
