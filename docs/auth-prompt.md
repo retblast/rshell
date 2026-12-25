@@ -4,6 +4,7 @@
 
 - **Polkit authorization** (`org.freedesktop.PolicyKit1.AuthenticationAgent` on the system bus, backed by `polkit-agent-helper-1`)
 - **SSH passphrase requests** (`rshell --ssh-askpass [prompt]` over the local command socket)
+- **GPG and SSH key signing** (`rshell --pinentry` speaking the Assuan pinentry protocol for `gpg-agent`)
 
 ## Enabling as the Session Polkit Agent
 
@@ -23,6 +24,24 @@ export SSH_ASKPASS_REQUIRE="prefer"
 ```
 
 On submit, `rshell --ssh-askpass` prints the passphrase to stdout and exits `0`. On cancel, timeout, or shutdown, it prints nothing and exits `1`.
+
+## Configuring GPG and SSH Key Signing (`--pinentry`)
+
+Create a tiny wrapper script `rshell-pinentry` (because `gpg-agent.conf`'s `pinentry-program` takes a single executable path without arguments):
+
+```sh
+#!/bin/sh
+exec rshell --pinentry
+```
+
+Then configure `~/.gnupg/gpg-agent.conf`:
+
+```text
+pinentry-program /path/to/rshell-pinentry
+enable-ssh-support
+```
+
+Reload `gpg-agent` with `gpgconf --kill gpg-agent`. Both GPG commit/tag signing and `gpg-agent`-backed SSH signing route through the unified prompt.
 
 ## Security Boundaries
 

@@ -23,6 +23,16 @@ const USAGE: u8 = 2;
 pub fn run(args: impl Iterator<Item = String>) -> ExitCode {
     logging::init();
     let mut args = args.peekable();
+    if args.peek().is_some_and(|arg| arg == "--pinentry") {
+        args.next();
+        if args.next().is_some() {
+            print::usage_error(&crate::Error::custom(
+                "rshell: --pinentry must be used alone",
+            ));
+            return ExitCode::from(USAGE);
+        }
+        return super::pinentry::run();
+    }
     if args.peek().is_some_and(|arg| arg == "--replace") {
         args.next();
         if args.next().is_some() {

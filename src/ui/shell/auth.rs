@@ -3,7 +3,9 @@
 use gpui::{AppContext, Bounds, Context, WindowBounds, WindowOptions, point, px, size};
 use log::warn;
 
-use crate::services::auth_prompt::{AuthKind, AuthReply, AuthRequestView, AuthWorkerEvent, Secret};
+use crate::services::auth_prompt::{
+    AuthKind, AuthReply, AuthRequestView, AuthWorkerEvent, PinentryRequest, Secret,
+};
 use crate::services::polkit_agent;
 use crate::ui::auth_prompt::{AuthPromptView, AuthPromptWindow};
 use crate::ui::emerge;
@@ -50,6 +52,39 @@ impl ShellApp {
         cx: &mut Context<Self>,
     ) {
         let (_id, reply_rx) = self.auth_queue.enqueue(AuthKind::SshAskpass { prompt });
+        cx.spawn(async move |_weak, _cx| {
+            let reply = reply_rx.recv().await.unwrap_or(AuthReply::Shutdown);
+            let response = match reply {
+                AuthReply::Submit(secret) => secret.expose().to_owned(),
+                AuthReply::Cancel => "error: cancelled".to_owned(),
+                AuthReply::Shutdown => "error: shutdown".to_owned(),
+            };
+            let _ = reply_tx.send(response);
+        })
+        .detach();
+        self.sync_auth_prompt_window(cx);
+        cx.notify();
+    }
+
+    /// Handles a request from `rshell --pinentry` over the command socket.
+    pub(in crate::ui) fn enqueue_pinentry(
+        &mut self,
+        payload: &str,
+        reply_tx: std::sync::mpsc::Sender<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let request: PinentryRequest = match serde_json::from_str(payload) {
+            Ok(req) => req,
+            Err(error) => {
+                let _ = reply_tx.send(format!("error: invalid pinentry payload: {error}"));
+                return;
+            }
+        };
+        let initial_error = request.error.clone();
+        let (id, reply_rx) = self.auth_queue.enqueue(AuthKind::Pinentry(request));
+        if let Some(error) = initial_error {
+            self.auth_queue.set_error_for_id(id, error);
+        }
         cx.spawn(async move |_weak, _cx| {
             let reply = reply_rx.recv().await.unwrap_or(AuthReply::Shutdown);
             let response = match reply {

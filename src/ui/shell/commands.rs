@@ -40,6 +40,10 @@ impl ShellApp {
                 self.enqueue_ssh_askpass(prompt.to_owned(), reply_tx, cx);
                 return;
             }
+            _ if let Some(payload) = command.strip_prefix("auth-pinentry:") => {
+                self.enqueue_pinentry(payload, reply_tx, cx);
+                return;
+            }
             _ => "error: unknown command".to_owned(),
         };
         let _ = reply_tx.send(result);

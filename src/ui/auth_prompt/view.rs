@@ -173,30 +173,48 @@ impl Render for AuthPromptView {
             .read(cx)
             .surface_tokens(AUTH_PROMPT_NAMESPACE, None, window);
         let (_, ink, ink_2) = materials::frost_palette(&tokens);
-        let (title, message, field_label, submit_label, echo, identity_line) = match &request.kind {
-            AuthKind::Polkit {
-                action_id,
-                message,
-                identity,
-                prompt,
-                echo,
-            } => (
-                "Authentication required",
-                message.clone(),
-                prompt.clone(),
-                "Authenticate",
-                *echo,
-                Some(format!("Identity: {identity} \u{00b7} {action_id}")),
-            ),
-            AuthKind::SshAskpass { prompt } => (
-                "SSH passphrase",
-                prompt.clone(),
-                "Passphrase".to_owned(),
-                "Unlock",
-                false,
-                None,
-            ),
-        };
+        let (title, message, field_label, submit_label, cancel_label, echo, identity_line) =
+            match &request.kind {
+                AuthKind::Polkit {
+                    action_id,
+                    message,
+                    identity,
+                    prompt,
+                    echo,
+                } => (
+                    "Authentication required".to_owned(),
+                    message.clone(),
+                    prompt.clone(),
+                    "Authenticate".to_owned(),
+                    "Cancel".to_owned(),
+                    *echo,
+                    Some(format!("Identity: {identity} \u{00b7} {action_id}")),
+                ),
+                AuthKind::SshAskpass { prompt } => (
+                    "SSH passphrase".to_owned(),
+                    prompt.clone(),
+                    "Passphrase".to_owned(),
+                    "Unlock".to_owned(),
+                    "Cancel".to_owned(),
+                    false,
+                    None,
+                ),
+                AuthKind::Pinentry(req) => (
+                    req.title
+                        .clone()
+                        .unwrap_or_else(|| "Key passphrase".to_owned()),
+                    req.description.clone().unwrap_or_default(),
+                    req.prompt
+                        .clone()
+                        .unwrap_or_else(|| "Passphrase:".to_owned()),
+                    req.ok_label.clone().unwrap_or_else(|| "Unlock".to_owned()),
+                    req.cancel_label
+                        .clone()
+                        .unwrap_or_else(|| "Cancel".to_owned()),
+                    false,
+                    req.keyinfo.clone().map(|info| format!("Key: {info}")),
+                ),
+            };
 
         let mut root = div()
             .id("auth-prompt-view")
@@ -269,7 +287,7 @@ impl Render for AuthPromptView {
         let on_submit = cx.listener(|view, _, _, cx| view.submit(cx));
         let cancel_btn = button::button(
             "auth-cancel",
-            "Cancel",
+            cancel_label,
             "Cancel authentication",
             None,
             true,
@@ -278,7 +296,7 @@ impl Render for AuthPromptView {
         );
         let submit_btn = button::button(
             "auth-submit",
-            submit_label,
+            submit_label.clone(),
             submit_label,
             None,
             true,

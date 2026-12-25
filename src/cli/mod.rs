@@ -11,6 +11,7 @@
 mod args;
 mod client;
 mod launch;
+mod pinentry;
 mod print;
 mod replace;
 pub(crate) use replace::bar_ready;

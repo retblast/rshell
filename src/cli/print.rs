@@ -39,6 +39,14 @@ pub(super) fn command_error(error: &Error) {
     eprintln!("rshell: {error}");
 }
 
+#[expect(
+    clippy::disallowed_macros,
+    reason = "writes one Assuan protocol line for rshell --pinentry"
+)]
+pub(super) fn pinentry_line(line: &str) {
+    println!("{line}");
+}
+
 // endregion: --- Commands
 
 // region:    --- Test modes

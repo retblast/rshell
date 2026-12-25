@@ -8,6 +8,7 @@ use std::fmt;
 use std::sync::atomic::{Ordering, compiler_fence};
 
 use async_channel::{Receiver, Sender, bounded};
+use serde::{Deserialize, Serialize};
 
 /// Opaque identifier for a queued authentication prompt request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
@@ -57,6 +58,18 @@ pub fn zero_string(value: &mut String) {
     value.clear();
 }
 
+/// Wire payload sent by `rshell --pinentry` over the local command socket.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PinentryRequest {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub prompt: Option<String>,
+    pub error: Option<String>,
+    pub ok_label: Option<String>,
+    pub cancel_label: Option<String>,
+    pub keyinfo: Option<String>,
+}
+
 /// Source and metadata for an authentication prompt.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum AuthKind {
@@ -70,6 +83,7 @@ pub enum AuthKind {
     SshAskpass {
         prompt: String,
     },
+    Pinentry(PinentryRequest),
 }
 
 /// Read-only view of an active request safe for UI rendering.
@@ -236,8 +250,7 @@ impl AuthPromptQueue {
     }
 
     /// Sets inline error feedback on a request without dismissing it.
-    #[cfg(test)]
-    pub fn set_error(&mut self, id: AuthRequestId, message: impl Into<String>) -> bool {
+    pub fn set_error_for_id(&mut self, id: AuthRequestId, message: impl Into<String>) -> bool {
         let Some(request) = self.queue.iter_mut().find(|req| req.id == id) else {
             return false;
         };
@@ -358,7 +371,7 @@ mod tests {
         let (id1, rx1) = queue.enqueue(polkit_kind("One"));
         let (id2, rx2) = queue.enqueue(polkit_kind("Two"));
 
-        assert!(queue.set_error(id1, "Incorrect password"));
+        assert!(queue.set_error_for_id(id1, "Incorrect password"));
         let active = queue.active().ok_or("Should remain active on error")?;
         assert_eq!(active.error.as_deref(), Some("Incorrect password"));
 
