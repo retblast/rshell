@@ -22,24 +22,6 @@ const USAGE: u8 = 2;
 /// the process without returning here.
 pub fn run(args: impl Iterator<Item = String>) -> ExitCode {
     logging::init();
-    let mut args = args.peekable();
-    if args.peek().is_some_and(|arg| arg == "--replace") {
-        args.next();
-        if args.next().is_some() {
-            print::usage_error(&crate::Error::custom(
-                "rshell: --replace must be used alone",
-            ));
-            return ExitCode::from(USAGE);
-        }
-        match async_io::block_on(super::replace::run()) {
-            Ok(true) => return ExitCode::SUCCESS,
-            Ok(false) => {}
-            Err(error) => {
-                print::command_error(&error);
-                return ExitCode::from(FAILED);
-            }
-        }
-    }
 
     let args = match Args::parse(args) {
         Ok(args) => args,

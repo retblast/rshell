@@ -35,7 +35,6 @@ pub(super) fn open_bar_surface(entity: &Entity<ShellApp>, cx: &mut App) {
             let handle = AnyWindowHandle::from(handle);
             entity.update(cx, |shell, _cx| {
                 shell.bar_window = Some(handle);
-                crate::cli::bar_ready();
                 shell.bar_light = Default::default();
             });
             info!(
