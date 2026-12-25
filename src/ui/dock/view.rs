@@ -14,7 +14,7 @@ use gpui::{
 
 #[cfg(test)]
 use crate::theme::MaterialType;
-use crate::theme::{Card, ControlState, DockMotion, controls, materials};
+use crate::theme::{Card, ControlState, DockMotion, materials};
 use crate::ui::emerge;
 use crate::ui::shell::{DeferredWindowRequest, ShellApp, defer_window_open};
 use crate::ui::tooltip::{self, Edge};
@@ -425,10 +425,7 @@ impl Render for Dock {
                 .child(materials::finish_projective_control(
                     materials::projective_control("dock-apps", &tokens, ControlState::Resting)
                         .aria_label("Apps")
-                        .child(controls::press_content(
-                            crate::theme::icons::icon(IconName::Grid2x2, ink).size(px(22.)),
-                            &tokens,
-                        )),
+                        .child(crate::theme::icons::icon(IconName::Grid2x2, ink).size(px(22.))),
                     &tokens,
                 ));
             let control = if shell.launcher_visible() {

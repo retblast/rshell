@@ -442,7 +442,7 @@ pub(in crate::ui) fn render_sensor_trigger(
         .collect::<Vec<_>>()
         .join("  ");
     let mut widget =
-        meniscus_ui::widget::status("sensor-menu", "System sensors").icon(IconName::Activity);
+        crate::theme::widget::status("sensor-menu", "System sensors").icon(IconName::Activity);
     if !summary.is_empty() {
         widget = widget.metadata(summary);
     }
@@ -502,17 +502,14 @@ pub(in crate::ui) fn render_trigger(
     let control = materials::projective_control("system-menu", tokens, ControlState::Resting)
         .gap_2()
         .aria_label("System menu")
-        .child(controls::press_content(
-            tooltip::attach(
-                div()
-                    .id("network-status")
-                    .aria_label(network_label.clone())
-                    .child(crate::theme::icons::sized_icon(network_symbol, 18., ink)),
-                "network",
-                network_label,
-                cx,
-            ),
-            tokens,
+        .child(tooltip::attach(
+            div()
+                .id("network-status")
+                .aria_label(network_label.clone())
+                .child(crate::theme::icons::sized_icon(network_symbol, 18., ink)),
+            "network",
+            network_label,
+            cx,
         ))
         .children(
             shell
@@ -524,83 +521,67 @@ pub(in crate::ui) fn render_trigger(
                             || shell.shell_config.shell.always_show_battery_on_bar)
                 })
                 .map(|battery| {
-                    controls::press_content(
-                        tooltip::attach(
-                            battery_indicator("bar-battery", battery, ink),
-                            "battery",
-                            format!("Battery {}%", battery.percentage),
-                            cx,
-                        ),
-                        tokens,
+                    tooltip::attach(
+                        battery_indicator("bar-battery", battery, ink),
+                        "battery",
+                        format!("Battery {}%", battery.percentage),
+                        cx,
                     )
                 }),
         )
         .children(shell.clipboard_history_enabled().then(|| {
-            controls::press_content(
-                div()
-                    .id("bar-clipboard")
-                    .aria_label("Clipboard history")
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(|shell, event: &gpui::MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            let bounds = Bounds::new(
-                                gpui::point(event.position.x - px(8.), px(4.)),
-                                size(px(16.), px(28.)),
-                            );
-                            shell.toggle_clipboard_history(
-                                emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
-                                cx,
-                            );
-                        }),
-                    )
-                    .child(crate::theme::icons::sized_icon(
-                        IconName::Clipboard,
-                        18.,
-                        ink,
-                    )),
-                tokens,
-            )
+            div()
+                .id("bar-clipboard")
+                .aria_label("Clipboard history")
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|shell, event: &gpui::MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        let bounds = Bounds::new(
+                            gpui::point(event.position.x - px(8.), px(4.)),
+                            size(px(16.), px(28.)),
+                        );
+                        shell.toggle_clipboard_history(
+                            emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
+                            cx,
+                        );
+                    }),
+                )
+                .child(crate::theme::icons::sized_icon(
+                    IconName::Clipboard,
+                    18.,
+                    ink,
+                ))
         }))
         .children(shell.shell_config.shell.show_tray.then(|| {
-            controls::press_content(
-                div().flex().items_center().gap_1().children(
-                    shell
-                        .tray_dock
-                        .trays()
-                        .filter(|entry| entry.visible)
-                        .take(6)
-                        .map(|entry| tray_icon(shell, entry, ink)),
-                ),
-                tokens,
+            div().flex().items_center().gap_1().children(
+                shell
+                    .tray_dock
+                    .trays()
+                    .filter(|entry| entry.visible)
+                    .take(6)
+                    .map(|entry| tray_icon(shell, entry, ink)),
             )
         }))
-        .children(volume.map(|volume| controls::press_content(volume, tokens)))
+        .children(volume)
         .children(shell.weather.as_ref().map(|weather| {
             let label = format!("Lima, {}, {}°C", weather.condition, weather.temperature);
-            controls::press_content(
-                tooltip::attach(
-                    div()
-                        .id("bar-weather")
-                        .aria_label(label.clone())
-                        .child(format!("{}°C", weather.temperature)),
-                    "weather",
-                    label,
-                    cx,
-                ),
-                tokens,
+            tooltip::attach(
+                div()
+                    .id("bar-weather")
+                    .aria_label(label.clone())
+                    .child(format!("{}°C", weather.temperature)),
+                "weather",
+                label,
+                cx,
             )
         }))
         .children(shell.shell_config.shell.show_lock_keys.then(|| {
-            controls::press_content(
-                div().flex().items_center().gap_1().children(
-                    crate::services::lock_keys::labels(shell.lock_keys)
-                        .map(|label| div().child(label)),
-                ),
-                tokens,
+            div().flex().items_center().gap_1().children(
+                crate::services::lock_keys::labels(shell.lock_keys).map(|label| div().child(label)),
             )
         }))
-        .child(controls::press_content(
+        .child(
             div()
                 .flex()
                 .items_center()
@@ -608,8 +589,7 @@ pub(in crate::ui) fn render_trigger(
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(shell.time())
                 .children(date),
-            tokens,
-        ));
+        );
     emerge::bar_trigger(
         "system-menu-fade",
         div()
@@ -1958,7 +1938,7 @@ impl SystemMenu {
                                     cx.notify();
                                 });
                             }))
-                            .child(controls::press_content(image, tokens)),
+                            .child(image),
                             tokens,
                         )),
                 );

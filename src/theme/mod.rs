@@ -15,5 +15,6 @@ pub use meniscus_ui::slider;
 pub use meniscus_ui::text_input;
 pub use meniscus_ui::theme::{button, compositor, controls, materials, panel};
 pub use meniscus_ui::toggle;
+pub use meniscus_ui::widget;
 
 // endregion: --- Modules

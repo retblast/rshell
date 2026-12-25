@@ -87,10 +87,7 @@ impl OverviewPanel {
                         .aria_selected(active)
                         .aria_label(format!("Workspace {label}"))
                         .w_full()
-                        .child(controls::press_content(
-                            format!("Workspace {label}"),
-                            tokens,
-                        ))
+                        .child(format!("Workspace {label}"))
                         .on_click(move |_, window, cx| {
                             let popup = window.window_handle();
                             let handle = handle.clone();
@@ -127,10 +124,7 @@ impl OverviewPanel {
                     .aria_label(title.clone())
                     .w_full()
                     .text_sm()
-                    .child(controls::press_content(
-                        div().min_w(px(0.)).truncate().child(title),
-                        tokens,
-                    ))
+                    .child(div().min_w(px(0.)).truncate().child(title))
                     .on_click(move |_, window, cx| {
                         let popup = window.window_handle();
                         let handle = handle.clone();
@@ -164,10 +158,7 @@ impl OverviewPanel {
                         )
                         .aria_label(format!("Workspace {next_number}"))
                         .w_full()
-                        .child(controls::press_content(
-                            format!("Workspace {next_number}"),
-                            tokens,
-                        ))
+                        .child(format!("Workspace {next_number}"))
                         .on_click(move |_, window, cx| {
                             let popup = window.window_handle();
                             let handle = handle.clone();

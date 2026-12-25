@@ -21,7 +21,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use crate::domain::WorkspaceId;
 use crate::services::state_sync::ConnectionStatus;
-use crate::theme::{Card, ControlState, Tokens, controls, materials};
+use crate::theme::{Card, ControlState, Tokens, materials};
 use crate::ui::shell::{BAR_NAMESPACE, ShellApp};
 use crate::ui::{emerge, system_menu};
 
@@ -267,17 +267,14 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
         .when_some(chip.gaming, |chip, number| {
             chip.role(gpui::Role::Button)
                 .aria_label(format!("Gaming over workspace {number}"))
-                .child(controls::press_content(
-                    crate::theme::icons::sized_icon(
-                        IconName::Joystick,
-                        18.,
-                        materials::to_rgba(tokens.colors.ink),
-                    ),
-                    tokens,
+                .child(crate::theme::icons::sized_icon(
+                    IconName::Joystick,
+                    18.,
+                    materials::to_rgba(tokens.colors.ink),
                 ))
         })
         .when(chip.gaming.is_none(), |element| {
-            element.child(controls::press_content(chip.label.clone(), tokens))
+            element.child(chip.label.clone())
         });
     let mut slot = div()
         .id(("workspace-slot", id.value()))
@@ -360,13 +357,10 @@ fn render_launcher_button(
             .child(materials::finish_projective_control(
                 materials::projective_control("launcher-button", tokens, ControlState::Resting)
                     .aria_label("Apps")
-                    .child(controls::press_content(
-                        crate::theme::icons::sized_icon(
-                            IconName::Grid2x2,
-                            18.,
-                            materials::bar_inks(tokens).0,
-                        ),
-                        tokens,
+                    .child(crate::theme::icons::sized_icon(
+                        IconName::Grid2x2,
+                        18.,
+                        materials::bar_inks(tokens).0,
                     )),
                 tokens,
             )),
@@ -499,7 +493,7 @@ fn render_status(
             shell.media_play_pause(player_name.clone());
             cx.notify();
         });
-        let media_widget = meniscus_ui::widget::status("media-control", label.clone())
+        let media_widget = crate::theme::widget::status("media-control", label.clone())
             .action(
                 action_label,
                 if playing {
