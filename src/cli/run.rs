@@ -52,6 +52,9 @@ pub fn run(args: impl Iterator<Item = String>) -> ExitCode {
     // CLI commands: exit before GPUI starts.
     if let Some(command) = &args.command {
         return match client::send(command) {
+            Ok(reply) if command.starts_with("auth-askpass:") && reply.starts_with(b"error:") => {
+                ExitCode::from(FAILED)
+            }
             Ok(reply) => {
                 print::command_reply(&reply);
                 ExitCode::SUCCESS

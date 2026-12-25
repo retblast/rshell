@@ -119,6 +119,23 @@ fn test_cli_args_parse_command_is_the_whole_command_line() -> Result<()> {
 }
 
 #[test]
+fn test_cli_args_parse_ssh_askpass_uses_default_or_given_prompt() -> Result<()> {
+    let default_prompt = Args::parse(arguments(&["--ssh-askpass"]))?;
+    assert_eq!(
+        default_prompt.command.as_deref(),
+        Some("auth-askpass:Enter passphrase:")
+    );
+
+    let custom_prompt = Args::parse(arguments(&["--ssh-askpass", "Enter key passphrase:"]))?;
+    assert_eq!(
+        custom_prompt.command.as_deref(),
+        Some("auth-askpass:Enter key passphrase:")
+    );
+
+    Ok(())
+}
+
+#[test]
 fn test_cli_args_parse_unknown_argument_is_ignored() -> Result<()> {
     // -- Exec
     let args = Args::parse(arguments(&[

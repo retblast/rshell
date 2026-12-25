@@ -36,6 +36,10 @@ impl ShellApp {
                 return;
             }
             "settings" => self.toggle_settings(cx),
+            _ if let Some(prompt) = command.strip_prefix("auth-askpass:") => {
+                self.enqueue_ssh_askpass(prompt.to_owned(), reply_tx, cx);
+                return;
+            }
             _ => "error: unknown command".to_owned(),
         };
         let _ = reply_tx.send(result);

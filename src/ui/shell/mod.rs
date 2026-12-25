@@ -27,6 +27,7 @@
 // region:    --- Modules
 
 mod appearance;
+mod auth;
 mod clipboard;
 mod clock;
 mod commands;

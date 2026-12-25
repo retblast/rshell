@@ -7,6 +7,7 @@ use gpui::{
 use log::warn;
 
 use crate::theme::materials;
+use crate::ui::auth_prompt::AuthPromptWindow;
 use crate::ui::clipboard::ClipboardHistoryWindow;
 use crate::ui::overview::OverviewPanel;
 use crate::ui::shell::ShellApp;
@@ -18,6 +19,8 @@ impl ShellApp {
             self.close_system_menu(cx);
         } else if self.clipboard_window == Some(popup) {
             self.close_clipboard_history(cx);
+        } else if self.auth_prompt_window == Some(popup) {
+            self.cancel_auth_prompt(cx);
         } else if self.launcher_window == Some(popup) {
             self.close_launcher(cx);
         } else if self.overview_panel == Some(popup) {
@@ -39,6 +42,7 @@ impl ShellApp {
                         shell.system_menu_window,
                         shell.launcher_window,
                         shell.clipboard_window,
+                        shell.auth_prompt_window,
                         shell.overview_panel,
                         shell.workspace_drag.window(),
                     ]
@@ -69,6 +73,8 @@ impl ShellApp {
             let timing = emerge::Timing::new(&self.tokens);
             let retracting = if self.clipboard_window == Some(popup) {
                 emerge::retract::<ClipboardHistoryWindow>(Some(popup), false, timing, cx)
+            } else if self.auth_prompt_window == Some(popup) {
+                emerge::retract::<AuthPromptWindow>(Some(popup), false, timing, cx)
             } else if self.overview_panel == Some(popup) {
                 emerge::retract::<OverviewPanel>(Some(popup), false, timing, cx)
             } else {
