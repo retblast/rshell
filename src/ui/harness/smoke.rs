@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use gpui::{App, WindowBounds, WindowOptions, prelude::*, px, size};
 
-use crate::services::session::{Session, SessionConfig};
+use crate::services::session::Session;
 use crate::ui::shell::{ShellApp, StartupRuntimes, StartupSettings};
 
 /// Open the ordinary window. This is the smoke path.
@@ -33,10 +33,10 @@ pub fn open_smoke_window(cx: &mut App, seconds: u64) {
                 )
             })
             .await;
-        let session = match Session::start(SessionConfig::from_env()) {
+        let session = match Session::from_env() {
             Ok(session) => session,
             Err(error) => {
-                eprintln!("failed to start the Hyprland session: {error}");
+                eprintln!("failed to start the compositor session: {error}");
                 std::process::exit(1);
             }
         };

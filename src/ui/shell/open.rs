@@ -3,7 +3,7 @@
 use gpui::{AnyWindowHandle, App, Entity, prelude::*};
 use log::{error, info, warn};
 
-use crate::services::session::{Session, SessionConfig};
+use crate::services::session::Session;
 use crate::ui::bar;
 use crate::ui::shell::{BAR_NAMESPACE, ShellApp, StartupRuntimes, StartupSettings};
 
@@ -35,6 +35,7 @@ pub(super) fn open_bar_surface(entity: &Entity<ShellApp>, cx: &mut App) {
             let handle = AnyWindowHandle::from(handle);
             entity.update(cx, |shell, _cx| {
                 shell.bar_window = Some(handle);
+                crate::cli::bar_ready();
                 shell.bar_light = Default::default();
             });
             info!(
@@ -66,10 +67,10 @@ pub fn open_shell(
                 )
             })
             .await;
-        let session = match Session::start(SessionConfig::from_env()) {
+        let session = match Session::from_env() {
             Ok(session) => session,
             Err(error) => {
-                error!("failed to start the Hyprland session: {error}");
+                error!("failed to start the compositor session: {error}");
                 std::process::exit(1);
             }
         };

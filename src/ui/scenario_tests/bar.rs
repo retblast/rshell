@@ -56,6 +56,7 @@ fn test_ui_bar_gaming_notice_only_follows_a_confirmed_open_after_startup(cx: &mu
                 snapshot: Snapshot {
                     monitors: vec![crt.clone()],
                     workspaces: vec![Workspace {
+                        number: None,
                         id: 3,
                         name: "3".into(),
                     }],
@@ -136,6 +137,7 @@ fn test_ui_bar_gaming_close_returns_the_focus_to_the_output_that_held_it(cx: &mu
                 snapshot: Snapshot {
                     monitors: vec![crt.clone()],
                     workspaces: vec![Workspace {
+                        number: None,
                         id: 3,
                         name: "3".into(),
                     }],

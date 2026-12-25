@@ -12,6 +12,8 @@ mod args;
 mod client;
 mod launch;
 mod print;
+mod replace;
+pub(crate) use replace::bar_ready;
 mod run;
 
 pub use run::run;
