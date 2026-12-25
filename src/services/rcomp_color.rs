@@ -189,8 +189,29 @@ pub struct HdrOutputMetadata {
     pub max_fall: u16,
 }
 
-/// Subset of EDID base, CTA-861, and DisplayID capabilities exported in telemetry.
+/// Port-independent monitor identity derived from EDID base block header and
+/// text descriptors (`0xFC` name, `0xFF` serial).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorIdentity {
+    pub manufacturer: String,
+    pub product_code: u16,
+    #[serde(default)]
+    pub serial_number: Option<String>,
+    #[serde(default)]
+    pub model_name: Option<String>,
+}
+
+/// CIE 1931 xy chromaticity coordinates for RGB primaries and white point.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Chromaticities {
+    pub red: [f32; 2],
+    pub green: [f32; 2],
+    pub blue: [f32; 2],
+    pub white: [f32; 2],
+}
+
+/// Subset of EDID base, CTA-861, and DisplayID capabilities exported in telemetry.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct EdidCapabilities {
     pub supports_bt2020_rgb: bool,
@@ -200,14 +221,14 @@ pub struct EdidCapabilities {
     pub selectable_rgb_quant_range: bool,
     pub max_bpc: Option<u8>,
     pub native_gamma_centi: Option<u16>,
-    pub static_hdr_max_nits: Option<u16>,
-    pub static_hdr_min_nits: Option<u16>,
-    pub static_hdr_max_fall_nits: Option<u16>,
-    pub displayid_max_nits: Option<u16>,
-    pub manufacturer: Option<String>,
-    pub product_code: Option<u16>,
-    pub model_name: Option<String>,
-    pub serial_number: Option<String>,
+    pub native_primaries: Option<Chromaticities>,
+    pub max_tmds_clock_mhz: u32,
+    pub static_hdr_max_nits: Option<u32>,
+    pub static_hdr_min_nits_milli: Option<u32>,
+    pub static_hdr_max_fall_nits: Option<u32>,
+    pub displayid_present: bool,
+    pub displayid_max_nits: Option<u32>,
+    pub identity: Option<MonitorIdentity>,
 }
 
 impl EdidCapabilities {
@@ -215,7 +236,7 @@ impl EdidCapabilities {
     pub fn effective_peak_nits(&self) -> f32 {
         self.static_hdr_max_nits
             .or(self.displayid_max_nits)
-            .map_or(EDID_FALLBACK_PEAK_NITS, f32::from)
+            .map_or(EDID_FALLBACK_PEAK_NITS, |nits| nits as f32)
     }
 }
 
@@ -536,9 +557,30 @@ mod tests {
                 "fallback_reason": "requested-bpc-exceeds-link-budget",
                 "edid": {
                     "supports_bt2020_rgb": true,
+                    "supports_dci_p3": true,
                     "supports_pq": true,
+                    "supports_hlg": false,
+                    "selectable_rgb_quant_range": true,
+                    "max_bpc": 10,
+                    "native_gamma_centi": 220,
+                    "native_primaries": {
+                        "red": [0.64, 0.33],
+                        "green": [0.30, 0.60],
+                        "blue": [0.15, 0.06],
+                        "white": [0.3127, 0.329]
+                    },
+                    "max_tmds_clock_mhz": 600,
                     "static_hdr_max_nits": 1200,
-                    "displayid_max_nits": 800
+                    "static_hdr_min_nits_milli": 50,
+                    "static_hdr_max_fall_nits": 600,
+                    "displayid_present": true,
+                    "displayid_max_nits": 800,
+                    "identity": {
+                        "manufacturer": "DEL",
+                        "product_code": 41234,
+                        "model_name": "U2723QE",
+                        "serial_number": "ABC123"
+                    }
                 },
                 "cache_hits": 42,
                 "cache_misses": 3,
@@ -563,6 +605,20 @@ mod tests {
             Some(FallbackReason::RequestedBpcExceedsLinkBudget)
         );
         assert_eq!(telemetry.edid.effective_peak_nits(), 1200.0);
+        assert_eq!(telemetry.edid.static_hdr_min_nits_milli, Some(50));
+        assert_eq!(telemetry.edid.static_hdr_max_fall_nits, Some(600));
+        assert_eq!(telemetry.edid.max_tmds_clock_mhz, 600);
+        assert!(telemetry.edid.displayid_present);
+        assert!(telemetry.edid.native_primaries.is_some());
+        let identity = telemetry
+            .edid
+            .identity
+            .as_ref()
+            .ok_or("Should decode nested monitor identity")?;
+        assert_eq!(identity.manufacturer, "DEL");
+        assert_eq!(identity.product_code, 41234);
+        assert_eq!(identity.model_name.as_deref(), Some("U2723QE"));
+        assert_eq!(identity.serial_number.as_deref(), Some("ABC123"));
         assert_eq!(telemetry.cache_hits, 42);
         assert_eq!(telemetry.rollbacks, 1);
         Ok(())

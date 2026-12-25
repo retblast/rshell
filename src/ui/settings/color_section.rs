@@ -223,18 +223,67 @@ pub(super) fn render(
     } else {
         "Saved overrides"
     };
+    let edid = &telemetry.edid;
+    let identity_line = match &edid.identity {
+        Some(id) => {
+            let model = id.model_name.as_deref().unwrap_or("Unknown model");
+            let serial = id.serial_number.as_deref().unwrap_or("n/a");
+            format!(
+                "Display: {} {model} (product {}, serial {serial})",
+                id.manufacturer, id.product_code
+            )
+        }
+        None => "Display identity: unavailable".to_owned(),
+    };
+    let gamma_label = edid.native_gamma_centi.map_or_else(
+        || "n/a".to_owned(),
+        |centi| format!("{:.2}", f32::from(centi) / 100.0),
+    );
+    let min_nits_label = edid.static_hdr_min_nits_milli.map_or_else(
+        || "n/a".to_owned(),
+        |milli| format!("{:.3} nits", milli as f32 / 1000.0),
+    );
+    let max_fall_label = edid
+        .static_hdr_max_fall_nits
+        .map_or_else(|| "n/a".to_owned(), |nits| format!("{nits} nits"));
+    let max_bpc_label = edid
+        .max_bpc
+        .map_or_else(|| "n/a".to_owned(), |bpc| format!("{bpc}-bit"));
+    let primaries_line = edid.native_primaries.map(|p| {
+        format!(
+            "Primaries xy: R ({:.3}, {:.3}) · G ({:.3}, {:.3}) · B ({:.3}, {:.3}) · W ({:.3}, {:.3})",
+            p.red[0], p.red[1], p.green[0], p.green[1], p.blue[0], p.blue[1], p.white[0], p.white[1]
+        )
+    });
 
     root.child(
         div()
+            .debug_selector(|| "rcomp-display-info".to_owned())
             .flex()
             .flex_col()
             .gap_1()
             .text_color(secondary)
             .text_size(px(12.))
+            .child(identity_line)
             .child(format!(
-                "Wire {} · Buffer {}-bit · Dither: {} · Source: {compare_state} · HDR metadata: {hdr_meta}",
+                "Wire {} (sink max {max_bpc_label}) · Buffer {}-bit · Dither: {} · Source: {compare_state} · HDR metadata: {hdr_meta}",
                 telemetry.effective_wire_bpc, telemetry.buffer_bpc, telemetry.dither_mode
             ))
+            .child(format!(
+                "Luminance: SDR {:.0} nits · Peak {effective_peak:.0} nits (EDID {edid_peak:.0}) · MaxFALL {max_fall_label} · Min {min_nits_label} · Scale {:.4}",
+                config.sdr_white_in_hdr_nits, telemetry.luminance_factor
+            ))
+            .child(format!(
+                "EDID: BT.2020 {} · DCI-P3 {} · PQ {} · HLG {} · QS {} · Gamma {gamma_label} · TMDS {} MHz · DisplayID {}",
+                yes_no(edid.supports_bt2020_rgb),
+                yes_no(edid.supports_dci_p3),
+                yes_no(edid.supports_pq),
+                yes_no(edid.supports_hlg),
+                yes_no(edid.selectable_rgb_quant_range),
+                edid.max_tmds_clock_mhz,
+                yes_no(edid.displayid_present),
+            ))
+            .when_some(primaries_line, |el, line| el.child(line))
             .child(format!(
                 "Commits {} · Metadata changes {} · Rollbacks {} · Cache hits/misses {}/{}",
                 telemetry.atomic_commits,
@@ -244,6 +293,10 @@ pub(super) fn render(
                 telemetry.cache_misses
             )),
     )
+}
+
+const fn yes_no(flag: bool) -> &'static str {
+    if flag { "yes" } else { "no" }
 }
 
 fn choice_chip(
