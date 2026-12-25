@@ -95,11 +95,57 @@
               platforms = systems;
             };
           };
+          pinentry = pkgs.rustPlatform.buildRustPackage {
+            pname = "rshell-pinentry";
+            version = cargoPackage.version;
+            src = pkgs.lib.cleanSourceWith {
+              src = ./.;
+              filter =
+                path: type:
+                let
+                  name = pkgs.lib.baseNameOf (toString path);
+                in
+                !(type == "directory" && (name == "target" || name == ".direnv" || name == "result"));
+            };
+            strictDeps = true;
+            cargoBuildFlags = [
+              "-p"
+              "rshell-pinentry"
+            ];
+            cargoTestFlags = [
+              "-p"
+              "rshell-pinentry"
+            ];
+            cargoLock = {
+              lockFile = ./Cargo.lock;
+              outputHashes = {
+                "gpui-0.3.0" = "sha256-8faO4+Jn8LHevyXm+OvWq5AkSaWZUFaHT98/LBmBdKA=";
+                "meniscus-core-0.3.0" = "sha256-E3pptocX1/ZvzSCRZgvsIrchUyUilzJTJzWJT2hwq+A=";
+                "zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
+                "wasm_thread-0.3.3" = "sha256-+lRLCIk0S6Y5ORYjDKsYYHia2FtoSoh+rWkQh7mnPBE=";
+              };
+            };
+            postInstall = ''
+              cat > $out/bin/rshell-ssh-askpass <<EOF
+              #!/bin/sh
+              exec $out/bin/rshell-pinentry --ssh-askpass "\$@"
+              EOF
+              chmod +x $out/bin/rshell-ssh-askpass
+            '';
+            meta = {
+              description = "Minimal IPC helper for rshell GPG/SSH pinentry and SSH askpass";
+              mainProgram = "rshell-pinentry";
+              platforms = systems;
+            };
+          };
         }
       );
 
+      homeManagerModules.default = import ./nix/hm-module.nix { inherit self; };
+
       overlays.default = final: _prev: {
         rshell = self.packages.${final.stdenv.hostPlatform.system}.default;
+        rshell-pinentry = self.packages.${final.stdenv.hostPlatform.system}.pinentry;
       };
 
       apps = forAllSystems (system: {
