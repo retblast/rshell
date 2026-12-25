@@ -36,6 +36,7 @@ pub mod popup_backdrop;
 pub mod popup_blur;
 pub mod power_actions;
 pub mod quick_controls;
+pub mod rcomp_color;
 pub mod screen_capture;
 pub mod sensors;
 pub mod session;

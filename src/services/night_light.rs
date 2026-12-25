@@ -7,8 +7,22 @@ use std::{
 
 use crate::{Error, Failure};
 
+#[cfg(test)]
+use super::rcomp_color::NightLightBackend;
+
 const UNIT: &str = "gammastep.service";
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Select which subsystem owns night-light adaptation so rcomp and Gammastep
+/// never double-apply a white-point tint.
+#[cfg(test)]
+pub const fn active_backend(rcomp_color_managed: bool) -> NightLightBackend {
+    if rcomp_color_managed {
+        NightLightBackend::Rcomp
+    } else {
+        NightLightBackend::Gammastep
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum State {
@@ -323,6 +337,13 @@ mod tests {
             fail: false,
             ignore_change: false,
         }
+    }
+
+    #[test]
+    fn test_services_night_light_active_backend_avoids_double_tint() -> crate::Result<()> {
+        assert_eq!(active_backend(false), NightLightBackend::Gammastep);
+        assert_eq!(active_backend(true), NightLightBackend::Rcomp);
+        Ok(())
     }
 }
 
