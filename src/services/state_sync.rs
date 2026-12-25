@@ -180,9 +180,7 @@ pub fn apply_snapshot(state: &mut ShellState, snapshot: &Snapshot) {
         let Some(id) = workspace_id(workspace.id) else {
             continue;
         };
-        let workspace =
-            Workspace::new(id, workspace.number.unwrap_or_else(|| workspace_number(id)))
-                .with_name(workspace.name.clone());
+        let workspace = Workspace::new(id, workspace_number(id)).with_name(workspace.name.clone());
         state.add_workspace(workspace);
     }
 
@@ -613,7 +611,6 @@ mod tests {
         let mut state = ShellState::default();
         let mut snapshot = snapshot();
         snapshot.workspaces.push(SnapshotWorkspace {
-            number: None,
             id: -99,
             name: "special:magic".to_owned(),
         });
@@ -1004,7 +1001,6 @@ mod tests {
         let mut state = ShellState::default();
         let mut snapshot = gaming_snapshot();
         snapshot.workspaces.push(SnapshotWorkspace {
-            number: None,
             id: 3,
             name: "3".into(),
         });
@@ -1089,12 +1085,10 @@ mod tests {
             }],
             workspaces: vec![
                 SnapshotWorkspace {
-                    number: None,
                     id: 1,
                     name: "1".to_owned(),
                 },
                 SnapshotWorkspace {
-                    number: None,
                     id: 2,
                     name: "2".to_owned(),
                 },

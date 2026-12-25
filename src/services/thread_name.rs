@@ -15,7 +15,6 @@ macro_rules! thread_names {
 }
 
 thread_names! {
-    RCOMP = "rshell-rcomp";
     BACKLIGHT = "rshell-backlight";
     BATTERY = "rshell-battery";
     CAPTURE = "rshell-capture";

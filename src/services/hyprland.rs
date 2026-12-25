@@ -125,8 +125,6 @@ pub struct Monitor {
 /// One workspace as reported by `j/workspaces`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Workspace {
-    /// The display number when it differs from the stable workspace ID.
-    pub number: Option<u32>,
     pub id: i64,
     pub name: String,
 }
@@ -575,7 +573,6 @@ impl Workspace {
             return None;
         }
         Some(Self {
-            number: None,
             id: raw.id,
             name: raw.name,
         })
