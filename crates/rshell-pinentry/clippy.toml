@@ -1,0 +1,4 @@
+# rshell-pinentry is a standalone synchronous CLI IPC binary with no GPUI thread
+# or logger, so the shell's UI-thread blocking and print bans do not apply here.
+disallowed-methods = []
+disallowed-macros = []

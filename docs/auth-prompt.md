@@ -18,23 +18,20 @@ Only one Polkit authentication agent should run per user session. `rshell` appro
 
 ## Configuring `SSH_ASKPASS`
 
+Use the lightweight `rshell-ssh-askpass` helper (from the `rshell-pinentry` package, which links only `std`, `serde`, and `serde_json` without GPUI/Vulkan/Wayland/D-Bus):
+
 ```sh
-export SSH_ASKPASS="rshell --ssh-askpass"
+export SSH_ASKPASS="rshell-ssh-askpass"
 export SSH_ASKPASS_REQUIRE="prefer"
 ```
 
-On submit, `rshell --ssh-askpass` prints the passphrase to stdout and exits `0`. On cancel, timeout, or shutdown, it prints nothing and exits `1`.
+The built-in `rshell --ssh-askpass` flag also works directly.
 
-## Configuring GPG and SSH Key Signing (`--pinentry`)
+On submit, the helper prints the passphrase to stdout and exits `0`. On cancel, timeout, or shutdown, it prints nothing and exits `1`.
 
-Create a tiny wrapper script `rshell-pinentry` (because `gpg-agent.conf`'s `pinentry-program` takes a single executable path without arguments):
+## Configuring GPG and SSH Key Signing (`rshell-pinentry`)
 
-```sh
-#!/bin/sh
-exec rshell --pinentry
-```
-
-Then configure `~/.gnupg/gpg-agent.conf`:
+Point `pinentry-program` in `~/.gnupg/gpg-agent.conf` at the standalone `rshell-pinentry` binary:
 
 ```text
 pinentry-program /path/to/rshell-pinentry
@@ -42,6 +39,20 @@ enable-ssh-support
 ```
 
 Reload `gpg-agent` with `gpgconf --kill gpg-agent`. Both GPG commit/tag signing and `gpg-agent`-backed SSH signing route through the unified prompt.
+
+## Home Manager Module
+
+This flake exports `homeManagerModules.default` to install the lightweight helper package and configure both `gpg-agent` and `SSH_ASKPASS`:
+
+```nix
+{
+  imports = [ inputs.rshell.homeManagerModules.default ];
+
+  programs.rshell.authPrompt.enable = true;
+}
+```
+
+Both `pinentry.enable` and `sshAskpass.enable` default to `true`.
 
 ## Security Boundaries
 
