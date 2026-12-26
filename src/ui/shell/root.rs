@@ -84,6 +84,9 @@ pub struct ShellApp {
     pub(super) _appearance_subscription: Option<gpui::Task<()>>,
     pub(in crate::ui) coordinator: Coordinator,
     pub(in crate::ui) session: Session,
+    pub(in crate::ui) output_colors: crate::services::rcomp_color::OutputColors,
+    pub(in crate::ui) color_pending: bool,
+    pub(in crate::ui) color_error: Option<crate::Failure>,
     pub(in crate::ui) status: ConnectionStatus,
     pub(in crate::ui) availability: SessionAvailability,
     pub(in crate::ui) generation: SessionGeneration,
@@ -208,6 +211,7 @@ pub struct ShellApp {
 
     /// The running applications, grouped for the dock.
     pub(in crate::ui) dock_apps: Vec<crate::services::dock::DockApp>,
+    pub(super) active_workspace_floating: bool,
     pub(in crate::ui) dock_window: Option<AnyWindowHandle>,
     pub(in crate::ui) dock_request: Option<DeferredWindowRequest>,
     pub(in crate::ui) dock_target: Option<(DisplayId, u32, dock::Surface, bool)>,
@@ -400,7 +404,9 @@ impl ShellApp {
 
         // The workspace toggle also works on empty workspaces, where Hyprland
         // emits no changefloatingmode event.
-        if let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR") {
+        if !session.is_rcomp()
+            && let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR")
+        {
             let mode_dir = std::path::PathBuf::from(runtime).join("hypr-float-ws");
             cx.spawn(async move |weak, cx| {
                 loop {
@@ -757,6 +763,7 @@ impl ShellApp {
                         .cmd_tx
                         .send(crate::services::backlight_worker::BacklightCommand::Read);
                     shell.backlight_worker = Some(worker);
+                    shell.sync_brightness_session();
                 }
             });
 
@@ -867,6 +874,7 @@ impl ShellApp {
                                 shell.app_catalog = catalog;
                                 shell.launcher_catalog_loaded = true;
                                 shell.refresh_dock();
+                                shell.sync_rcomp_dock(cx);
                                 if let Some(launcher) = &shell.launcher_entity {
                                     launcher.update(cx, |_launcher, cx| cx.notify());
                                 }
@@ -1096,7 +1104,11 @@ impl ShellApp {
                         }
                     }
                     // Expire the OSD notice and keep its pill in step.
-                    shell.sync_osd(std::time::Instant::now(), cx);
+                    let now = std::time::Instant::now();
+                    shell.sync_osd(now, cx);
+                    if shell.dock_reveal.due(now) {
+                        shell.sync_rcomp_dock(cx);
+                    }
                     // Detect notification changes.
                     let current_rev = shell
                         .notification_coordinator
@@ -1250,6 +1262,9 @@ impl ShellApp {
             session,
             status: ConnectionStatus::Connecting,
             availability: SessionAvailability::default(),
+            output_colors: Default::default(),
+            color_pending: false,
+            color_error: None,
             generation: SessionGeneration::INITIAL,
             clock,
             overview: OverviewConfirmedState::default(),
@@ -1315,6 +1330,7 @@ impl ShellApp {
             launcher_entity: None,
             launcher_window_request: None,
             dock_apps: Vec::new(),
+            active_workspace_floating: false,
             dock_window: None,
             dock_request: None,
             dock_target: None,

@@ -30,6 +30,7 @@ use derive_more::Display;
 use log::warn;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
+use super::display_brightness::{Operation, Reading};
 use crate::domain::{ActionId, WorkspaceId};
 use crate::services::hyprland::{self, DispatchSyntax, Event, Monitor, Snapshot, SocketPaths};
 use crate::{Error, Failure};
@@ -101,12 +102,18 @@ fn resolve_dispatch_syntax(paths: &SocketPaths, known: &AtomicU8) -> DispatchSyn
 /// One message from the runtime to the view.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SessionUpdate {
+    OutputColors {
+        session: u64,
+        colors: super::rcomp_color::OutputColors,
+        error: Option<Failure>,
+        finished: bool,
+    },
     /// A new connection exists. The view resets compositor state on a new id.
     Connected {
         session: u64,
     },
 
-    /// The first confirmed picture of the new connection.
+    /// The initial state and any subsequent full compositor updates.
     Snapshot {
         session: u64,
         snapshot: Snapshot,
@@ -187,6 +194,21 @@ impl SessionConfig {
 /// A typed request from the view to the command worker.
 #[derive(Clone, Debug)]
 pub(super) enum Command {
+    Brightness {
+        session: u64,
+        connector: String,
+        operation: Operation,
+        software: bool,
+        done: Sender<crate::Result<Option<Reading>>>,
+    },
+    Color {
+        session: u64,
+        command: super::rcomp_color::ColorIpcCommand,
+    },
+    Logout {
+        session: u64,
+        done: Sender<Result<(), Failure>>,
+    },
     FocusWorkspace {
         session: u64,
         action: ActionId,
@@ -258,6 +280,47 @@ pub enum CommandQueueError {
 
 impl std::error::Error for CommandQueueError {}
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Backend {
+    Hyprland,
+    Rcomp,
+}
+
+/// A connection-specific handle for the serialized backlight worker.
+#[derive(Debug)]
+pub struct RcompBrightness {
+    session: u64,
+    commands: Sender<Command>,
+}
+
+impl RcompBrightness {
+    pub(super) fn apply(
+        &self,
+        connector: &str,
+        operation: Operation,
+        software: bool,
+    ) -> crate::Result<Option<Reading>> {
+        let (done, reply) = bounded(1);
+        self.commands
+            .try_send(Command::Brightness {
+                session: self.session,
+                connector: connector.into(),
+                operation,
+                software,
+                done,
+            })
+            .map_err(Error::custom_from_err)?;
+        // Only the backlight worker waits. The session owns the socket.
+        async_io::block_on(futures_lite::future::race(
+            async { reply.recv().await.map_err(Error::custom_from_err)? },
+            async {
+                async_io::Timer::after(Duration::from_secs(4)).await;
+                Err(Error::custom("RComp brightness request timed out"))
+            },
+        ))
+    }
+}
+
 /// Owns the worker threads and the channels that connect them to the view.
 pub struct Session {
     updates: Receiver<SessionUpdate>,
@@ -269,7 +332,7 @@ pub struct Session {
     /// Whether the surface worker also reads the layout on a timer.
     surface_poll: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
-    inert: bool,
+    backend: Option<Backend>,
 }
 
 impl Session {
@@ -300,7 +363,7 @@ impl Session {
             surfaces: mpsc::sync_channel(1).0,
             surface_poll: Default::default(),
             stop: Default::default(),
-            inert: false,
+            backend: Some(Backend::Rcomp),
         };
         thread::Builder::new()
             .name(crate::services::thread_name::RCOMP.into())
@@ -322,7 +385,7 @@ impl Session {
             surfaces,
             surface_poll: Arc::default(),
             stop: Arc::new(AtomicBool::new(false)),
-            inert: false,
+            backend: Some(Backend::Hyprland),
         };
         let current_session = Arc::new(AtomicU64::new(0));
         let dispatch_syntax = Arc::new(AtomicU8::new(SYNTAX_UNKNOWN));
@@ -384,7 +447,7 @@ impl Session {
             surfaces: mpsc::sync_channel(1).0,
             surface_poll: Arc::default(),
             stop: Arc::new(AtomicBool::new(false)),
-            inert: true,
+            backend: None,
         }
     }
 
@@ -398,13 +461,56 @@ impl Session {
             surfaces: mpsc::sync_channel(1).0,
             surface_poll: Arc::default(),
             stop: Arc::new(AtomicBool::new(false)),
-            inert: true,
+            backend: None,
         }
     }
 
     /// Whether this session has no live compositor worker.
     pub(crate) fn is_inert(&self) -> bool {
-        self.inert
+        self.backend.is_none()
+    }
+
+    pub(crate) fn is_rcomp(&self) -> bool {
+        self.backend == Some(Backend::Rcomp)
+    }
+
+    pub(crate) fn rcomp_brightness(&self, session: u64) -> Option<RcompBrightness> {
+        self.is_rcomp().then(|| RcompBrightness {
+            session,
+            commands: self.commands.clone(),
+        })
+    }
+
+    pub(crate) fn color(
+        &self,
+        session: u64,
+        command: super::rcomp_color::ColorIpcCommand,
+    ) -> crate::Result<()> {
+        if !self.is_rcomp() {
+            return Err(Error::custom("RComp session unavailable"));
+        }
+        self.try_send(Command::Color { session, command })
+            .map_err(Error::custom_from_err)
+    }
+
+    /// Submit a confirmed logout to the current rcomp connection only.
+    pub fn logout(&self, session: Option<u64>) -> impl Future<Output = crate::Result<()>> + use<> {
+        let (done, reply) = bounded(1);
+        let queued = session
+            .filter(|_| self.is_rcomp())
+            .ok_or_else(|| Error::custom("RComp session unavailable"))
+            .and_then(|session| {
+                self.try_send(Command::Logout { session, done })
+                    .map_err(Error::custom_from_err)
+            });
+        async move {
+            queued?;
+            reply
+                .recv()
+                .await
+                .map_err(Error::custom_from_err)?
+                .map_err(Error::custom_from_err)
+        }
     }
 
     /// Queue a workspace focus request without blocking the GPUI thread.
@@ -930,6 +1036,10 @@ fn command_worker(
         // A command from an obsolete session must never reach the compositor.
         let live = current_session.load(Ordering::Acquire);
         match command {
+            Command::Color { .. } | Command::Brightness { .. } => continue,
+            Command::Logout { done, .. } => {
+                let _ = done.try_send(Err(Error::custom("RComp session unavailable").into()));
+            }
             Command::FocusWorkspace {
                 session,
                 action,
@@ -1286,6 +1396,24 @@ pub(crate) mod tests {
         sync::{atomic::AtomicUsize, mpsc},
         time::Instant,
     };
+
+    #[test]
+    fn test_services_session_logout_requires_a_live_rcomp_session() -> Result<()> {
+        // -- Setup & Fixtures
+        let queue = CommandQueue::default();
+        let session = rcomp_session(&queue);
+
+        // -- Exec & Check
+        assert!(async_io::block_on(session.logout(None)).is_err());
+        assert!(queue.received.is_empty());
+        let reply = session.logout(Some(7));
+        let Command::Logout { session: 7, done } = queue.received.try_recv()? else {
+            return Err("Expected logout on session 7".into());
+        };
+        done.try_send(Err(Error::custom("inactive").into()))?;
+        assert!(matches!(async_io::block_on(reply), Err(error) if error.to_string() == "inactive"));
+        Ok(())
+    }
 
     #[test]
     fn test_services_session_switch_keyboard_layout_cycles_devices_and_confirms_main_layout()
@@ -2177,6 +2305,12 @@ pub(crate) mod tests {
     const ACTIVE_WORKSPACE: &str = r#"{"id":1,"name":"1","monitor":"WAYLAND-1"}"#;
     const CLIENTS: &str = r#"[]"#;
     const ACTIVE_WINDOW: &str = r#"{}"#;
+
+    pub(crate) fn rcomp_session(queue: &CommandQueue) -> Session {
+        let mut session = Session::from_queue(queue);
+        session.backend = Some(Backend::Rcomp);
+        session
+    }
 
     /// A minimal Hyprland fixture: a command socket that answers the five
     /// snapshot queries and a live event stream that the test drives.

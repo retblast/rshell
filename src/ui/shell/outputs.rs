@@ -253,7 +253,8 @@ impl ShellApp {
                 self.sync_bar_output(cx);
                 self.reconcile_background_surfaces(cx);
             }
-            _ => {}
+            _ => return,
         }
+        self.sync_rcomp_dock(cx);
     }
 }

@@ -10,6 +10,8 @@ use std::{
 use super::backlight::{self, BacklightBackend, BacklightDevice};
 use super::display_socket::DisplaySocket;
 use super::hyprland::{self, SocketPaths};
+use super::rcomp_color::{SDR_WHITE_MAX_NITS, SDR_WHITE_MIN_NITS};
+use super::session::RcompBrightness;
 use super::software_brightness::SoftwareBrightness;
 
 // A bus-specific ddcutil command can take several seconds to initialize the display.
@@ -32,15 +34,15 @@ enum Target {
     Software,
 }
 
-#[derive(Clone, Copy)]
-enum Operation {
+#[derive(Clone, Copy, Debug)]
+pub(in crate::services) enum Operation {
     Read,
     Adjust(i8),
     Set(u8),
 }
 
 impl Operation {
-    fn target(self, current: u8) -> Option<u8> {
+    pub(in crate::services) fn target(self, current: u8) -> Option<u8> {
         match self {
             Self::Read => None,
             Self::Adjust(delta) => {
@@ -55,6 +57,7 @@ pub(super) struct DisplayBrightness {
     use_ddc: bool,
     failed_ddc: BTreeMap<String, u32>,
     compositor: Option<SocketPaths>,
+    rcomp: Option<RcompBrightness>,
 
     /// The display that software brightness connects to. A shell without a
     /// display has none.
@@ -70,9 +73,14 @@ impl DisplayBrightness {
             use_ddc: std::env::var("RSHELL_DDC_BRIGHTNESS").as_deref() == Ok("1"),
             failed_ddc: BTreeMap::new(),
             compositor,
+            rcomp: None,
             display,
             software: None,
         }
+    }
+
+    pub(super) fn set_rcomp(&mut self, client: RcompBrightness) {
+        self.rcomp = Some(client);
     }
 
     pub(super) fn read(
@@ -106,6 +114,13 @@ impl DisplayBrightness {
     }
 
     fn software(&mut self, output: &str, operation: Operation) -> crate::Result<u8> {
+        if let Some(client) = &self.rcomp {
+            return client
+                .apply(output, operation, true)?
+                .map(|reading| reading.percent)
+                .ok_or_else(|| format!("Software brightness unavailable for {output}").into());
+        }
+
         if let Some(software) = &mut self.software
             && !software.disconnected()
         {
@@ -123,7 +138,11 @@ impl DisplayBrightness {
         backend: &dyn BacklightBackend,
         operation: Operation,
     ) -> crate::Result<Reading> {
-        if let Some(paths) = &self.compositor
+        if let Some(client) = &self.rcomp {
+            if let Some(reading) = client.apply(output, operation, false)? {
+                return Ok(reading);
+            }
+        } else if let Some(paths) = &self.compositor
             && let Some(nits) = hdr_level(paths, output)
         {
             if let Some(software) = &mut self.software
@@ -198,6 +217,23 @@ impl DisplayBrightness {
             }
             Target::Software => self.software(output, operation).map(fallback),
         }
+    }
+}
+
+pub(in crate::services) fn rcomp_hdr(nits: f32, operation: Operation) -> Reading {
+    let span = SDR_WHITE_MAX_NITS - SDR_WHITE_MIN_NITS;
+    let nits = nits.clamp(SDR_WHITE_MIN_NITS, SDR_WHITE_MAX_NITS);
+    let current = ((nits - SDR_WHITE_MIN_NITS) / span * 100.0).round() as u8;
+    let percent = operation.target(current).unwrap_or(current);
+    let nits = if percent == current {
+        nits
+    } else {
+        SDR_WHITE_MIN_NITS + span * f32::from(percent) / 100.0
+    };
+    Reading {
+        percent,
+        software: true,
+        hdr_nits: Some(nits.round() as u32),
     }
 }
 
@@ -436,6 +472,39 @@ mod tests {
         assert_eq!(hdr_percent(203), 82);
         assert_eq!(hdr_percent(240), 100);
         assert_eq!(hdr_percent(300), 100);
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_display_brightness_rcomp_hdr_rounds_and_preserves_current_nits() -> Result<()>
+    {
+        // -- Exec & Check
+        for operation in [Operation::Read, Operation::Set(29), Operation::Adjust(0)] {
+            let reading = rcomp_hdr(203.6, operation);
+            assert_eq!(
+                reading,
+                Reading {
+                    percent: 29,
+                    software: true,
+                    hdr_nits: Some(204),
+                }
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_display_brightness_rcomp_hdr_maps_changes_to_white_level() -> Result<()> {
+        // -- Exec & Check
+        assert_eq!(rcomp_hdr(20.0, Operation::Read).hdr_nits, Some(80));
+        assert_eq!(rcomp_hdr(700.0, Operation::Read).hdr_nits, Some(500));
+        assert_eq!(rcomp_hdr(203.0, Operation::Set(0)).hdr_nits, Some(80));
+        assert_eq!(rcomp_hdr(203.0, Operation::Set(100)).hdr_nits, Some(500));
+        let reading = rcomp_hdr(203.0, Operation::Adjust(4));
+        assert_eq!(reading.percent, 33);
+        assert_eq!(reading.hdr_nits, Some(219));
 
         Ok(())
     }
