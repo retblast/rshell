@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use gpui::{
     AnyWindowHandle, Bounds, Context, DisplayId, Entity, IntoElement, PlatformDisplay, Render,
-    Subscription, Task, Window, WindowBackgroundAppearance, div, prelude::*,
+    Subscription, Task, Window, WindowBackgroundAppearance, div, prelude::*, px,
 };
 use log::{error, warn};
 use uuid::Uuid;
@@ -1381,7 +1381,8 @@ impl Render for ShellApp {
             window.set_background_appearance(materials::glass_window_background(&self.tokens));
             window.set_input_region(None);
         }
-        if hidden {
+        let viewport = window.viewport_size();
+        if hidden || viewport.width <= px(0.) || viewport.height <= px(0.) {
             div().size_full().into_any_element()
         } else {
             bar::render(self, window, cx).into_any_element()
