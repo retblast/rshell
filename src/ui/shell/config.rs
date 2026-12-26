@@ -61,6 +61,7 @@ impl ShellApp {
                 }
                 self.preferred_output = bar_output;
                 self.sync_bar_output(cx);
+                self.sync_rcomp_dock(cx);
                 if clipboard_enabled && !was_clipboard_enabled {
                     self.start_clipboard_worker();
                 } else if !clipboard_enabled && was_clipboard_enabled {

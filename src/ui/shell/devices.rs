@@ -58,6 +58,19 @@ impl ShellApp {
         }
     }
 
+    pub(in crate::ui) fn sync_brightness_session(&self) {
+        if let Some(worker) = &self.backlight_worker
+            && let Some(session) = self.availability.command_session()
+            && let Some(client) = self.session.rcomp_brightness(session)
+        {
+            let _ = worker
+                .cmd_tx
+                .send(crate::services::backlight_worker::BacklightCommand::Rcomp(
+                    client,
+                ));
+        }
+    }
+
     pub(in crate::ui) fn refresh_display_brightness(&mut self) {
         if !self.shell_config.shell.show_brightness {
             return;

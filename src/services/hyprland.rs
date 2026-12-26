@@ -149,6 +149,7 @@ pub struct Snapshot {
     pub workspaces: Vec<Workspace>,
     pub clients: Vec<Client>,
     pub active_workspace: Option<i64>,
+    pub active_workspace_floating: bool,
     pub focused_window: Option<String>,
     pub keyboard_layout: Option<KeyboardLayout>,
 }
@@ -543,6 +544,7 @@ impl Snapshot {
                 .filter_map(Client::from_raw)
                 .collect(),
             active_workspace: valid_workspace_id(raw_active.id),
+            active_workspace_floating: false,
             focused_window: valid_address(&raw_focused.address),
             keyboard_layout: fetch_keyboard_layout(paths).ok().flatten(),
         })
@@ -2570,6 +2572,7 @@ mod tests {
                 .collect(),
             clients: clients.into_iter().filter_map(Client::from_raw).collect(),
             active_workspace: valid_workspace_id(active.id),
+            active_workspace_floating: false,
             focused_window: valid_address(&focused.address),
             keyboard_layout: None,
         })

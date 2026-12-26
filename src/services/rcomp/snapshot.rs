@@ -1,7 +1,9 @@
 //! Decode RComp v1 snapshots at the compositor boundary.
 use crate::services::hyprland::{Client, KeyboardLayout, Monitor, Snapshot, Workspace};
+use crate::services::rcomp_color::ColorTelemetry;
 use crate::{Error, Result};
 use serde::Deserialize;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Deserialize)]
 pub(super) struct State {
@@ -24,12 +26,18 @@ struct Output {
     height: u32,
     scale_120: u32,
     workspace: u64,
+
+    #[serde(default)]
+    color: Option<ColorTelemetry>,
 }
 
 #[derive(Deserialize)]
 struct Slot {
     id: u64,
     number: u32,
+
+    #[serde(default)]
+    floating: bool,
 }
 
 #[derive(Deserialize)]
@@ -39,6 +47,9 @@ struct Window {
     title: String,
     workspace: u64,
     focused: bool,
+
+    #[serde(default)]
+    output: Option<String>,
 }
 
 // RComp starts at zero. The shell reserves zero for an unknown workspace.
@@ -50,12 +61,19 @@ fn identity(raw: u64) -> Result<i64> {
 }
 
 impl State {
+    pub(super) fn take_colors(&mut self) -> BTreeMap<String, ColorTelemetry> {
+        self.outputs
+            .iter_mut()
+            .filter_map(|output| Some((output.name.clone(), output.color.take()?)))
+            .collect()
+    }
+
     pub(super) fn snapshot(self) -> Result<Snapshot> {
         if self.version != 1 || self.generation.is_empty() {
             return Err(Error::custom("Invalid RComp session header"));
         }
         let mut snapshot = Snapshot::default();
-        for slot in self.workspaces {
+        for slot in &self.workspaces {
             snapshot.workspaces.push(Workspace {
                 id: identity(slot.id)?,
                 name: slot.number.to_string(),
@@ -71,6 +89,11 @@ impl State {
             let workspace = identity(output.workspace)?;
             if output.focused {
                 snapshot.active_workspace = Some(workspace);
+                snapshot.active_workspace_floating = self
+                    .workspaces
+                    .iter()
+                    .find(|slot| slot.id == output.workspace)
+                    .is_some_and(|slot| slot.floating);
             }
             snapshot.monitors.push(Monitor {
                 id: index as i64,
@@ -98,7 +121,10 @@ impl State {
                 monitor: snapshot
                     .monitors
                     .iter()
-                    .find(|m| m.active_workspace == workspace)
+                    .find(|monitor| match window.output.as_deref() {
+                        Some(name) => monitor.name == name,
+                        None => monitor.active_workspace == workspace,
+                    })
                     .map(|m| m.id),
                 focus_history_id: window.focused.then_some(0),
             });
@@ -111,3 +137,241 @@ impl State {
         Ok(snapshot)
     }
 }
+
+/// RComp reports only current focus. Keep observed clients in recency order
+/// within this connection and drop closed windows.
+pub(super) fn preserve_focus_history(previous: &Snapshot, next: &mut Snapshot) {
+    let previous_ranks: HashMap<_, _> = previous
+        .clients
+        .iter()
+        .filter_map(|client| Some((client.address.as_str(), client.focus_history_id?)))
+        .collect();
+    let mut ranked: Vec<_> = next
+        .clients
+        .iter_mut()
+        .filter_map(|client| {
+            let rank = if next.focused_window.as_ref() == Some(&client.address) {
+                0
+            } else {
+                previous_ranks
+                    .get(client.address.as_str())?
+                    .saturating_add(1)
+            };
+            Some((rank, client))
+        })
+        .collect();
+    ranked.sort_unstable_by_key(|(rank, _)| *rank);
+    for (rank, (_, client)) in (0..).zip(ranked) {
+        client.focus_history_id = Some(rank);
+    }
+}
+
+// region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn test_services_rcomp_snapshot_floating_defaults_to_false() -> Result<()> {
+        // -- Setup & Fixtures
+        let workspaces = json!([{"id": 0, "number": 1}]);
+        let outputs = vec![output("DP-1", true, 0)];
+
+        // -- Exec
+        let snapshot = snapshot(workspaces, outputs, vec![])?;
+
+        // -- Check
+        assert_eq!(snapshot.active_workspace, Some(1));
+        assert!(!snapshot.active_workspace_floating);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_floating_follows_focused_output() -> Result<()> {
+        // -- Setup & Fixtures
+        let workspaces = json!([
+            {"id": 0, "number": 1, "floating": false},
+            {"id": 1, "number": 2, "floating": true}
+        ]);
+
+        for focused_workspace in [0, 1] {
+            let outputs = vec![
+                output("DP-1", focused_workspace == 0, 0),
+                output("DP-2", focused_workspace == 1, 1),
+            ];
+
+            // -- Exec
+            let snapshot = snapshot(workspaces.clone(), outputs, vec![])?;
+
+            // -- Check
+            assert_eq!(
+                snapshot.active_workspace,
+                Some(identity(focused_workspace)?)
+            );
+            assert_eq!(snapshot.active_workspace_floating, focused_workspace == 1);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_uses_explicit_output_for_inactive_workspace() -> Result<()> {
+        // -- Setup & Fixtures
+        let outputs = vec![output("DP-1", true, 0), output("DP-2", false, 1)];
+        let workspaces = json!([
+            {"id": 0, "number": 1},
+            {"id": 1, "number": 2},
+            {"id": 2, "number": 3}
+        ]);
+        let windows = vec![
+            json!({
+                "id": "inactive", "focused": false, "workspace": 2, "output": "DP-2",
+                "app_id": "test", "title": "inactive"
+            }),
+            json!({
+                "id": "legacy", "focused": false, "workspace": 0,
+                "app_id": "test", "title": "legacy"
+            }),
+            json!({
+                "id": "disconnected", "focused": false, "workspace": 0, "output": "DP-3",
+                "app_id": "test", "title": "disconnected"
+            }),
+        ];
+
+        // -- Exec
+        let snapshot = snapshot(workspaces, outputs, windows)?;
+
+        // -- Check
+        assert_eq!(snapshot.clients[0].monitor, Some(1));
+        assert_eq!(snapshot.clients[1].monitor, Some(0));
+        assert_eq!(snapshot.clients[2].monitor, None);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_take_colors_keys_by_connector() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut color_output = output("DP-2", false, 0);
+        color_output["color"] = json!({
+            "mode": "bt2100-pq",
+            "effective_wire_bpc": "Bpc10",
+            "buffer_bpc": 16,
+            "dither_mode": "shader-blue-noise",
+            "luminance_factor": 0.0203
+        });
+        let mut brightness_output = output("DP-3", false, 0);
+        brightness_output["color"] = color_output["color"].clone();
+        brightness_output["color"]["brightness"] = json!(0.75);
+        let mut state = state(
+            json!([{"id": 0, "number": 1}]),
+            vec![output("DP-1", true, 0), color_output, brightness_output],
+            vec![],
+        )?;
+
+        // -- Exec
+        let colors = state.take_colors();
+
+        // -- Check
+        assert_eq!(colors.len(), 2);
+        let color = colors.get("DP-2").ok_or("Should have DP-2 telemetry")?;
+        assert_eq!(
+            color.mode,
+            crate::services::rcomp_color::ColorMode::Bt2100Pq
+        );
+        assert_eq!(color.brightness, None);
+        let color = colors.get("DP-3").ok_or("Should have DP-3 telemetry")?;
+        assert_eq!(color.brightness, Some(0.75));
+        assert!(state.take_colors().is_empty());
+        assert_eq!(state.snapshot()?.monitors.len(), 3);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_preserve_focus_history_promotes_focus() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut previous =
+            focus_snapshot(&[("closed", true), ("second", false), ("third", false)])?;
+        previous.clients[1].focus_history_id = Some(1);
+        previous.clients[2].focus_history_id = Some(2);
+        let mut next = focus_snapshot(&[
+            ("third", false),
+            ("fresh", true),
+            ("unseen", false),
+            ("second", false),
+        ])?;
+
+        // -- Exec
+        preserve_focus_history(&previous, &mut next);
+
+        // -- Check
+        assert_eq!(ranks(&next), [Some(2), Some(0), None, Some(1)]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_preserve_focus_history_keeps_ranks_without_focus() -> Result<()>
+    {
+        // -- Setup & Fixtures
+        let mut previous = focus_snapshot(&[("first", true), ("second", false)])?;
+        previous.clients[1].focus_history_id = Some(1);
+        let mut next = focus_snapshot(&[("second", false), ("first", false), ("unseen", false)])?;
+
+        // -- Exec
+        preserve_focus_history(&previous, &mut next);
+
+        // -- Check
+        assert_eq!(ranks(&next), [Some(1), Some(0), None]);
+        Ok(())
+    }
+
+    // -- Test Support
+    fn output(name: &str, focused: bool, workspace: u64) -> Value {
+        json!({
+            "name": name, "focused": focused, "workspace": workspace,
+            "x": 0, "y": 0, "width": 1920, "height": 1080, "scale_120": 120
+        })
+    }
+
+    fn snapshot(workspaces: Value, outputs: Vec<Value>, windows: Vec<Value>) -> Result<Snapshot> {
+        state(workspaces, outputs, windows)?.snapshot()
+    }
+
+    fn state(workspaces: Value, outputs: Vec<Value>, windows: Vec<Value>) -> Result<State> {
+        Ok(serde_json::from_value(json!({
+            "version": 1,
+            "generation": "test",
+            "workspaces": workspaces,
+            "outputs": outputs,
+            "windows": windows,
+            "keyboard_layouts": []
+        }))?)
+    }
+
+    fn focus_snapshot(windows: &[(&str, bool)]) -> Result<Snapshot> {
+        let windows = windows
+            .iter()
+            .map(|(id, focused)| {
+                json!({
+                    "id": id, "focused": focused, "workspace": 0,
+                    "app_id": "test", "title": id
+                })
+            })
+            .collect();
+        snapshot(
+            json!([{"id": 0, "number": 1}]),
+            vec![output("DP-1", true, 0)],
+            windows,
+        )
+    }
+
+    fn ranks(snapshot: &Snapshot) -> Vec<Option<u32>> {
+        snapshot
+            .clients
+            .iter()
+            .map(|client| client.focus_history_id)
+            .collect()
+    }
+}
+
+// endregion: --- Tests

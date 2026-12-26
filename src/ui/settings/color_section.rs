@@ -5,55 +5,77 @@ use std::rc::Rc;
 use gpui::{ClickEvent, IntoElement, Role, Window, div, prelude::*, px};
 
 use crate::services::rcomp_color::{
-    ColorMode, ColorTelemetry, MonitorColorConfig, NIGHT_LIGHT_MAX_KELVIN, NIGHT_LIGHT_MIN_KELVIN,
-    PEAK_MAX_NITS, PEAK_MIN_NITS, SDR_WHITE_MAX_NITS, SDR_WHITE_MIN_NITS, ToneMapMode,
+    ColorIpcCommand, ColorMode, ColorTelemetry, EdidCapabilities, MonitorColorConfig,
+    NIGHT_LIGHT_MAX_KELVIN, NIGHT_LIGHT_MIN_KELVIN, PEAK_MAX_NITS, PEAK_MIN_NITS,
+    SDR_WHITE_MAX_NITS, SDR_WHITE_MIN_NITS, ToneMapMode,
 };
 use crate::theme::{Tokens, controls, materials, row::Row, toggle};
 
-type Action = Box<dyn Fn(&mut Window, &mut gpui::App)>;
-type ValueAction<T> = Box<dyn Fn(T, &mut Window, &mut gpui::App)>;
+type ValueAction<T> = Rc<dyn Fn(T, &mut Window, &mut gpui::App)>;
 
-/// Callback hooks for mutating the active connector's color config.
-pub(super) struct ColorActions {
-    pub on_mode: ValueAction<ColorMode>,
-    pub on_sdr_white_delta: ValueAction<f32>,
-    pub on_peak_override_toggle: Action,
-    pub on_peak_delta: ValueAction<f32>,
-    pub on_tone_map: ValueAction<ToneMapMode>,
-    pub on_night_light_delta: ValueAction<i32>,
-    pub on_auto_hdr_toggle: Action,
-    pub on_edid_compare_toggle: Action,
+#[derive(Clone, Copy)]
+pub(super) enum ColorEdit {
+    Mode(ColorMode),
+    SdrWhiteDelta(f32),
+    SetPeakOverride,
+    PeakDelta(f32),
+    ToneMap(ToneMapMode),
+    WhitePointDelta(i32),
+    ToggleAutoHdr,
+    ToggleEdidCompare,
 }
 
-/// Render per-monitor HDR, tone-mapping, night-light, A/B compare, and telemetry controls.
+impl ColorEdit {
+    pub(super) fn command(
+        self,
+        config: &MonitorColorConfig,
+        edid: &EdidCapabilities,
+    ) -> Option<ColorIpcCommand> {
+        if config.use_edid_defaults && !matches!(self, Self::ToggleEdidCompare) {
+            return None;
+        }
+        let mut next = config.clone();
+        match self {
+            Self::Mode(mode) => next.mode = mode,
+            Self::SdrWhiteDelta(delta) => next.sdr_white_in_hdr_nits += delta,
+            Self::SetPeakOverride => {
+                if next.peak_luminance_nits.is_some() {
+                    return None;
+                }
+                next.peak_luminance_nits = Some(edid.effective_peak_nits());
+            }
+            Self::PeakDelta(delta) => *next.peak_luminance_nits.as_mut()? += delta,
+            Self::ToneMap(tone) => next.tone_map = tone,
+            Self::ToggleAutoHdr => next.auto_hdr.enabled = !next.auto_hdr.enabled,
+            Self::ToggleEdidCompare => next.use_edid_defaults = !next.use_edid_defaults,
+            Self::WhitePointDelta(delta) => {
+                let kelvin = config
+                    .night_light_kelvin
+                    .saturating_add_signed(delta)
+                    .clamp(NIGHT_LIGHT_MIN_KELVIN, NIGHT_LIGHT_MAX_KELVIN);
+                return (kelvin != config.night_light_kelvin).then(|| {
+                    crate::services::night_light::rcomp_command(&config.connector, kelvin)
+                });
+            }
+        }
+        next.validate_and_clamp();
+        (next != *config).then(|| ColorIpcCommand::SetColor(next.set_color_payload()))
+    }
+}
+
 pub(super) fn render(
     config: &MonitorColorConfig,
     telemetry: &ColorTelemetry,
-    warnings: &[String],
     tokens: &Tokens,
-    actions: ColorActions,
-) -> impl IntoElement {
+    pending: bool,
+    on_edit: impl Fn(ColorEdit, &mut Window, &mut gpui::App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
     let (_, ink, secondary) = materials::frost_palette(tokens);
-    let danger = materials::to_rgba(tokens.colors.danger);
+    let danger = materials::frost_palette(&tokens.for_failure()).1;
     let edid_peak = telemetry.edid.effective_peak_nits();
     let effective_peak = config.effective_peak_nits(&telemetry.edid);
-
-    let ColorActions {
-        on_mode,
-        on_sdr_white_delta,
-        on_peak_override_toggle,
-        on_peak_delta,
-        on_tone_map,
-        on_night_light_delta,
-        on_auto_hdr_toggle,
-        on_edid_compare_toggle,
-    } = actions;
-
-    let on_mode = std::rc::Rc::new(on_mode);
-    let on_sdr_white_delta = std::rc::Rc::new(on_sdr_white_delta);
-    let on_peak_delta = std::rc::Rc::new(on_peak_delta);
-    let on_tone_map = std::rc::Rc::new(on_tone_map);
-    let on_night_light_delta = std::rc::Rc::new(on_night_light_delta);
+    let on_edit: ValueAction<ColorEdit> = Rc::new(on_edit);
+    let disabled = pending || config.use_edid_defaults;
 
     let mut mode_buttons = div()
         .id("rcomp-color-mode")
@@ -64,12 +86,13 @@ pub(super) fn render(
         .gap_1();
     for mode in ColorMode::SELECTABLE {
         let selected = config.mode == mode;
-        let handler = std::rc::Rc::clone(&on_mode);
+        let handler = Rc::clone(&on_edit);
         mode_buttons = mode_buttons.child(choice_chip(
             format!("color-mode-{}", mode.label()),
             mode.label().to_owned(),
             selected,
-            move |_, window, cx| handler(mode, window, cx),
+            disabled,
+            move |_, window, cx| handler(ColorEdit::Mode(mode), window, cx),
             tokens,
         ));
     }
@@ -83,20 +106,20 @@ pub(super) fn render(
         .gap_1();
     for tone in ToneMapMode::ALL {
         let selected = config.tone_map == tone;
-        let handler = std::rc::Rc::clone(&on_tone_map);
+        let handler = Rc::clone(&on_edit);
         tone_buttons = tone_buttons.child(choice_chip(
             format!("tone-map-{}", tone.label()),
             tone.label().to_owned(),
             selected,
-            move |_, window, cx| handler(tone, window, cx),
+            disabled,
+            move |_, window, cx| handler(ColorEdit::ToneMap(tone), window, cx),
             tokens,
         ));
     }
 
-    let peak_label = match config.peak_luminance_nits {
-        Some(override_nits) => format!("Override ({override_nits:.0} nits)"),
-        None => format!("Auto (EDID · {edid_peak:.0} nits)"),
-    };
+    let on_peak_override = Rc::clone(&on_edit);
+    let on_auto_hdr = Rc::clone(&on_edit);
+    let on_edid_compare = Rc::clone(&on_edit);
 
     let mut root = div()
         .id("rcomp-color-section")
@@ -122,33 +145,36 @@ pub(super) fn render(
                 "SDR white in HDR · {:.0} nits ({SDR_WHITE_MIN_NITS:.0}–{SDR_WHITE_MAX_NITS:.0})",
                 config.sdr_white_in_hdr_nits
             ),
-            std::rc::Rc::clone(&on_sdr_white_delta),
-            -20.0,
-            20.0,
-            tokens,
-        ))
-        .child(controls::projective_press(
-            toggle::row(
-                "toggle-peak-override",
-                format!("Explicit peak luminance override · {peak_label}"),
-                config.peak_luminance_nits.is_some(),
-                tokens,
-            )
-            .on_click(move |_, window, cx| on_peak_override_toggle(window, cx)),
+            Rc::clone(&on_edit),
+            ColorEdit::SdrWhiteDelta(-20.0),
+            ColorEdit::SdrWhiteDelta(20.0),
+            disabled,
             tokens,
         ));
 
-    if config.peak_luminance_nits.is_some() {
+    if let Some(peak) = config.peak_luminance_nits {
         root = root.child(stepper_row(
             "peak-nits",
             format!(
-                "Peak luminance · {effective_peak:.0} nits ({PEAK_MIN_NITS:.0}–{PEAK_MAX_NITS:.0})"
+                "Peak luminance override · {peak:.0} nits ({PEAK_MIN_NITS:.0}–{PEAK_MAX_NITS:.0})"
             ),
-            on_peak_delta,
-            -100.0,
-            100.0,
+            Rc::clone(&on_edit),
+            ColorEdit::PeakDelta(-100.0),
+            ColorEdit::PeakDelta(100.0),
+            disabled,
             tokens,
         ));
+    } else {
+        root = root.child(
+            Row::new("set-peak-override", "Set peak luminance override")
+                .role(Role::Button)
+                .full_width(false)
+                .disabled(disabled)
+                .on_click(move |_, window, cx| {
+                    on_peak_override(ColorEdit::SetPeakOverride, window, cx);
+                })
+                .build(tokens),
+        );
     }
 
     root = root
@@ -159,15 +185,16 @@ pub(super) fn render(
                 .child("Tone mapping"),
         )
         .child(tone_buttons)
-        .child(stepper_row_i32(
+        .child(stepper_row(
             "night-light-kelvin",
             format!(
-                "White point · {} K ({NIGHT_LIGHT_MIN_KELVIN}–{NIGHT_LIGHT_MAX_KELVIN})",
+                "Night Light · {} K ({NIGHT_LIGHT_MIN_KELVIN}–{NIGHT_LIGHT_MAX_KELVIN})",
                 config.night_light_kelvin
             ),
-            on_night_light_delta,
-            -250,
-            250,
+            on_edit,
+            ColorEdit::WhitePointDelta(-250),
+            ColorEdit::WhitePointDelta(250),
+            disabled,
             tokens,
         ))
         .child(controls::projective_press(
@@ -180,7 +207,12 @@ pub(super) fn render(
                 config.auto_hdr.enabled,
                 tokens,
             )
-            .on_click(move |_, window, cx| on_auto_hdr_toggle(window, cx)),
+            .when(!disabled, |control| {
+                control.on_click(move |_, window, cx| {
+                    on_auto_hdr(ColorEdit::ToggleAutoHdr, window, cx);
+                })
+            })
+            .when(disabled, |control| control.aria_disabled(true)),
             tokens,
         ))
         .child(controls::projective_press(
@@ -190,18 +222,14 @@ pub(super) fn render(
                 config.use_edid_defaults,
                 tokens,
             )
-            .on_click(move |_, window, cx| on_edid_compare_toggle(window, cx)),
+            .when(!pending, |control| {
+                control.on_click(move |_, window, cx| {
+                    on_edid_compare(ColorEdit::ToggleEdidCompare, window, cx);
+                })
+            })
+            .when(pending, |control| control.aria_disabled(true)),
             tokens,
         ));
-
-    for warning in warnings {
-        root = root.child(
-            div()
-                .text_color(danger)
-                .text_size(px(13.))
-                .child(warning.clone()),
-        );
-    }
 
     if let Some(reason) = telemetry.fallback_reason {
         root = root.child(
@@ -303,6 +331,7 @@ fn choice_chip(
     id: String,
     label: String,
     selected: bool,
+    disabled: bool,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
@@ -311,6 +340,7 @@ fn choice_chip(
         .aria_label(label)
         .aria_toggled(selected)
         .selected(selected)
+        .disabled(disabled)
         .full_width(false)
         .on_click(on_click)
         .build(tokens)
@@ -319,14 +349,14 @@ fn choice_chip(
 fn stepper_row(
     id_prefix: &str,
     label: String,
-    handler: Rc<ValueAction<f32>>,
-    minus: f32,
-    plus: f32,
+    handler: ValueAction<ColorEdit>,
+    minus: ColorEdit,
+    plus: ColorEdit,
+    pending: bool,
     tokens: &Tokens,
 ) -> impl IntoElement {
     let (_, _, secondary) = materials::frost_palette(tokens);
-    let dec = std::rc::Rc::clone(&handler);
-    let inc = handler;
+    let dec = Rc::clone(&handler);
     div()
         .flex()
         .items_center()
@@ -337,57 +367,77 @@ fn stepper_row(
             div()
                 .flex()
                 .gap_1()
-                .child(choice_chip(
-                    format!("{id_prefix}-dec"),
-                    "−".to_owned(),
-                    false,
-                    move |_, window, cx| dec(minus, window, cx),
-                    tokens,
-                ))
-                .child(choice_chip(
-                    format!("{id_prefix}-inc"),
-                    "+".to_owned(),
-                    false,
-                    move |_, window, cx| inc(plus, window, cx),
-                    tokens,
-                )),
+                .child(
+                    Row::new(format!("{id_prefix}-dec"), "−")
+                        .role(Role::Button)
+                        .aria_label(format!("Decrease {id_prefix}"))
+                        .full_width(false)
+                        .disabled(pending)
+                        .on_click(move |_, window, cx| dec(minus, window, cx))
+                        .build(tokens),
+                )
+                .child(
+                    Row::new(format!("{id_prefix}-inc"), "+")
+                        .role(Role::Button)
+                        .aria_label(format!("Increase {id_prefix}"))
+                        .full_width(false)
+                        .disabled(pending)
+                        .on_click(move |_, window, cx| handler(plus, window, cx))
+                        .build(tokens),
+                ),
         )
 }
 
-fn stepper_row_i32(
-    id_prefix: &str,
-    label: String,
-    handler: Rc<ValueAction<i32>>,
-    minus: i32,
-    plus: i32,
-    tokens: &Tokens,
-) -> impl IntoElement {
-    let (_, _, secondary) = materials::frost_palette(tokens);
-    let dec = std::rc::Rc::clone(&handler);
-    let inc = handler;
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_2()
-        .child(div().text_color(secondary).text_size(px(13.)).child(label))
-        .child(
-            div()
-                .flex()
-                .gap_1()
-                .child(choice_chip(
-                    format!("{id_prefix}-dec"),
-                    "−".to_owned(),
-                    false,
-                    move |_, window, cx| dec(minus, window, cx),
-                    tokens,
-                ))
-                .child(choice_chip(
-                    format!("{id_prefix}-inc"),
-                    "+".to_owned(),
-                    false,
-                    move |_, window, cx| inc(plus, window, cx),
-                    tokens,
-                )),
-        )
+// region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
+
+    #[test]
+    fn test_ui_settings_color_section_command_preserves_overrides_in_compare_mode() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut config = MonitorColorConfig::for_connector("DP-1");
+        config.use_edid_defaults = true;
+        config.peak_luminance_nits = Some(1600.0);
+        let edid = EdidCapabilities::default();
+
+        // -- Exec
+        let peak = ColorEdit::PeakDelta(-100.0).command(&config, &edid);
+        let compare = ColorEdit::ToggleEdidCompare.command(&config, &edid);
+
+        // -- Check
+        assert!(peak.is_none());
+        let Some(ColorIpcCommand::SetColor(payload)) = compare else {
+            return Err("Should send a color edit to leave EDID compare mode".into());
+        };
+        assert_eq!(payload.use_edid_defaults, Some(false));
+        assert_eq!(payload.peak_nits, Some(1600.0));
+        assert!(config.use_edid_defaults);
+        Ok(())
+    }
+
+    #[test]
+    fn test_ui_settings_color_section_command_changes_only_white_point() -> Result<()> {
+        // -- Setup & Fixtures
+        let config = MonitorColorConfig::for_connector("DP-2");
+
+        // -- Exec
+        let command =
+            ColorEdit::WhitePointDelta(i32::MIN).command(&config, &EdidCapabilities::default());
+
+        // -- Check
+        let Some(ColorIpcCommand::SetColor(payload)) = command else {
+            return Err("Should send a white point edit".into());
+        };
+        assert_eq!(payload.connector, "DP-2");
+        assert_eq!(payload.night_light_kelvin, Some(NIGHT_LIGHT_MIN_KELVIN));
+        assert_eq!(payload.mode, None);
+        assert_eq!(payload.peak_nits, None);
+        Ok(())
+    }
 }
+
+// endregion: --- Tests

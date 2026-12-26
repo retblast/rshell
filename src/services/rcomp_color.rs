@@ -5,13 +5,11 @@
 //! and clamp per-connector settings, and build live `set_color` / `reload_color`
 //! IPC requests without restarting outputs.
 
-use std::fmt;
-#[cfg(test)]
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{collections::BTreeMap, fmt, io::ErrorKind, path::PathBuf};
 
+use log::warn;
 use serde::{Deserialize, Serialize};
 
-#[cfg(test)]
 use crate::{Error, Result};
 
 /// Minimum SDR white level in HDR mode (nits).
@@ -57,7 +55,6 @@ impl ColorMode {
     ];
 
     /// Whether this mode drives an HDR transfer function (PQ or HLG).
-    #[cfg(test)]
     pub const fn is_hdr(self) -> bool {
         matches!(self, Self::Bt2100Pq | Self::Bt2100Hlg)
     }
@@ -248,6 +245,11 @@ pub struct ColorTelemetry {
     pub buffer_bpc: u8,
     pub dither_mode: DitherMode,
     pub luminance_factor: f32,
+
+    /// Normalized brightness, when the compositor reports it.
+    #[serde(default)]
+    pub brightness: Option<f32>,
+
     #[serde(default)]
     pub use_edid_defaults: bool,
     #[serde(default)]
@@ -267,6 +269,9 @@ pub struct ColorTelemetry {
     #[serde(default)]
     pub rollbacks: u64,
 }
+
+/// Saved settings and live telemetry by connector.
+pub type OutputColors = BTreeMap<String, (MonitorColorConfig, ColorTelemetry)>;
 
 /// Optional wrapper for decoding `outputs[].color` without failing on older rcomp builds.
 #[cfg(test)]
@@ -328,7 +333,6 @@ fn default_night_light() -> u32 {
 
 impl MonitorColorConfig {
     /// Build a default SDR configuration for the given connector name.
-    #[cfg(test)]
     pub fn for_connector(connector: impl Into<String>) -> Self {
         Self {
             connector: connector.into(),
@@ -393,7 +397,6 @@ impl MonitorColorConfig {
     }
 
     /// Build a live `set_color` IPC payload matching rcomp's `Command::SetColor`.
-    #[cfg(test)]
     pub fn set_color_payload(&self) -> SetColorPayload {
         SetColorPayload {
             connector: self.connector.clone(),
@@ -404,6 +407,25 @@ impl MonitorColorConfig {
             night_light_kelvin: Some(self.night_light_kelvin),
             auto_hdr_enabled: Some(self.auto_hdr.enabled),
             use_edid_defaults: Some(self.use_edid_defaults),
+        }
+    }
+
+    /// Build a live payload that updates only the SDR white level.
+    pub fn set_sdr_white_payload(connector: &str, nits: f32) -> SetColorPayload {
+        let nits = if nits.is_nan() {
+            SDR_WHITE_DEFAULT_NITS
+        } else {
+            nits.clamp(SDR_WHITE_MIN_NITS, SDR_WHITE_MAX_NITS)
+        };
+        SetColorPayload {
+            connector: connector.to_owned(),
+            mode: None,
+            sdr_white_nits: Some(nits),
+            peak_nits: None,
+            tone_map: None,
+            night_light_kelvin: None,
+            auto_hdr_enabled: None,
+            use_edid_defaults: None,
         }
     }
 
@@ -426,7 +448,6 @@ impl MonitorColorConfig {
     }
 
     /// Build a live night-light temperature payload for rcomp white-point adaptation.
-    #[cfg(test)]
     pub fn set_night_light_payload(connector: impl Into<String>, kelvin: u32) -> SetColorPayload {
         SetColorPayload {
             connector: connector.into(),
@@ -442,7 +463,6 @@ impl MonitorColorConfig {
 }
 
 /// Wire payload for rcomp's `set_color` IPC command.
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SetColorPayload {
     pub connector: String,
@@ -474,7 +494,6 @@ pub struct ColorIpcRequest {
 }
 
 /// Supported live color commands on the rcomp IPC socket.
-#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorIpcCommand {
@@ -483,16 +502,42 @@ pub enum ColorIpcCommand {
 }
 
 /// Persisted store backing `$XDG_CONFIG_HOME/rcomp/color.json`.
-#[cfg(test)]
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ColorConfigStore {
     pub monitors: BTreeMap<String, MonitorColorConfig>,
 }
 
-#[cfg(test)]
 impl ColorConfigStore {
+    /// Read the compositor's saved settings. A missing file means no saved settings.
+    pub async fn load() -> Result<Self> {
+        let path = Self::default_path();
+        match async_fs::read(&path).await {
+            Ok(bytes) => Self::from_json(&bytes),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(Error::custom(format!(
+                "Could not read color config {}: {error}",
+                path.display()
+            ))),
+        }
+    }
+
+    /// Prefer saved settings so a live fallback does not replace user preferences.
+    pub fn config_for(&self, connector: &str, telemetry: &ColorTelemetry) -> MonitorColorConfig {
+        let mut config = self.monitors.get(connector).cloned().unwrap_or_else(|| {
+            let mut config = MonitorColorConfig::for_connector(connector);
+            config.mode = telemetry.mode;
+            config.use_edid_defaults = telemetry.use_edid_defaults;
+            config
+        });
+        connector.clone_into(&mut config.connector);
+        for warning in config.validate_and_clamp() {
+            warn!("Color config {connector}: {warning}");
+        }
+        config
+    }
+
     /// Resolve `$XDG_CONFIG_HOME/rcomp/color.json` (falling back to `~/.config`).
-    pub fn default_path() -> PathBuf {
+    fn default_path() -> PathBuf {
         let base = std::env::var_os("XDG_CONFIG_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
@@ -501,13 +546,14 @@ impl ColorConfigStore {
     }
 
     /// Parse a serialized `color.json` document into a config store.
-    pub fn from_json(bytes: &[u8]) -> Result<Self> {
+    fn from_json(bytes: &[u8]) -> Result<Self> {
         serde_json::from_slice(bytes)
             .map_err(|error| Error::custom(format!("Invalid color config JSON: {error}")))
     }
 
     /// Serialize the config store as pretty-printed JSON.
-    pub fn to_json_pretty(&self) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    fn to_json_pretty(&self) -> Result<Vec<u8>> {
         serde_json::to_vec_pretty(self)
             .map_err(|error| Error::custom(format!("Failed to serialize color config: {error}")))
     }
@@ -692,7 +738,10 @@ mod tests {
         // -- Check
         assert_eq!(set_json["set_color"]["connector"], "HDMI-A-1");
         assert_eq!(set_json["set_color"]["use_edid_defaults"], true);
-        assert_eq!(reload_json["reload_color"], serde_json::Value::Null);
+        assert_eq!(
+            reload_json.get("reload_color"),
+            Some(&serde_json::Value::Null)
+        );
         Ok(())
     }
 
@@ -718,6 +767,31 @@ mod tests {
     }
 
     #[test]
+    fn test_services_rcomp_color_set_sdr_white_payload_clamps_and_omits_other_fields() -> Result<()>
+    {
+        // -- Setup & Fixtures
+        let levels = [
+            (40.0, SDR_WHITE_MIN_NITS),
+            (200.0, 200.0),
+            (600.0, SDR_WHITE_MAX_NITS),
+            (f32::NAN, SDR_WHITE_DEFAULT_NITS),
+        ];
+
+        for (requested, expected) in levels {
+            // -- Exec
+            let payload = MonitorColorConfig::set_sdr_white_payload("DP-1", requested);
+            let json = serde_json::to_value(payload)?;
+
+            // -- Check
+            assert_eq!(
+                json,
+                serde_json::json!({"connector": "DP-1", "sdr_white_nits": expected})
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn test_services_rcomp_color_store_round_trip() -> Result<()> {
         // -- Setup
         let mut store = ColorConfigStore::default();
@@ -733,6 +807,30 @@ mod tests {
         // -- Check
         assert_eq!(loaded.monitors.get("DP-2"), Some(&config));
         assert!(ColorConfigStore::default_path().ends_with("rcomp/color.json"));
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_color_config_for_prefers_saved_settings() -> Result<()> {
+        // -- Setup
+        let store = ColorConfigStore::from_json(
+            br#"{"monitors":{"DP-1":{"connector":"DP-9","mode":"bt2100-pq","sdr_white_in_hdr_nits":900}}}"#,
+        )?;
+        let telemetry = serde_json::from_str(
+            r#"{"mode":"sdr-native","effective_wire_bpc":"Bpc8","buffer_bpc":8,"dither_mode":"none","luminance_factor":1.0}"#,
+        )?;
+
+        // -- Exec
+        let saved = store.config_for("DP-1", &telemetry);
+        let fallback = store.config_for("DP-2", &telemetry);
+
+        // -- Check
+        assert_eq!(saved.connector, "DP-1");
+        assert_eq!(saved.mode, ColorMode::Bt2100Pq);
+        assert_eq!(saved.sdr_white_in_hdr_nits, SDR_WHITE_MAX_NITS);
+        assert_eq!(fallback.connector, "DP-2");
+        assert_eq!(fallback.mode, telemetry.mode);
+        assert_eq!(fallback.sdr_white_in_hdr_nits, SDR_WHITE_DEFAULT_NITS);
         Ok(())
     }
 }

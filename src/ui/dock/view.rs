@@ -48,8 +48,12 @@ impl EdgeReveal {
         };
     }
 
+    pub(in crate::ui) fn due(&self, now: Instant) -> bool {
+        self.deadline.is_some_and(|deadline| now >= deadline)
+    }
+
     fn surface(&mut self, now: Instant, timing: &DockMotion) -> Surface {
-        if self.deadline.is_some_and(|deadline| now >= deadline) {
+        if self.due(now) {
             self.revealed = !self.revealed;
             self.deadline = self.revealed.then_some(now + timing.enter_timeout);
         }
