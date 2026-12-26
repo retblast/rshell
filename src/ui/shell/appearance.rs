@@ -115,7 +115,10 @@ impl ShellApp {
         overlay_split: bool,
     ) {
         if self.material_manager {
-            crate::theme::compositor::configure_window(window, tokens, overlay_split);
+            // Avoid enabling the subsurface overlay split under rcomp, which
+            // does not currently expose wl_subcompositor to clients.
+            let is_rcomp = std::env::var_os("XDG_CURRENT_DESKTOP").is_some_and(|v| v == "rcomp");
+            crate::theme::compositor::configure_window(window, tokens, overlay_split && !is_rcomp);
         } else {
             window.set_background_appearance(materials::glass_window_background(tokens));
         }
