@@ -611,6 +611,25 @@ mod tests {
     }
 
     #[test]
+    fn test_ui_shell_backdrop_fade_shown_stays_settled_after_duration() -> Result<()> {
+        // surface_tokens requests another frame only while shown reports moving;
+        // past the duration it must stay settled so an idle bar does not redraw forever.
+        let tokens = Tokens::default();
+        let now = Instant::now();
+        let fade = Fade {
+            from: Backdrop::solid(Color::white()),
+            to: Backdrop::default(),
+            started: now - Duration::from_secs(10),
+        };
+        for _ in 0..3 {
+            let (shown, moving) = fade.shown(now, &tokens);
+            assert_eq!(shown, Backdrop::default());
+            assert!(!moving);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn test_ui_shell_backdrop_fade_shown_reduced_motion_is_the_short_crossfade() -> Result<()> {
         // -- Setup & Fixtures
         let tokens = Tokens::new(

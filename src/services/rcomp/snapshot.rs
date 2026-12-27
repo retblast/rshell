@@ -1,5 +1,7 @@
 //! Decode RComp v1 snapshots at the compositor boundary.
-use crate::services::hyprland::{Client, KeyboardLayout, Monitor, Snapshot, Workspace};
+use crate::services::hyprland::{
+    Client, KeyboardLayout, LayerSurface, Monitor, Snapshot, WindowRect, Workspace,
+};
 use crate::services::rcomp_color::ColorTelemetry;
 use crate::{Error, Result};
 use serde::Deserialize;
@@ -16,6 +18,23 @@ pub(super) struct State {
     keyboard_layouts: Vec<String>,
 }
 
+#[derive(Deserialize, Default)]
+struct Rect {
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+}
+
+#[derive(Deserialize)]
+struct LayerGeometry {
+    namespace: String,
+    #[serde(default)]
+    layer: String,
+    #[serde(default)]
+    rect: Option<Rect>,
+}
+
 #[derive(Deserialize)]
 struct Output {
     name: String,
@@ -26,6 +45,12 @@ struct Output {
     height: u32,
     scale_120: u32,
     workspace: u64,
+
+    #[serde(default)]
+    underlying_workspace: Option<u64>,
+
+    #[serde(default)]
+    layers: Vec<LayerGeometry>,
 
     #[serde(default)]
     color: Option<ColorTelemetry>,
@@ -50,6 +75,9 @@ struct Window {
 
     #[serde(default)]
     output: Option<String>,
+
+    #[serde(default)]
+    rect: Option<Rect>,
 }
 
 // RComp starts at zero. The shell reserves zero for an unknown workspace.
@@ -97,7 +125,7 @@ impl State {
             }
             snapshot.monitors.push(Monitor {
                 id: index as i64,
-                name: output.name,
+                name: output.name.clone(),
                 focused: output.focused,
                 x: output.x,
                 y: output.y,
@@ -106,7 +134,27 @@ impl State {
                 scale,
                 active_workspace: Some(workspace),
                 gaming_open: false,
+                underlying_workspace: output.underlying_workspace.map(identity).transpose()?,
             });
+            if !output.layers.is_empty() {
+                snapshot.layer_surfaces.push((
+                    output.name.clone(),
+                    output
+                        .layers
+                        .into_iter()
+                        .map(|layer| LayerSurface {
+                            namespace: layer.namespace,
+                            layer: layer.layer,
+                            rect: layer.rect.map(|rect| WindowRect {
+                                x: rect.x,
+                                y: rect.y,
+                                w: rect.w,
+                                h: rect.h,
+                            }),
+                        })
+                        .collect(),
+                ));
+            }
         }
         for window in self.windows {
             let workspace = Some(identity(window.workspace)?);
@@ -127,6 +175,12 @@ impl State {
                     })
                     .map(|m| m.id),
                 focus_history_id: window.focused.then_some(0),
+                rect: window.rect.map(|rect| WindowRect {
+                    x: rect.x,
+                    y: rect.y,
+                    w: rect.w,
+                    h: rect.h,
+                }),
             });
         }
         snapshot.keyboard_layout = self.keyboard_layout.map(|layout| KeyboardLayout {
@@ -322,6 +376,65 @@ mod tests {
 
         // -- Check
         assert_eq!(ranks(&next), [Some(1), Some(0), None]);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_optional_geometry_fields_present() -> Result<()> {
+        let mut out = output("DP-1", true, 5);
+        out["underlying_workspace"] = json!(2);
+        out["layers"] = json!([
+            {"namespace": "rshell.bar", "layer": "top", "rect": {"x": 0, "y": 0, "w": 1920, "h": 32}},
+            {"namespace": "rshell.wallpaper", "layer": "background"}
+        ]);
+        let windows = vec![
+            json!({"id": "w1", "focused": true, "workspace": 5, "app_id": "test", "title": "w1", "rect": {"x": 10, "y": 20, "w": 640, "h": 480}} ),
+        ];
+        let snapshot = snapshot(
+            json!([{"id": 2, "number": 3}, {"id": 5, "number": 6}]),
+            vec![out],
+            windows,
+        )?;
+        assert_eq!(snapshot.monitors[0].active_workspace, Some(6));
+        assert_eq!(snapshot.monitors[0].underlying_workspace, Some(3));
+        assert_eq!(snapshot.layer_surfaces.len(), 1);
+        assert_eq!(snapshot.layer_surfaces[0].0, "DP-1");
+        assert_eq!(snapshot.layer_surfaces[0].1.len(), 2);
+        assert_eq!(snapshot.layer_surfaces[0].1[0].namespace, "rshell.bar");
+        assert_eq!(
+            snapshot.layer_surfaces[0].1[0].rect,
+            Some(WindowRect {
+                x: 0,
+                y: 0,
+                w: 1920,
+                h: 32
+            })
+        );
+        assert_eq!(snapshot.layer_surfaces[0].1[1].rect, None);
+        assert_eq!(
+            snapshot.clients[0].rect,
+            Some(WindowRect {
+                x: 10,
+                y: 20,
+                w: 640,
+                h: 480
+            })
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_optional_geometry_fields_absent() -> Result<()> {
+        let snapshot = snapshot(
+            json!([{"id": 0, "number": 1}]),
+            vec![output("DP-1", true, 0)],
+            vec![
+                json!({"id": "w1", "focused": true, "workspace": 0, "app_id": "test", "title": "w1"}),
+            ],
+        )?;
+        assert_eq!(snapshot.monitors[0].underlying_workspace, None);
+        assert!(snapshot.layer_surfaces.is_empty());
+        assert_eq!(snapshot.clients[0].rect, None);
         Ok(())
     }
 

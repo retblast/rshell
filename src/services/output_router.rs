@@ -377,6 +377,7 @@ mod tests {
             scale,
             active_workspace: None,
             gaming_open: false,
+            underlying_workspace: None,
         }
     }
 

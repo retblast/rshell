@@ -497,6 +497,7 @@ mod tests {
             scale: 2.0,
             active_workspace: Some(2),
             gaming_open: false,
+            underlying_workspace: None,
         }];
 
         // -- Exec
@@ -1086,6 +1087,7 @@ mod tests {
                 scale: 1.0,
                 active_workspace: Some(2),
                 gaming_open: false,
+                underlying_workspace: None,
             }],
             workspaces: vec![
                 SnapshotWorkspace {
@@ -1106,11 +1108,13 @@ mod tests {
                 workspace: Some(2),
                 monitor: Some(0),
                 focus_history_id: Some(0),
+                rect: None,
             }],
             active_workspace: Some(2),
             active_workspace_floating: false,
             focused_window: Some("0xabc123".to_owned()),
             keyboard_layout: None,
+            layer_surfaces: Vec::new(),
         }
     }
 }
