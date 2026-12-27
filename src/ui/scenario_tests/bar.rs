@@ -30,6 +30,7 @@ fn test_ui_bar_gaming_notice_only_follows_a_confirmed_open_after_startup(cx: &mu
             scale: 1.,
             active_workspace: Some(3),
             gaming_open: true,
+            underlying_workspace: None,
         };
         let update = |cx: &mut TestAppContext, update| {
             cx.update(|cx| shell.update(cx, |shell, cx| shell.handle_update(update, cx)));
@@ -120,6 +121,7 @@ fn test_ui_bar_gaming_close_returns_the_focus_to_the_output_that_held_it(cx: &mu
             scale: 1.,
             active_workspace: Some(3),
             gaming_open: true,
+            underlying_workspace: None,
         };
         let update = |cx: &mut TestAppContext, update| {
             cx.update(|cx| shell.update(cx, |shell, cx| shell.handle_update(update, cx)));

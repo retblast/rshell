@@ -402,7 +402,7 @@ impl MonitorColorConfig {
             connector: self.connector.clone(),
             mode: Some(self.mode),
             sdr_white_nits: Some(self.sdr_white_in_hdr_nits),
-            peak_nits: self.peak_luminance_nits,
+            peak_nits: Some(self.peak_luminance_nits),
             tone_map: Some(self.tone_map),
             night_light_kelvin: Some(self.night_light_kelvin),
             auto_hdr_enabled: Some(self.auto_hdr.enabled),
@@ -447,6 +447,21 @@ impl MonitorColorConfig {
         }
     }
 
+    /// Build a live payload that clears a saved peak override: `peak_nits` is
+    /// an explicit JSON `null`, not an omitted field, so rcomp clears it.
+    pub fn clear_peak_nits_payload(connector: impl Into<String>) -> SetColorPayload {
+        SetColorPayload {
+            connector: connector.into(),
+            mode: None,
+            sdr_white_nits: None,
+            peak_nits: Some(None),
+            tone_map: None,
+            night_light_kelvin: None,
+            auto_hdr_enabled: None,
+            use_edid_defaults: None,
+        }
+    }
+
     /// Build a live night-light temperature payload for rcomp white-point adaptation.
     pub fn set_night_light_payload(connector: impl Into<String>, kelvin: u32) -> SetColorPayload {
         SetColorPayload {
@@ -470,8 +485,9 @@ pub struct SetColorPayload {
     pub mode: Option<ColorMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sdr_white_nits: Option<f32>,
+    /// Tri-state: outer `None` omits the field; `Some(None)` sends an explicit JSON `null` to clear a saved override; `Some(Some(n))` sets it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub peak_nits: Option<f32>,
+    pub peak_nits: Option<Option<f32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tone_map: Option<ToneMapMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -761,7 +777,7 @@ mod tests {
         assert!(ColorMode::Bt2100Hlg.is_hdr());
         assert!(!ColorMode::SdrNative.is_hdr());
         assert_eq!(full.mode, Some(ColorMode::Bt2100Pq));
-        assert_eq!(full.peak_nits, Some(1200.0));
+        assert_eq!(full.peak_nits, Some(Some(1200.0)));
         assert_eq!(night.night_light_kelvin, Some(NIGHT_LIGHT_MIN_KELVIN));
         Ok(())
     }
@@ -788,6 +804,32 @@ mod tests {
                 serde_json::json!({"connector": "DP-1", "sdr_white_nits": expected})
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_color_peak_nits_null_clears_and_value_sets() -> Result<()> {
+        let mut config = MonitorColorConfig::for_connector("DP-1");
+        let cleared = serde_json::to_value(config.set_color_payload())?;
+        assert_eq!(cleared["peak_nits"], serde_json::Value::Null);
+        config.peak_luminance_nits = Some(1200.0);
+        let set = serde_json::to_value(config.set_color_payload())?;
+        assert_eq!(set["peak_nits"], serde_json::json!(1200.0));
+        let clear = serde_json::to_value(MonitorColorConfig::clear_peak_nits_payload("DP-1"))?;
+        assert_eq!(
+            clear,
+            serde_json::json!({"connector": "DP-1", "peak_nits": null})
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_color_peak_nits_omitted_for_unrelated_payloads() -> Result<()> {
+        let night =
+            serde_json::to_value(MonitorColorConfig::set_night_light_payload("DP-1", 3000))?;
+        assert!(night.get("peak_nits").is_none());
+        let sdr = serde_json::to_value(MonitorColorConfig::set_sdr_white_payload("DP-1", 200.0))?;
+        assert!(sdr.get("peak_nits").is_none());
         Ok(())
     }
 

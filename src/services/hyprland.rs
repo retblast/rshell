@@ -120,6 +120,17 @@ pub struct Monitor {
     /// The workspace below any active special workspace.
     pub active_workspace: Option<i64>,
     pub gaming_open: bool,
+    /// Numbered workspace beneath a special workspace on this output, when the compositor reports it separately (rcomp underlying_workspace).
+    pub underlying_workspace: Option<i64>,
+}
+
+/// Logical rectangle of a window, when the compositor reports it (rcomp windows[].rect).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowRect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
 }
 
 /// One workspace as reported by `j/workspaces`.
@@ -140,6 +151,7 @@ pub struct Client {
     pub workspace: Option<i64>,
     pub monitor: Option<i64>,
     pub focus_history_id: Option<u32>,
+    pub rect: Option<WindowRect>,
 }
 
 /// A complete compositor snapshot taken over the request socket.
@@ -152,6 +164,16 @@ pub struct Snapshot {
     pub active_workspace_floating: bool,
     pub focused_window: Option<String>,
     pub keyboard_layout: Option<KeyboardLayout>,
+    /// Layer surfaces per output, back-to-front, when reported (rcomp `outputs[].layers`).
+    pub layer_surfaces: Vec<(String, Vec<LayerSurface>)>,
+}
+
+/// One layer surface on an output, in the order the compositor reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LayerSurface {
+    pub namespace: String,
+    pub layer: String,
+    pub rect: Option<WindowRect>,
 }
 
 #[derive(Deserialize)]
@@ -547,6 +569,7 @@ impl Snapshot {
             active_workspace_floating: false,
             focused_window: valid_address(&raw_focused.address),
             keyboard_layout: fetch_keyboard_layout(paths).ok().flatten(),
+            layer_surfaces: Vec::new(),
         })
     }
 }
@@ -567,6 +590,7 @@ impl Monitor {
             scale: raw.scale,
             active_workspace: valid_workspace_id(raw.active_workspace.id),
             gaming_open: raw.special_workspace.name == "special:gaming",
+            underlying_workspace: None,
         })
     }
 }
@@ -594,6 +618,7 @@ impl Client {
             workspace: raw.workspace.and_then(|w| valid_workspace_id(w.id)),
             monitor: raw.monitor,
             focus_history_id: raw.focus_history_id.and_then(|id| u32::try_from(id).ok()),
+            rect: None,
         })
     }
 }
@@ -2575,6 +2600,7 @@ mod tests {
             active_workspace_floating: false,
             focused_window: valid_address(&focused.address),
             keyboard_layout: None,
+            layer_surfaces: Vec::new(),
         })
     }
 }

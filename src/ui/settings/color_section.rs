@@ -19,6 +19,7 @@ pub(super) enum ColorEdit {
     SdrWhiteDelta(f32),
     SetPeakOverride,
     PeakDelta(f32),
+    ClearPeakOverride,
     ToneMap(ToneMapMode),
     WhitePointDelta(i32),
     ToggleAutoHdr,
@@ -45,6 +46,12 @@ impl ColorEdit {
                 next.peak_luminance_nits = Some(edid.effective_peak_nits());
             }
             Self::PeakDelta(delta) => *next.peak_luminance_nits.as_mut()? += delta,
+            Self::ClearPeakOverride => {
+                next.peak_luminance_nits?;
+                return Some(ColorIpcCommand::SetColor(
+                    MonitorColorConfig::clear_peak_nits_payload(config.connector.clone()),
+                ));
+            }
             Self::ToneMap(tone) => next.tone_map = tone,
             Self::ToggleAutoHdr => next.auto_hdr.enabled = !next.auto_hdr.enabled,
             Self::ToggleEdidCompare => next.use_edid_defaults = !next.use_edid_defaults,
@@ -59,7 +66,15 @@ impl ColorEdit {
             }
         }
         next.validate_and_clamp();
-        (next != *config).then(|| ColorIpcCommand::SetColor(next.set_color_payload()))
+        if next != *config {
+            let mut payload = next.set_color_payload();
+            if !matches!(self, Self::SetPeakOverride | Self::PeakDelta(_)) {
+                payload.peak_nits = None;
+            }
+            Some(ColorIpcCommand::SetColor(payload))
+        } else {
+            None
+        }
     }
 }
 
@@ -164,6 +179,17 @@ pub(super) fn render(
             disabled,
             tokens,
         ));
+        let on_clear_peak = Rc::clone(&on_edit);
+        root = root.child(
+            Row::new("clear-peak-override", "Use Auto (EDID) peak luminance")
+                .role(Role::Button)
+                .full_width(false)
+                .disabled(disabled)
+                .on_click(move |_, window, cx| {
+                    on_clear_peak(ColorEdit::ClearPeakOverride, window, cx);
+                })
+                .build(tokens),
+        );
     } else {
         root = root.child(
             Row::new("set-peak-override", "Set peak luminance override")
@@ -414,8 +440,33 @@ mod tests {
             return Err("Should send a color edit to leave EDID compare mode".into());
         };
         assert_eq!(payload.use_edid_defaults, Some(false));
-        assert_eq!(payload.peak_nits, Some(1600.0));
+        assert_eq!(payload.peak_nits, None); // Unrelated edits omit peak_nits so the saved override is preserved.
         assert!(config.use_edid_defaults);
+        Ok(())
+    }
+
+    #[test]
+    fn test_ui_settings_color_section_command_clear_peak_sends_null() -> Result<()> {
+        let mut config = MonitorColorConfig::for_connector("DP-1");
+        config.peak_luminance_nits = Some(1600.0);
+        let Some(ColorIpcCommand::SetColor(payload)) =
+            ColorEdit::ClearPeakOverride.command(&config, &EdidCapabilities::default())
+        else {
+            return Err("Should send a clear peak edit".into());
+        };
+        assert_eq!(payload.peak_nits, Some(None));
+        assert_eq!(
+            serde_json::to_value(&payload)?["peak_nits"],
+            serde_json::Value::Null
+        );
+        assert!(
+            ColorEdit::ClearPeakOverride
+                .command(
+                    &MonitorColorConfig::for_connector("DP-1"),
+                    &EdidCapabilities::default()
+                )
+                .is_none()
+        );
         Ok(())
     }
 

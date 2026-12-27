@@ -171,6 +171,7 @@ fn test_ui_shell_handle_update_clears_layout_and_removed_output(cx: &mut TestApp
                 scale: 1.,
                 active_workspace: Some(1),
                 gaming_open: false,
+                underlying_workspace: None,
             }],
             ..Snapshot::default()
         };
