@@ -4,7 +4,9 @@
 //! scanning, and settings persistence to the XDG config directory.
 
 use serde::{Deserialize, Serialize};
+use std::collections::hash_map::RandomState;
 use std::fs;
+use std::hash::BuildHasher;
 use std::path::{Path, PathBuf};
 
 use crate::Result;
@@ -223,8 +225,17 @@ pub fn stable_hash(seed: u64, value: &str) -> u64 {
 ///
 /// The seed depends only on the folder path, so the same folder always gives
 /// the same order.
+#[cfg(test)]
 pub fn folder_seed(folder: &Path) -> u64 {
     stable_hash(0, &folder.to_string_lossy())
+}
+
+/// A fresh seed for a slideshow folder.
+///
+/// The seed mixes the folder path with fresh entropy, so each startup and each
+/// scan orders the folder differently.
+pub fn random_seed(folder: &Path) -> u64 {
+    RandomState::new().hash_one(folder)
 }
 
 /// A deterministic shuffle of an image list.

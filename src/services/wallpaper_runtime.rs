@@ -13,7 +13,7 @@
 
 use crate::Error;
 use crate::services::wallpaper::{
-    ImageRegion, WallpaperFit, WallpaperMode, WallpaperSettings, folder_seed, measure_backdrop,
+    ImageRegion, WallpaperFit, WallpaperMode, WallpaperSettings, measure_backdrop, random_seed,
     scan_images, shuffle_images,
 };
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -215,10 +215,9 @@ impl WallpaperRuntime {
         let p = std::path::Path::new(folder);
         match scan_images(p) {
             Ok(images) => {
-                // The shuffle is deterministic, so the same folder always gives
-                // the same order.
+                // A fresh seed gives the same folder a new order on each startup or scan.
                 let images = if settings.shuffle {
-                    shuffle_images(&images, folder_seed(p))
+                    shuffle_images(&images, random_seed(p))
                 } else {
                     images
                 };
@@ -889,8 +888,8 @@ mod tests {
 
     #[test]
     #[expect(clippy::disallowed_methods, reason = "legacy: lane 8")]
-    fn test_services_wallpaper_runtime_apply_slideshow_with_accepts_fit_and_deterministic_shuffle()
-    -> Result<()> {
+    fn test_services_wallpaper_runtime_apply_slideshow_with_accepts_fit_and_shuffle() -> Result<()>
+    {
         // -- Setup & Fixtures
         let dir = std::env::temp_dir().join(format!("rshell-rt-shuffle-{}", line!()));
         let _ = fs::create_dir_all(&dir);
@@ -919,15 +918,17 @@ mod tests {
         assert_eq!(runtime.settings().fit, WallpaperFit::Cover);
         assert!(runtime.settings().shuffle);
         let scanned = crate::services::wallpaper::scan_images(&dir)?;
-        let expected = crate::services::wallpaper::shuffle_images(
-            &scanned,
-            crate::services::wallpaper::folder_seed(&dir),
-        );
-        let expected: Vec<String> = expected
+        let scanned: Vec<String> = scanned
             .iter()
             .map(|path| path.to_string_lossy().to_string())
             .collect();
-        assert_eq!(runtime.accepted.slideshow_images, expected);
+        assert_eq!(runtime.accepted.slideshow_images.len(), scanned.len());
+        for path in &scanned {
+            assert!(
+                runtime.accepted.slideshow_images.contains(path),
+                "missing shuffled image: {path}"
+            );
+        }
 
         Ok(())
     }
