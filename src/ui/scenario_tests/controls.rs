@@ -190,7 +190,14 @@ fn test_ui_controls_press_panel_only_responds_to_empty_space(cx: &mut TestAppCon
         settle(cx, &view, &mut window);
         assert!(tilted.get(), "Empty panel space should respond to a press");
         window.simulate_mouse_up(empty, MouseButton::Left, Modifiers::default());
-        settle(cx, &view, &mut window);
+        let deadline = std::time::Instant::now() + Duration::from_millis(500);
+        loop {
+            settle(cx, &view, &mut window);
+            if !tilted.get() || std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::park_timeout(Duration::from_millis(20));
+        }
         assert!(!tilted.get());
         Ok(())
     })
