@@ -15,6 +15,41 @@ use crate::ui::osd::Mishap;
 use crate::ui::shell::{ShellApp, display_for_output};
 
 impl ShellApp {
+    pub(in crate::ui) fn is_rcomp(&self) -> bool {
+        self.session.is_rcomp()
+    }
+
+    pub(in crate::ui) fn request_color(
+        &mut self,
+        command: crate::services::rcomp_color::ColorIpcCommand,
+        cx: &mut Context<Self>,
+    ) {
+        if self.color_pending {
+            return;
+        }
+        let result = self
+            .availability
+            .command_session()
+            .ok_or_else(|| crate::Error::custom("No live compositor snapshot"))
+            .and_then(|session| self.session.color(session, command));
+        self.color_pending = result.is_ok();
+        self.color_error = result.err().map(Into::into);
+        self.notify_color_panel(cx);
+    }
+
+    fn clear_colors(&mut self, cx: &mut Context<Self>) {
+        self.output_colors.clear();
+        self.color_pending = false;
+        self.color_error = None;
+        self.notify_color_panel(cx);
+    }
+
+    fn notify_color_panel(&self, cx: &mut Context<Self>) {
+        if let Some(panel) = self.settings_entity.clone() {
+            cx.defer(move |cx| panel.update(cx, |_, cx| cx.notify()));
+        }
+    }
+
     /// The confirmed compositor state.
     pub fn state(&self) -> &ShellState {
         self.coordinator.state()
@@ -172,7 +207,7 @@ impl ShellApp {
         let Some(session) = self.availability.command_session() else {
             self.osd.fail(
                 Mishap::KeyboardLayout,
-                crate::Error::custom("Keyboard layout requires a Hyprland connection"),
+                crate::Error::custom("Keyboard layout requires a compositor connection"),
                 &mut self.failure_history,
             );
             return;
@@ -190,12 +225,48 @@ impl ShellApp {
     /// Apply one update from the session runtime.
     pub(in crate::ui) fn handle_update(&mut self, update: SessionUpdate, cx: &mut Context<Self>) {
         match update {
+            SessionUpdate::OutputColors {
+                session,
+                colors,
+                error,
+                finished,
+            } => {
+                if !self.availability.is_live(session) {
+                    return;
+                }
+                // Color commands can reset software dimming. The backlight worker
+                // already reports its own HDR slider changes.
+                let refresh = self.system_menu_window.is_some()
+                    && ((finished && error.is_none())
+                        || colors.iter().any(|(name, (_, live))| {
+                            self.output_colors.get(name).is_none_or(|(_, previous)| {
+                                previous.mode != live.mode
+                                    || previous.use_edid_defaults != live.use_edid_defaults
+                                    || previous.brightness != live.brightness
+                            })
+                        }));
+                self.output_colors = colors;
+                if refresh {
+                    self.refresh_display_brightness();
+                }
+                if finished {
+                    self.color_pending = false;
+                }
+                if let Some(reason) = &error {
+                    warn!("Could not update output colors: {reason}");
+                }
+                if finished || error.is_some() {
+                    self.color_error = error;
+                }
+                self.notify_color_panel(cx);
+            }
             SessionUpdate::Connected { session } => {
                 if !self.availability.connected(session) {
                     return;
                 }
                 // A new connection means a new session. Every reference from
                 // the old session is dropped before the fresh snapshot lands.
+                self.clear_colors(cx);
                 self.generation = self.coordinator.reconnect();
                 self.status = ConnectionStatus::Connecting;
                 self.monitor_refresh_in_flight = false;
@@ -204,21 +275,48 @@ impl ShellApp {
                 cx.notify();
             }
             SessionUpdate::Snapshot { session, snapshot } => {
+                let initial = !self.availability.is_live(session);
                 if !self.availability.snapshot_received(session) {
                     return;
                 }
+                if initial {
+                    self.sync_brightness_session();
+                }
                 apply_snapshot(self.coordinator.state_mut(), &snapshot);
                 self.sync_gaming_monitor_poll(cx);
-                if let Some(layout) = &snapshot.keyboard_layout {
-                    self.keyboard_layout = Some(layout.layout.clone());
-                    self.keyboard_name = Some(layout.name.clone());
+                (self.keyboard_name, self.keyboard_layout) = snapshot
+                    .keyboard_layout
+                    .map(|layout| (layout.name, layout.layout))
+                    .unzip();
+                let removed = self.output_router.outputs().any(|route| {
+                    !snapshot
+                        .monitors
+                        .iter()
+                        .any(|monitor| monitor.name == route.name())
+                });
+                let hotplug =
+                    removed || self.output_router.outputs().count() != snapshot.monitors.len();
+                let routes_changed = self.output_router.replace_monitors(&snapshot.monitors);
+                if routes_changed && self.is_rcomp() {
+                    self.notify_color_panel(cx);
                 }
-                self.output_router.replace_monitors(&snapshot.monitors);
+                if removed {
+                    self.close_workspace_drag(cx);
+                }
+                if hotplug && self.system_menu_window.is_some() {
+                    self.refresh_display_brightness();
+                }
                 self.status = ConnectionStatus::Connected;
-                self.sync_wallpaper_accent();
+                if initial {
+                    self.sync_wallpaper_accent();
+                }
+                self.active_workspace_floating = snapshot.active_workspace_floating;
                 self.refresh_dock();
-                self.sync_bar_output(cx);
-                self.reconcile_background_surfaces(cx);
+                self.sync_rcomp_dock(cx);
+                if initial || routes_changed {
+                    self.sync_bar_output(cx);
+                    self.reconcile_background_surfaces(cx);
+                }
                 cx.notify();
             }
             SessionUpdate::Event { session, event } => {
@@ -355,6 +453,7 @@ impl ShellApp {
                 if !self.availability.disconnected(session) {
                     return;
                 }
+                self.clear_colors(cx);
                 // Keep the last visible snapshot, but mark it stale and stop
                 // accepting commands until a new snapshot arrives.
                 self.status = ConnectionStatus::Unavailable { reason, retrying };
@@ -383,6 +482,7 @@ impl ShellApp {
                 // The running windows are no longer confirmed, so the dock
                 // shows nothing until a new snapshot lands.
                 self.dock_apps.clear();
+                self.active_workspace_floating = false;
                 self.close_dock(cx);
                 // Layer-shell surfaces from the old compositor must not survive
                 // into the replacement session.

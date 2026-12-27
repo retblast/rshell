@@ -256,7 +256,10 @@ pub async fn run(action: Option<Action>) -> Result<(Option<State>, Option<crate:
             bluetooth_agent::pair(device, prompts).await?;
             None
         }
-        Some(Action::Session(action)) => return session_action(action).map(|()| (None, None)),
+        Some(Action::Session(SessionAction::Lock)) => return lock_session().map(|()| (None, None)),
+        Some(Action::Session(SessionAction::LogOut)) => {
+            return logout_hyprland().map(|()| (None, None));
+        }
         Some(Action::RadioOrPower(action)) => Some(action),
         None => None,
     };
@@ -272,14 +275,27 @@ pub async fn run(action: Option<Action>) -> Result<(Option<State>, Option<crate:
     Ok((Some(read(&bus)), error))
 }
 
-fn session_action(action: SessionAction) -> Result<()> {
+fn lock_session() -> Result<()> {
+    match async_process::Command::new("hyprlock").spawn() {
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            async_process::Command::new("swaylock")
+                .spawn()
+                .map_err(|error| {
+                    format!("hyprlock was not found and swaylock could not start: {error}")
+                })?;
+            Ok(())
+        }
+        Err(error) => Err(format!("Could not start hyprlock: {error}").into()),
+    }
+}
+
+fn logout_hyprland() -> Result<()> {
     let paths = SocketPaths::from_env().ok_or("Hyprland session unavailable")?;
     let version = hyprland::compositor_version(&paths)?;
-    let command = match (action, DispatchSyntax::from_version(&version)) {
-        (SessionAction::Lock, DispatchSyntax::Lua) => "dispatch hl.dsp.exec_cmd(\"hyprlock\")",
-        (SessionAction::Lock, DispatchSyntax::Legacy) => "dispatch exec hyprlock",
-        (SessionAction::LogOut, DispatchSyntax::Lua) => "dispatch hl.dsp.exit()",
-        (SessionAction::LogOut, DispatchSyntax::Legacy) => "dispatch exit",
+    let command = match DispatchSyntax::from_version(&version) {
+        DispatchSyntax::Lua => "dispatch hl.dsp.exit()",
+        DispatchSyntax::Legacy => "dispatch exit",
     };
     let reply = hyprland::request(&paths, command)?;
     if reply.trim() == "ok" {

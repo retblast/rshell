@@ -983,18 +983,28 @@ impl SystemMenu {
         self.quick_pending = true;
         self.quick_request = self.quick_request.wrapping_add(1);
         let request = self.quick_request;
-        let mishap = match &action {
+        let (mishap, logout) = match &action {
             Some(quick_controls::Action::Session(quick_controls::SessionAction::Lock)) => {
-                Some(crate::ui::osd::Mishap::LockSession)
+                (Some(crate::ui::osd::Mishap::LockSession), None)
             }
             Some(quick_controls::Action::Session(quick_controls::SessionAction::LogOut)) => {
-                Some(crate::ui::osd::Mishap::LogOut)
+                let shell = self.shell.read(cx);
+                let logout = shell
+                    .session
+                    .is_rcomp()
+                    .then(|| shell.session.logout(shell.availability.command_session()));
+                (Some(crate::ui::osd::Mishap::LogOut), logout)
             }
-            _ => None,
+            _ => (None, None),
         };
-        let update = cx
-            .background_executor()
-            .spawn(async move { quick_controls::run(action).await });
+        let update = cx.background_executor().spawn(async move {
+            if let Some(logout) = logout {
+                logout.await?;
+                Ok((None, None))
+            } else {
+                quick_controls::run(action).await
+            }
+        });
         cx.spawn(async move |view, cx| {
             let result = update.await;
             let _ = view.update(cx, |view, cx| {

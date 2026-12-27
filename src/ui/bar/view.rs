@@ -390,6 +390,7 @@ fn media_scroll_progress(elapsed: f32, pause: Duration, scroll_seconds: f32) -> 
 
 fn render_media_label(
     label: String,
+    playing: bool,
     tokens: &Tokens,
     window: &Window,
     cx: &Context<ShellApp>,
@@ -399,7 +400,7 @@ fn render_media_label(
     let Some(prefix_end) = media_prefix_end(&label) else {
         return viewport.child(label);
     };
-    if tokens.preferences().reduced_motion {
+    if !playing || tokens.preferences().reduced_motion {
         return viewport.child(label[..prefix_end].to_owned());
     }
 
@@ -503,7 +504,7 @@ fn render_status(
                 },
                 on_click,
             )
-            .metadata(render_media_label(label, tokens, window, cx))
+            .metadata(render_media_label(label, playing, tokens, window, cx))
             .build(tokens);
         cluster = cluster.child(media_widget);
     }

@@ -127,7 +127,7 @@ fn test_ui_osd_new_notice_replaces_the_old_one_in_the_same_pill(cx: &mut TestApp
         assert_eq!(failure.action, "Switch keyboard layout");
         assert_eq!(
             failure.message.to_string(),
-            "Keyboard layout requires a Hyprland connection"
+            "Keyboard layout requires a compositor connection"
         );
         remove_scenario_files(&config_path);
 

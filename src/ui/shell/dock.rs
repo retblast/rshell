@@ -7,6 +7,13 @@ use crate::ui::osd::Mishap;
 use crate::ui::shell::ShellApp;
 
 impl ShellApp {
+    /// RComp sends the dock's workspace state with each snapshot.
+    pub(super) fn sync_rcomp_dock(&mut self, cx: &mut Context<Self>) {
+        if self.session.is_rcomp() {
+            self.sync_dock(self.active_workspace_floating, cx);
+        }
+    }
+
     /// Rebuild the dock from the confirmed compositor state.
     ///
     /// The dock shows the running windows. A window without a class cannot be

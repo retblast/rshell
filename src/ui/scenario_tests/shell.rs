@@ -72,6 +72,144 @@ fn test_ui_shell_command_error_ipc_failure_expires_and_keeps_diagnostics(cx: &mu
 }
 
 #[gpui::test]
+fn test_ui_shell_handle_update_color_reply_requires_live_session(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        use crate::services::rcomp_color::{ColorIpcCommand, MonitorColorConfig};
+        use crate::services::session::{CommandQueue, tests::rcomp_session};
+
+        // -- Setup & Fixtures
+        let path = scenario_path("output-colors");
+        let shell = create_shell(cx, &path)?;
+        let queue = CommandQueue::default();
+        let telemetry = serde_json::from_value(serde_json::json!({
+            "mode":"sdr-native","effective_wire_bpc":"Bpc8","buffer_bpc":8,
+            "dither_mode":"none","luminance_factor":1.0
+        }))?;
+        let colors = std::collections::BTreeMap::from([(
+            "DP-1".to_owned(),
+            (MonitorColorConfig::for_connector("DP-1"), telemetry),
+        )]);
+
+        // -- Exec & Check
+        cx.update(|cx| {
+            shell.update(cx, |shell, cx| {
+                shell.session = rcomp_session(&queue);
+                shell.handle_update(SessionUpdate::Connected { session: 2 }, cx);
+                shell.handle_update(
+                    SessionUpdate::Snapshot {
+                        session: 2,
+                        snapshot: Default::default(),
+                    },
+                    cx,
+                );
+                shell.request_color(ColorIpcCommand::ReloadColor, cx);
+                assert!(shell.color_pending);
+                for (session, finished) in [(1, true), (2, false), (2, true)] {
+                    shell.handle_update(
+                        SessionUpdate::OutputColors {
+                            session,
+                            colors: colors.clone(),
+                            finished,
+                            error: None,
+                        },
+                        cx,
+                    );
+                    assert_eq!(shell.output_colors.contains_key("DP-1"), session == 2);
+                    assert_eq!(shell.color_pending, session != 2 || !finished);
+                }
+            })
+        });
+        let (window, panel) = super::support::open_settings(cx, &shell)?;
+        cx.update(|cx| panel.update(cx, |panel, cx| panel.open_displays(cx)));
+        let mut menu = gpui::VisualTestContext::from_window(window, cx);
+        menu.run_until_parked();
+        assert!(menu.debug_bounds("rcomp-display-info").is_some());
+        cx.update(|cx| {
+            shell.update(cx, |shell, cx| {
+                shell.handle_update(
+                    SessionUpdate::Disconnected {
+                        session: 2,
+                        reason: crate::Error::custom("Connection closed").into(),
+                        retrying: true,
+                    },
+                    cx,
+                );
+                assert!(shell.output_colors.is_empty());
+            })
+        });
+        remove_scenario_files(&path);
+        Ok(())
+    });
+}
+
+#[gpui::test]
+fn test_ui_shell_handle_update_clears_layout_and_removed_output(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        use crate::services::hyprland::{KeyboardLayout, Monitor, Snapshot};
+        use crate::services::session::{CommandQueue, tests::rcomp_session};
+
+        // -- Setup & Fixtures
+        let config_path = scenario_path("snapshot-layout-outputs");
+        let shell = create_shell(cx, &config_path)?;
+        let queue = CommandQueue::default();
+        let snapshot = Snapshot {
+            active_workspace: Some(1),
+            active_workspace_floating: true,
+            keyboard_layout: Some(KeyboardLayout {
+                name: "seat".into(),
+                layout: "es".into(),
+                configured_layouts: Some(2),
+            }),
+            monitors: vec![Monitor {
+                id: 0,
+                name: "DP-1".into(),
+                focused: true,
+                x: 0,
+                y: 0,
+                width: 1280,
+                height: 720,
+                scale: 1.,
+                active_workspace: Some(1),
+                gaming_open: false,
+            }],
+            ..Snapshot::default()
+        };
+
+        // -- Exec & Check
+        cx.update(|cx| {
+            shell.update(cx, |shell, cx| {
+                shell.session = rcomp_session(&queue);
+                shell.shell_config.shell.show_launcher = true;
+                shell.handle_update(SessionUpdate::Connected { session: 1 }, cx);
+                shell.handle_update(
+                    SessionUpdate::Snapshot {
+                        session: 1,
+                        snapshot,
+                    },
+                    cx,
+                );
+                assert_eq!(shell.keyboard_layout(), Some("es"));
+                assert_eq!(shell.output_names(), ["DP-1"]);
+                assert!(shell.dock_target.is_some());
+                shell.handle_update(
+                    SessionUpdate::Snapshot {
+                        session: 1,
+                        snapshot: Snapshot::default(),
+                    },
+                    cx,
+                );
+                assert_eq!(shell.keyboard_layout(), None);
+                assert_eq!(shell.keyboard_name, None);
+                assert!(shell.output_names().is_empty());
+                assert!(shell.dock_target.is_none());
+            })
+        });
+        remove_scenario_files(&config_path);
+        Ok(())
+    });
+}
+
+#[gpui::test]
 fn test_ui_shell_handle_update_startup_without_compositor_stays_fail_closed(
     cx: &mut TestAppContext,
 ) {

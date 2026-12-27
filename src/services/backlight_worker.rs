@@ -4,9 +4,11 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use super::display_socket::DisplaySocket;
 use super::hyprland::SocketPaths;
+use super::session::RcompBrightness;
 
 #[derive(Debug)]
 pub enum BacklightCommand {
+    Rcomp(RcompBrightness),
     Read,
     Adjust(i8),
     ReadOutputs(Vec<String>),
@@ -67,6 +69,7 @@ impl BacklightWorker {
                         .map(Ok)
                         .unwrap_or_else(|| cmd_rx.recv_timeout(std::time::Duration::from_secs(1)))
                     {
+                        Ok(BacklightCommand::Rcomp(client)) => displays.set_rcomp(client),
                         Ok(BacklightCommand::ReadOutputs(outputs)) => {
                             displays.retain_outputs(&outputs);
                             for name in outputs {

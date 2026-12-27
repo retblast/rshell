@@ -1,4 +1,4 @@
-//! Control the current session's Gammastep user unit.
+//! Control night light through Gammastep or rcomp.
 
 use std::{
     sync::mpsc::{self, RecvTimeoutError, SyncSender},
@@ -9,9 +9,17 @@ use crate::{Error, Failure};
 
 #[cfg(test)]
 use super::rcomp_color::NightLightBackend;
+use super::rcomp_color::{ColorIpcCommand, MonitorColorConfig};
 
 const UNIT: &str = "gammastep.service";
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
+
+/// Change only the connector's color temperature.
+pub fn rcomp_command(connector: &str, kelvin: u32) -> ColorIpcCommand {
+    ColorIpcCommand::SetColor(MonitorColorConfig::set_night_light_payload(
+        connector, kelvin,
+    ))
+}
 
 /// Select which subsystem owns night-light adaptation so rcomp and Gammastep
 /// never double-apply a white-point tint.
@@ -180,7 +188,21 @@ mod tests {
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     use super::*;
+    use serde_json::json;
     use std::sync::{Arc, Mutex, PoisonError};
+
+    #[test]
+    fn test_services_rcomp_night_light_command_only_sets_temperature() -> Result<()> {
+        // -- Exec
+        let command = serde_json::to_value(rcomp_command("DP-1", 4500))?;
+
+        // -- Check
+        assert_eq!(
+            command,
+            json!({"set_color": {"connector": "DP-1", "night_light_kelvin": 4500}})
+        );
+        Ok(())
+    }
 
     #[test]
     fn test_services_night_light_transition_starts_and_stops_with_confirmed_state() -> Result<()> {

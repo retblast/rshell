@@ -8,7 +8,7 @@ use super::color_section;
 use super::default_apps_page::DefaultAppsPage;
 use crate::services::file_chooser::{self, Choice};
 use crate::services::night_light;
-use crate::services::rcomp_color::{ColorTelemetry, MonitorColorConfig};
+use crate::services::rcomp_color::ColorIpcCommand;
 use crate::services::shell_config::{
     AppearanceSettings, Knob, MAX_DOCK_ITEMS, MAX_MIN_CORNER_RADIUS,
 };
@@ -88,10 +88,8 @@ pub(in crate::ui) struct SettingsPanel {
     /// The Default Apps page, which owns its own state and worker.
     pub(in crate::ui) default_apps: Entity<DefaultAppsPage>,
 
-    /// Per-monitor rcomp color state, present only when running under rcomp.
-    color_config: Option<MonitorColorConfig>,
-    color_telemetry: Option<ColorTelemetry>,
-    color_warnings: Vec<String>,
+    /// The connector chosen on the Displays page.
+    color_output: Option<String>,
 
     /// Where the page is scrolled to. The page brings the control that
     /// takes the keyboard into view.
@@ -131,8 +129,9 @@ impl SettingsPanel {
             crate::theme::text_input::InputState::new(window, cx)
                 .default_value(config.shell.bar_output.clone().unwrap_or_default())
         });
+        let is_rcomp = shell.read(cx).is_rcomp();
         let mut night_light_mishap = None;
-        let (night_light_actions, night_light_status) = if shell.read(cx).offline_mode {
+        let (night_light_actions, night_light_status) = if is_rcomp || shell.read(cx).offline_mode {
             (None, Some(Ok(night_light::State::Unavailable)))
         } else {
             match night_light::watch() {
@@ -193,9 +192,7 @@ impl SettingsPanel {
             choosing_folder: None,
             pending_bar_output: None,
             default_apps,
-            color_config: None,
-            color_telemetry: None,
-            color_warnings: Vec::new(),
+            color_output: None,
             scroll: controls::PageScroll::default(),
             page: SettingsPage::Wallpaper,
             showing_pages: true,
@@ -1341,105 +1338,125 @@ impl SettingsPanel {
                 tokens,
                 on_apply,
             )))
-            .child(self.night_light_row(tokens, cx))
-            .when_some(
-                self.color_config.as_ref().zip(self.color_telemetry.as_ref()),
-                |el, (config, telemetry)| {
-                    let entity = cx.entity().clone();
-                    let entity_sdr = entity.clone();
-                    let entity_peak_toggle = entity.clone();
-                    let entity_peak = entity.clone();
-                    let entity_tone = entity.clone();
-                    let entity_night = entity.clone();
-                    let entity_auto = entity.clone();
-                    let entity_compare = entity.clone();
-                    let default_peak = telemetry.edid.effective_peak_nits();
-                    let actions = color_section::ColorActions {
-                        on_mode: Box::new(move |mode, _, cx| {
-                            entity.update(cx, |panel, cx| {
-                                if let Some(cfg) = &mut panel.color_config {
-                                    cfg.mode = mode;
-                                    panel.color_warnings = cfg.validate_and_clamp();
-                                    cx.notify();
-                                }
-                            });
-                        }),
-                        on_sdr_white_delta: Box::new(move |delta, _, cx| {
-                            entity_sdr.update(cx, |panel, cx| {
-                                if let Some(cfg) = &mut panel.color_config {
-                                    cfg.sdr_white_in_hdr_nits += delta;
-                                    panel.color_warnings = cfg.validate_and_clamp();
-                                    cx.notify();
-                                }
-                            });
-                        }),
-                        on_peak_override_toggle: Box::new(move |_, cx| {
-                            entity_peak_toggle.update(cx, |panel, cx| {
-                                if let Some(cfg) = &mut panel.color_config {
-                                    cfg.peak_luminance_nits = match cfg.peak_luminance_nits {
-                                        Some(_) => None,
-                                        None => Some(default_peak),
-                                    };
-                                    panel.color_warnings = cfg.validate_and_clamp();
-                                    cx.notify();
-                                }
-                            });
-                        }),
-                        on_peak_delta: Box::new(move |delta, _, cx| {
-                            entity_peak.update(cx, |panel, cx| {
-                                if let Some(cfg) = &mut panel.color_config {
-                                    if let Some(peak) = &mut cfg.peak_luminance_nits {
-                                        *peak += delta;
-                                    }
-                                    panel.color_warnings = cfg.validate_and_clamp();
-                                    cx.notify();
-                                }
-                            });
-                        }),
-                        on_tone_map: Box::new(move |tone, _, cx| {
-                            entity_tone.update(cx, |panel, cx| {
-                                if let Some(cfg) = &mut panel.color_config {
-                                    cfg.tone_map = tone;
-                                    cx.notify();
-                                }
-                            });
-                        }),
-                        on_night_light_delta: Box::new(move |delta, _, cx| {
-                            entity_night.update(cx, |panel, cx| {
-                                if let Some(cfg) = &mut panel.color_config {
-                                    let next = i64::from(cfg.night_light_kelvin) + i64::from(delta);
-                                    cfg.night_light_kelvin = next.max(0) as u32;
-                                    panel.color_warnings = cfg.validate_and_clamp();
-                                    cx.notify();
-                                }
-                            });
-                        }),
-                        on_auto_hdr_toggle: Box::new(move |_, cx| {
-                            entity_auto.update(cx, |panel, cx| {
-                                if let Some(cfg) = &mut panel.color_config {
-                                    cfg.auto_hdr.enabled = !cfg.auto_hdr.enabled;
-                                    cx.notify();
-                                }
-                            });
-                        }),
-                        on_edid_compare_toggle: Box::new(move |_, cx| {
-                            entity_compare.update(cx, |panel, cx| {
-                                if let Some(cfg) = &mut panel.color_config {
-                                    cfg.use_edid_defaults = !cfg.use_edid_defaults;
-                                    cx.notify();
-                                }
-                            });
-                        }),
-                    };
-                    el.child(color_section::render(
-                        config,
-                        telemetry,
-                        &self.color_warnings,
-                        tokens,
-                        actions,
-                    ))
-                },
+            .child(if self.shell.read(cx).is_rcomp() {
+                self.color_controls(tokens, cx).into_any_element()
+            } else {
+                self.night_light_row(tokens, cx).into_any_element()
+            })
+    }
+
+    fn color_controls(&self, tokens: &Tokens, cx: &mut Context<Self>) -> impl IntoElement {
+        let shell = self.shell.read(cx);
+        let colors = &shell.output_colors;
+        let focused = shell.output_router.outputs().find(|route| route.focused());
+        let selected = self
+            .color_output
+            .as_deref()
+            .filter(|name| colors.contains_key(*name))
+            .or_else(|| {
+                focused
+                    .map(|route| route.name())
+                    .filter(|name| colors.contains_key(*name))
+            })
+            .or_else(|| colors.keys().next().map(String::as_str))
+            .map(str::to_owned);
+        let pending = shell.color_pending;
+        let failed = shell.color_error.is_some();
+        let names: Vec<_> = colors.keys().cloned().collect();
+        let active_color = selected.as_ref().and_then(|name| colors.get(name)).cloned();
+        let (_, ink, secondary) = materials::frost_palette(tokens);
+
+        let mut choices = div()
+            .id("color-output")
+            .role(Role::RadioGroup)
+            .aria_label("Color output")
+            .flex()
+            .flex_wrap()
+            .gap_1();
+        for name in names {
+            let output = name.clone();
+            choices = choices.child(output_choice(
+                format!("color-output-{name}"),
+                name.clone(),
+                selected.as_ref() == Some(&name),
+                cx.listener(move |panel, _, _, cx| {
+                    panel.color_output = Some(output.clone());
+                    cx.notify();
+                }),
+                tokens,
+            ));
+        }
+
+        let reload = Row::new("reload-display-color", "Reload color settings")
+            .role(Role::Button)
+            .full_width(false)
+            .disabled(pending)
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.shell.update(cx, |shell, cx| {
+                    shell.request_color(ColorIpcCommand::ReloadColor, cx);
+                });
+                cx.notify();
+            }))
+            .build(tokens);
+        let root = div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .text_color(ink)
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child("Display color"),
             )
+            .child(choices)
+            .child(div().self_start().child(reload))
+            .when(pending, |el| {
+                el.child(
+                    div()
+                        .text_color(secondary)
+                        .child("Applying color settings…"),
+                )
+            })
+            .when(failed, |el| {
+                let danger = materials::frost_palette(&tokens.for_failure()).1;
+                el.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_color(danger)
+                        .child(crate::theme::icons::icon(IconName::CircleAlert, danger))
+                        .child("Couldn’t apply display color settings."),
+                )
+            });
+
+        let Some((config, telemetry)) = active_color else {
+            return root.child(
+                div()
+                    .text_color(secondary)
+                    .child("Display color information is unavailable."),
+            );
+        };
+        let name = config.connector.clone();
+        let shell = self.shell.clone();
+        root.child(color_section::render(
+            &config,
+            &telemetry,
+            tokens,
+            pending,
+            move |edit, _, cx| {
+                shell.update(cx, |shell, cx| {
+                    if shell.color_pending {
+                        return;
+                    }
+                    if let Some((config, telemetry)) = shell.output_colors.get(&name)
+                        && let Some(command) = edit.command(config, &telemetry.edid)
+                    {
+                        shell.request_color(command, cx);
+                    }
+                });
+            },
+        ))
     }
 
     /// The Shell page. It owns the bar layout choices.
