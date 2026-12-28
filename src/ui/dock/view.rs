@@ -459,6 +459,9 @@ impl Render for Dock {
             ));
         }
         let bounds = Bounds::new(gpui::point(px(0.), px(0.)), window.viewport_size());
+        // The material manager owns the rim and halo, so draw them only on the
+        // client-side fallback.
+        let client_fx = shell.draws_client_fx();
         let refraction = self.refraction.image(
             shell.refraction_backdrop(NAMESPACE, &tokens),
             Card {
@@ -479,6 +482,31 @@ impl Render for Dock {
             .track(dock.id("dock-light-input"), bounds, &tokens);
         let sea_glass = (!tokens.uses_solid_fallbacks() && !tokens.preferences().high_contrast)
             .then_some(tokens.sea_glass);
+        let body = div()
+            .relative()
+            .size_full()
+            .when(client_fx, |body| {
+                body.children(self.light.halo(radius, &tokens))
+            })
+            .child(dock);
+        let surface = if client_fx {
+            materials::rimmed(
+                fill,
+                radius,
+                rim,
+                self.light
+                    .clone()
+                    .with_rim_reach(tokens.controls.lighting.rim_light_reach),
+                (rim.1.is_some() && fill.a < 1.)
+                    .then_some(tokens.meniscus().droplet.rim_light.width),
+                sea_glass,
+                refraction,
+                body,
+            )
+            .into_any_element()
+        } else {
+            body.bg(fill).rounded(px(radius)).into_any_element()
+        };
         crate::theme::compositor::overlay_layer(
             window,
             div()
@@ -490,23 +518,7 @@ impl Render for Dock {
                     surface_tag,
                     tokens.preferences(),
                 ))
-                .child(materials::rimmed(
-                    fill,
-                    radius,
-                    rim,
-                    self.light
-                        .clone()
-                        .with_rim_reach(tokens.controls.lighting.rim_light_reach),
-                    (rim.1.is_some() && fill.a < 1.)
-                        .then_some(tokens.meniscus().droplet.rim_light.width),
-                    sea_glass,
-                    refraction,
-                    div()
-                        .relative()
-                        .size_full()
-                        .children(self.light.halo(radius, &tokens))
-                        .child(dock),
-                )),
+                .child(surface),
         )
         .into_any_element()
     }

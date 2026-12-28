@@ -13,8 +13,9 @@ use crate::ui::shell::ShellApp;
 ///
 /// Inactive layer surfaces do not take keyboard focus, so they are paced
 /// at this interval instead of the display refresh rate. That keeps idle
-/// surfaces from redrawing every frame. Active animations should use
-/// `active_frame_interval` / active surface state, not this constant.
+/// surfaces from redrawing every frame. GPUI has no `active_frame_interval`
+/// field yet; active animations will switch to `request_active_animation_frame()`
+/// when that follow-up lands.
 const INACTIVE_FRAME_INTERVAL: Duration = Duration::from_micros(33_333);
 
 /// One pending request to open a child window.
