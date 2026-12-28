@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     App, Bounds, Context, DisplayChanges, DisplayEvent, DisplayId, PlatformDisplay, WindowBounds,
@@ -13,6 +14,14 @@ use uuid::Uuid;
 use crate::theme::materials;
 use crate::ui::bar;
 use crate::ui::shell::{BAR_NAMESPACE, BarTarget, ShellApp, display_for_output, open_bar_surface};
+
+/// The frame interval for inactive layer surfaces: 33_333 us, about 30 Hz.
+///
+/// Inactive layer surfaces do not take keyboard focus, so they are paced
+/// at this interval instead of the display refresh rate. That keeps idle
+/// surfaces from redrawing every frame. Active animations should use
+/// `active_frame_interval` / active surface state, not this constant.
+const INACTIVE_FRAME_INTERVAL: Duration = Duration::from_micros(33_333);
 
 impl ShellApp {
     /// The output names reported by the current compositor snapshot.
@@ -49,7 +58,7 @@ impl ShellApp {
             focus: false,
             show: true,
             // The bar never takes keyboard focus, but it animates under the pointer.
-            inactive_frame_interval: None,
+            inactive_frame_interval: Some(INACTIVE_FRAME_INTERVAL),
             kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: BAR_NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Top,

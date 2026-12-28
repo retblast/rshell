@@ -2,11 +2,20 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{AnyWindowHandle, App, Context, Entity, Render, Window, WindowOptions, layer_shell};
 use log::error;
 
 use crate::ui::shell::ShellApp;
+
+/// The frame interval for inactive layer surfaces: 33_333 us, about 30 Hz.
+///
+/// Inactive layer surfaces do not take keyboard focus, so they are paced
+/// at this interval instead of the display refresh rate. That keeps idle
+/// surfaces from redrawing every frame. Active animations should use
+/// `active_frame_interval` / active surface state, not this constant.
+const INACTIVE_FRAME_INTERVAL: Duration = Duration::from_micros(33_333);
 
 /// One pending request to open a child window.
 ///
@@ -56,7 +65,7 @@ pub(in crate::ui) fn defer_window_open<V: Render + 'static>(
     // Layer surfaces receive pointer input and animate without keyboard focus.
     // Let the compositor pace their requested frames in that state.
     if matches!(&options.kind, gpui::WindowKind::LayerShell(_)) {
-        options.inactive_frame_interval = None;
+        options.inactive_frame_interval = Some(INACTIVE_FRAME_INTERVAL);
     }
     let shell = cx.entity();
     cx.defer(move |cx| {
