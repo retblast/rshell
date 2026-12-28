@@ -591,9 +591,10 @@ mod tests {
                 layers: vec![(namespace.to_owned(), Area::new(x, 0, 64, 16))],
             }],
         };
-        let mut backdrops = Backdrops::default();
-
-        backdrops.layout = Some(layout(0));
+        let mut backdrops = Backdrops {
+            layout: Some(layout(0)),
+            ..Default::default()
+        };
         let _ = backdrops.refresh(&tokens);
         assert_eq!(backdrops.fades.len(), 1);
         let started = backdrops
@@ -632,9 +633,10 @@ mod tests {
                 layers: vec![(namespace.to_owned(), Area::new(0, 0, 64, 16))],
             }],
         };
-        let mut backdrops = Backdrops::default();
-
-        backdrops.layout = Some(layout);
+        let mut backdrops = Backdrops {
+            layout: Some(layout),
+            ..Default::default()
+        };
         // The target is the assumed backdrop, so nothing changes, but the
         // surface still gets its (settled) fade entry.
         assert!(!backdrops.refresh(&tokens));
