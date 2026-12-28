@@ -691,6 +691,11 @@ pub(in crate::ui) struct SystemMenu {
     pairing: Option<Pairing>,
     pub(super) shell: Entity<ShellApp>,
     focus: FocusHandle,
+    /// Focus for the close button only. The root dialog div uses `focus`
+    /// for its key handling, so sharing it here would make the button and
+    /// the dialog claim the same focus target. A dedicated handle lets
+    /// the button be focused and tabbed to independently.
+    close_focus: FocusHandle,
     showing_notifications: bool,
     settings: Option<Entity<SettingsPanel>>,
     information: Option<Entity<DiagnosticsView>>,
@@ -744,10 +749,12 @@ impl SystemMenu {
     ) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        let close_focus = cx.focus_handle();
         let observe_shell = cx.observe(&shell, |_, _, cx| cx.notify());
         let mut menu = Self {
             shell,
             focus,
+            close_focus,
             showing_notifications: entry == MenuEntry::Notifications,
             settings: None,
             information: None,
@@ -2542,7 +2549,7 @@ impl Render for SystemMenu {
                         None,
                         true,
                         &tokens,
-                        &self.focus,
+                        &self.close_focus,
                         cx.listener(|view, _, _, cx| view.close(cx)),
                     )),
             )
