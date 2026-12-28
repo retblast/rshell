@@ -2535,13 +2535,14 @@ impl Render for SystemMenu {
                             },
                         ))
                     })
-                    .child(button::icon_button(
+                    .child(button::icon_button_with_focus(
                         "close-system-menu",
                         "Close system menu",
                         icon(IconName::X, ink),
                         None,
                         true,
                         &tokens,
+                        &self.focus,
                         cx.listener(|view, _, _, cx| view.close(cx)),
                     )),
             )
@@ -2670,6 +2671,28 @@ mod tests {
             response.try_recv(),
             Err(async_channel::TryRecvError::Closed)
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn test_ui_system_menu_close_icon_button_builds_with_focus_handle() -> Result<()> {
+        // -- Setup & Fixtures
+        let tokens = Tokens::default();
+        let app = gpui::TestApp::new();
+        let focus_handle = app.read(|app| app.focus_handle());
+
+        // -- Exec & Check
+        let _ = button::icon_button_with_focus(
+            "close-system-menu",
+            "Close system menu",
+            icon(IconName::X, materials::to_rgba(tokens.colors.ink)),
+            None,
+            true,
+            &tokens,
+            &focus_handle,
+            |_, _, _| {},
+        );
+
         Ok(())
     }
 
