@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     App, Bounds, Context, DisplayChanges, DisplayEvent, DisplayId, PlatformDisplay, WindowBounds,
@@ -9,6 +10,9 @@ use gpui::{
 };
 use log::warn;
 use uuid::Uuid;
+
+/// The frame interval for inactive layer surfaces: about 30 Hz.
+const INACTIVE_FRAME_INTERVAL: Duration = Duration::from_micros(33_333);
 
 use crate::theme::materials;
 use crate::ui::bar;
@@ -49,7 +53,7 @@ impl ShellApp {
             focus: false,
             show: true,
             // The bar never takes keyboard focus, but it animates under the pointer.
-            inactive_frame_interval: None,
+            inactive_frame_interval: Some(INACTIVE_FRAME_INTERVAL),
             kind: gpui::WindowKind::LayerShell(layer_shell::LayerShellOptions {
                 namespace: BAR_NAMESPACE.to_owned(),
                 layer: layer_shell::Layer::Top,

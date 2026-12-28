@@ -342,6 +342,7 @@ impl Backdrops {
             // compositor reports it, so that is where its first fade starts.
             let from = match self.fades.get(&key) {
                 Some(fade) if fade.to == to => continue,
+                Some(fade) if fade.shown(now, tokens).0 == to => continue,
                 Some(fade) => fade.shown(now, tokens).0,
                 None => assumed,
             };
@@ -574,6 +575,47 @@ mod tests {
         assert!(backdrops.refraction(namespace, &tokens).is_none());
         assert!(!backdrops.window_can_change_backdrop(&tokens));
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_ui_shell_backdrop_refresh_one_px_jitter_with_unchanged_target_starts_no_new_fade()
+    -> Result<()> {
+        let tokens = Tokens::default();
+        let namespace = super::super::BAR_NAMESPACE;
+        let layout = |x: i32| SurfaceLayout {
+            blur: Blur::Off,
+            outputs: vec![OutputSurfaces {
+                name: "test-output".into(),
+                size: [64, 64],
+                windows: vec![],
+                layers: vec![(namespace.to_owned(), Area::new(x, 0, 64, 16))],
+            }],
+        };
+        let mut backdrops = Backdrops::default();
+
+        backdrops.layout = Some(layout(0));
+        let _ = backdrops.refresh(&tokens);
+        assert_eq!(backdrops.fades.len(), 1);
+        let started = backdrops
+            .fades
+            .values()
+            .next()
+            .ok_or("missing fade")?
+            .started;
+
+        backdrops.layout = Some(layout(1));
+        assert!(!backdrops.refresh(&tokens));
+        assert_eq!(backdrops.fades.len(), 1);
+        assert_eq!(
+            backdrops
+                .fades
+                .values()
+                .next()
+                .ok_or("missing fade")?
+                .started,
+            started
+        );
         Ok(())
     }
 
