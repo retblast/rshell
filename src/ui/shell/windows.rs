@@ -7,10 +7,15 @@ use std::time::Duration;
 use gpui::{AnyWindowHandle, App, Context, Entity, Render, Window, WindowOptions, layer_shell};
 use log::error;
 
-/// The frame interval for inactive layer surfaces: about 30 Hz.
-const INACTIVE_FRAME_INTERVAL: Duration = Duration::from_micros(33_333);
-
 use crate::ui::shell::ShellApp;
+
+/// The frame interval for inactive layer surfaces: 33_333 us, about 30 Hz.
+///
+/// Inactive layer surfaces do not take keyboard focus, so they are paced
+/// at this interval instead of the display refresh rate. That keeps idle
+/// surfaces from redrawing every frame. Active animations should use
+/// `active_frame_interval` / active surface state, not this constant.
+const INACTIVE_FRAME_INTERVAL: Duration = Duration::from_micros(33_333);
 
 /// One pending request to open a child window.
 ///

@@ -620,6 +620,39 @@ mod tests {
     }
 
     #[test]
+    fn test_ui_shell_backdrop_refresh_empty_target_removes_fades_without_reinsertion() -> Result<()>
+    {
+        let tokens = Tokens::default();
+        let namespace = super::super::BAR_NAMESPACE;
+        let layout = SurfaceLayout {
+            blur: Blur::Off,
+            outputs: vec![OutputSurfaces {
+                name: "test-output".into(),
+                size: [64, 64],
+                windows: vec![],
+                layers: vec![(namespace.to_owned(), Area::new(0, 0, 64, 16))],
+            }],
+        };
+        let mut backdrops = Backdrops::default();
+
+        backdrops.layout = Some(layout);
+        // The target is the assumed backdrop, so nothing changes, but the
+        // surface still gets its (settled) fade entry.
+        assert!(!backdrops.refresh(&tokens));
+        assert_eq!(backdrops.fades.len(), 1);
+
+        // An empty target removes the fade once and reports the change.
+        backdrops.layout = None;
+        assert!(backdrops.refresh(&tokens));
+        assert!(backdrops.fades.is_empty());
+
+        // A repeated empty refresh is a no-op: no re-insertion, no change.
+        assert!(!backdrops.refresh(&tokens));
+        assert!(backdrops.fades.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn test_ui_shell_backdrop_fade_shown_moves_between_the_backdrops_for_the_medium_duration()
     -> Result<()> {
         // -- Setup & Fixtures
