@@ -101,10 +101,24 @@ impl PassivePointer {
     }
 }
 
+/// Whether client-side shadows and highlights are drawn for a compositor
+/// that uses the material manager.
+pub(in crate::ui) fn client_fx_enabled(uses_material_manager: bool) -> bool {
+    !uses_material_manager
+}
+
 impl ShellApp {
     /// Whether the compositor supports the Meniscus material manager protocol.
     pub(in crate::ui) fn uses_material_manager(&self) -> bool {
         self.material_manager
+    }
+
+    /// Whether this surface draws its own shadows and highlights.
+    ///
+    /// The material manager owns those effects, so client-side FX would
+    /// duplicate them. Compositors without it keep the client-side fallback.
+    pub(in crate::ui) fn draws_client_fx(&self) -> bool {
+        client_fx_enabled(self.material_manager)
     }
 
     /// Configure a surface for the compositor path in use.
@@ -223,3 +237,20 @@ impl ShellApp {
         self.backdrops_updated(changed, cx);
     }
 }
+
+// region:    --- Tests
+
+#[cfg(test)]
+mod tests {
+    use super::client_fx_enabled;
+
+    #[test]
+    fn test_ui_client_fx_enabled_only_without_material_manager() {
+        // The material manager owns shadows and highlights, so the client
+        // must not duplicate them. Without it, the fallback stays on.
+        assert!(!client_fx_enabled(true));
+        assert!(client_fx_enabled(false));
+    }
+}
+
+// endregion: --- Tests

@@ -627,6 +627,9 @@ impl gpui::Render for LauncherView {
             .shell
             .read(cx)
             .surface_tokens(LAUNCHER_NAMESPACE, None, window);
+        // The material manager owns the shadow, so draw it only on the
+        // client-side fallback.
+        let client_fx = self.shell.read(cx).draws_client_fx();
         self.motion.finish_popup(&self.shell, window, &tokens, cx);
         let (_, _, secondary) = materials::frost_palette(&tokens);
         let items = self.matching_items(cx);
@@ -771,7 +774,7 @@ impl gpui::Render for LauncherView {
             .child(
                 controls::field(field_id, search_focused, &tokens)
                     .min_h(px(34.))
-                    .shadow_sm()
+                    .when(client_fx, |field| field.shadow_sm())
                     .child(
                         crate::theme::text_input::Input::new(&self.search)
                             .appearance(false)

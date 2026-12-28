@@ -104,8 +104,12 @@ pub fn render(
             )
         });
 
-    let (rim_dark, rim_light) =
-        materials::panel_rim_lines(tokens.meniscus().glass.rim, tokens.fallbacks.edge, &tokens);
+    // The material manager owns the rim and halo, so draw them only on the
+    // client-side fallback.
+    let client_fx = shell.draws_client_fx();
+    let rim_lines = client_fx.then(|| {
+        materials::panel_rim_lines(tokens.meniscus().glass.rim, tokens.fallbacks.edge, &tokens)
+    });
     let tint = materials::bar_background(&tokens);
     let refracts = refraction.is_some();
     let backdrop = refraction.map(|refraction| {
@@ -144,13 +148,17 @@ pub fn render(
                 crate::theme::SurfaceTag::Glass,
                 tokens.preferences(),
             ))
-            .children(shell.bar_light.halo(0., &tokens))
-            .children(rim_light.map(|light| {
-                shell
-                    .bar_light
-                    .clone()
-                    .with_rim_reach(tokens.controls.lighting.rim_light_reach)
-                    .rim(0., light, rim_dark)
+            .when(client_fx, |bar| {
+                bar.children(shell.bar_light.halo(0., &tokens))
+            })
+            .children(rim_lines.and_then(|(rim_dark, rim_light)| {
+                rim_light.map(|light| {
+                    shell
+                        .bar_light
+                        .clone()
+                        .with_rim_reach(tokens.controls.lighting.rim_light_reach)
+                        .rim(0., light, rim_dark)
+                })
             }))
             .child(render_workspaces(&chips, &tokens, cx))
             .child(render_title(title, app_name, &tokens))
