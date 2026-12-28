@@ -342,7 +342,6 @@ impl Backdrops {
             // compositor reports it, so that is where its first fade starts.
             let from = match self.fades.get(&key) {
                 Some(fade) if fade.to == to => continue,
-                Some(fade) if fade.shown(now, tokens).0 == to => continue,
                 Some(fade) => fade.shown(now, tokens).0,
                 None => assumed,
             };
