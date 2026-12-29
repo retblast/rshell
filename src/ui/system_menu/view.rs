@@ -1206,11 +1206,11 @@ impl SystemMenu {
                         tokens,
                         cx.listener(|view, _, _, cx| view.answer_pairing(false, cx)),
                     ))
-                    .child(button::droplet(
+                    .child(button::styled(
                         "confirm-pairing",
                         "Confirm",
                         "Confirm",
-                        button::Tone::Accent,
+                        button::Tone::Accent.style(tokens),
                         None,
                         true,
                         tokens,
@@ -1447,12 +1447,24 @@ impl SystemMenu {
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(div().debug_selector(|| "lock-session".to_owned()).child(
-                    button::droplet_with_icon(
+                .child(div().debug_selector(|| "lock-session".to_owned()).child({
+                    let lock_ink = materials::to_rgba(button::Tone::Accent.ink(tokens));
+                    let lock_icon_size = tokens.meniscus().droplet.label.icon;
+                    let lock_content = div()
+                        .flex()
+                        .items_center()
+                        .gap(px(tokens.meniscus().droplet.label.gap))
+                        .child(meniscus_ui::icons::sized_icon(
+                            IconName::Lock,
+                            lock_icon_size,
+                            lock_ink,
+                        ))
+                        .child("Lock");
+                    button::styled(
                         "lock-session",
                         "Lock",
-                        IconName::Lock,
-                        button::Tone::Accent,
+                        lock_content,
+                        button::Tone::Accent.style(tokens),
                         None,
                         true,
                         tokens,
@@ -1465,8 +1477,8 @@ impl SystemMenu {
                                 cx,
                             );
                         }),
-                    ),
-                ))
+                    )
+                }))
                 .when(self.quick_controls.is_none(), |row| {
                     row.child(self.utilities(tokens, cx))
                 })
@@ -1489,11 +1501,11 @@ impl SystemMenu {
                 div()
                     .flex()
                     .gap_2()
-                    .child(button::droplet(
+                    .child(button::styled(
                         "cancel-logout",
                         "Cancel",
                         "Cancel",
-                        button::Tone::Neutral,
+                        button::Tone::Neutral.style(tokens),
                         None,
                         true,
                         tokens,

@@ -875,11 +875,11 @@ impl SettingsPanel {
                             div()
                                 .self_start()
                                 .debug_selector(|| "browse-slideshow".to_owned())
-                                .child(button::droplet(
+                                .child(button::styled(
                                     "browse-slideshow",
                                     "Browse",
                                     "Browse",
-                                    button::Tone::Neutral,
+                                    button::Tone::Neutral.style(tokens),
                                     None,
                                     true,
                                     tokens,
@@ -907,11 +907,11 @@ impl SettingsPanel {
                             };
                             div()
                                 .self_start()
-                                .child(button::droplet(
+                                .child(button::styled(
                                     "toggle-slideshow-pause",
                                     pause_label,
                                     pause_label,
-                                    button::Tone::Neutral,
+                                    button::Tone::Neutral.style(tokens),
                                     None,
                                     true,
                                     tokens,
@@ -971,11 +971,11 @@ impl SettingsPanel {
                 div()
                     .self_start()
                     .debug_selector(|| "apply-wallpaper".to_owned())
-                    .child(button::droplet(
+                    .child(button::styled(
                         "apply-wallpaper",
                         "Apply Wallpaper",
                         "Apply Wallpaper",
-                        button::Tone::Accent,
+                        button::Tone::Accent.style(tokens),
                         None,
                         true,
                         tokens,
@@ -1148,11 +1148,11 @@ impl SettingsPanel {
                 div()
                     .self_start()
                     .debug_selector(|| "apply-appearance".to_owned())
-                    .child(button::droplet(
+                    .child(button::styled(
                         "apply-appearance",
                         "Apply Appearance",
                         "Apply Appearance",
-                        button::Tone::Accent,
+                        button::Tone::Accent.style(tokens),
                         None,
                         true,
                         tokens,
@@ -1328,11 +1328,11 @@ impl SettingsPanel {
                             .child("Automatic keeps the current display until it disconnects. A preferred display takes priority when available."),
                     ),
             )
-            .child(div().self_start().child(button::droplet(
+            .child(div().self_start().child(button::styled(
                 "apply-displays",
                 "Apply Displays",
                 "Apply Displays",
-                button::Tone::Accent,
+                button::Tone::Accent.style(tokens),
                 None,
                 true,
                 tokens,
@@ -1758,11 +1758,11 @@ impl SettingsPanel {
                 }),
                 tokens,
             ))
-            .child(div().self_start().child(button::droplet(
+            .child(div().self_start().child(button::styled(
                 "apply-shell",
                 "Apply Shell",
                 "Apply Shell",
-                button::Tone::Accent,
+                button::Tone::Accent.style(tokens),
                 None,
                 true,
                 tokens,
