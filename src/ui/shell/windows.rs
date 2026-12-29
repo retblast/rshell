@@ -76,9 +76,13 @@ pub(in crate::ui) fn defer_window_open<V: Render + 'static>(
         let dismiss_outside = matches!(&options.kind, gpui::WindowKind::LayerShell(layer)
             if layer.layer == layer_shell::Layer::Overlay
                 && layer.keyboard_interactivity == layer_shell::KeyboardInteractivity::Exclusive);
+        let should_focus = options.focus;
         match cx.open_window_sync(options, build_root_view) {
             Ok(handle) => {
                 let handle = AnyWindowHandle::from(handle);
+                if should_focus {
+                    let _ = handle.update(cx, |_, window, _| window.activate_window());
+                }
                 shell.update(cx, |shell, cx| {
                     if dismiss_outside {
                         shell.watch_outside_click(handle, cx);

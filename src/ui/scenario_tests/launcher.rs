@@ -79,6 +79,42 @@ fn test_ui_launcher_row_whose_icon_cannot_load_shows_the_letter_tile(cx: &mut Te
 }
 
 #[gpui::test]
+fn test_ui_launcher_search_input_holds_focus_immediately_on_open(cx: &mut TestAppContext) {
+    run_scenario(cx, |cx| {
+        // -- Setup & Fixtures
+        let config_path = scenario_path("launcher-initial-focus");
+        let shell = create_shell(cx, &config_path)?;
+        let (launcher, view, _launches, _results) = open_launcher(cx, &shell, &["Alpha", "Beta"])?;
+        let mut launcher = gpui::VisualTestContext::from_window(launcher, cx);
+
+        // -- Check
+        let (search_focused, window_active) = launcher.update(|window, cx| {
+            let focused = view
+                .read(cx)
+                .search
+                .read(cx)
+                .focus_handle(cx)
+                .is_focused(window);
+            let active = window.is_window_active();
+            (focused, active)
+        });
+        assert!(
+            search_focused,
+            "launcher search input should hold focus immediately after open"
+        );
+        assert!(
+            window_active,
+            "launcher window should be active immediately after open"
+        );
+
+        cx.update(|cx| shell.update(cx, |shell, cx| shell.close_launcher(cx)));
+        remove_scenario_files(&config_path);
+
+        Ok(())
+    });
+}
+
+#[gpui::test]
 fn test_ui_launcher_tab_reaches_the_last_row_and_enter_launches_it(cx: &mut TestAppContext) {
     run_scenario(cx, |cx| {
         // -- Setup & Fixtures
