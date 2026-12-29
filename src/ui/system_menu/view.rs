@@ -2531,20 +2531,20 @@ impl Render for SystemMenu {
                             // Reserve a two-digit count slot whenever the
                             // button is not a back button, so the header
                             // does not shift when the count appears or
-                            // disappears. The placeholder is invisible,
-                            // and the button itself keeps the shared
+                            // disappears. When there is no unread count,
+                            // use an empty spacer instead of invisible
+                            // text, and the button itself keeps the shared
                             // capsule shape with the target min_w/min_h.
                             let count = (!showing_subpage).then(|| {
-                                div()
-                                    .min_w(px(28.))
-                                    .flex_shrink_0()
-                                    .text_center()
-                                    .when(unread == 0, |slot| slot.opacity(0.))
-                                    .child(if unread == 0 {
-                                        "99".to_owned()
-                                    } else {
-                                        unread.to_string()
-                                    })
+                                if unread == 0 {
+                                    div().min_w(px(28.)).flex_shrink_0()
+                                } else {
+                                    div()
+                                        .min_w(px(28.))
+                                        .flex_shrink_0()
+                                        .text_center()
+                                        .child(unread.to_string())
+                                }
                             });
                             let content = div()
                                 .flex()
