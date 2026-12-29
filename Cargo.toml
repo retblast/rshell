@@ -3,7 +3,7 @@ members = [".", "crates/rshell-pinentry"]
 
 [package]
 name = "rshell"
-version = "0.32.7"
+version = "0.32.8"
 edition = "2024"
 rust-version = "1.92"
 description = "A personal GPUI desktop shell for Hyprland"

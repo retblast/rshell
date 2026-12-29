@@ -696,6 +696,10 @@ pub(in crate::ui) struct SystemMenu {
     /// the dialog claim the same focus target. A dedicated handle lets
     /// the button be focused and tabbed to independently.
     close_focus: FocusHandle,
+    /// Reclaim the menu focus on the next render after a page opens,
+    /// closes, or switches. Render does not reclaim on every frame:
+    /// that would steal focus from a child input inside a subpage.
+    reclaim_focus: bool,
     showing_notifications: bool,
     settings: Option<Entity<SettingsPanel>>,
     information: Option<Entity<DiagnosticsView>>,
@@ -755,6 +759,7 @@ impl SystemMenu {
             shell,
             focus,
             close_focus,
+            reclaim_focus: false,
             showing_notifications: entry == MenuEntry::Notifications,
             settings: None,
             information: None,
@@ -787,12 +792,14 @@ impl SystemMenu {
     }
 
     fn open_sensors(&mut self, bounds: Bounds<gpui::Pixels>, cx: &mut Context<Self>) {
+        self.reclaim_focus = true;
         self.showing_sensors = true;
         self.page_motion = emerge::Emerge::new(Some(self.motion.local_origin(bounds.center())));
         cx.notify();
     }
 
     pub(in crate::ui) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reclaim_focus = true;
         let shell = self.shell.read(cx);
         let wallpaper = shell.wallpaper_runtime.settings().clone();
         let config = shell.shell_config.clone();
@@ -822,11 +829,13 @@ impl SystemMenu {
     }
 
     pub(in crate::ui) fn open_information(&mut self, cx: &mut Context<Self>) {
+        self.reclaim_focus = true;
         self.information = Some(cx.new(|cx| DiagnosticsView::new(self.shell.clone(), cx)));
         cx.notify();
     }
 
     pub(in crate::ui) fn open_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reclaim_focus = true;
         self.clipboard =
             Some(cx.new(|cx| ClipboardHistoryView::new(self.shell.clone(), NAMESPACE, window, cx)));
         cx.notify();
@@ -861,6 +870,7 @@ impl SystemMenu {
     }
 
     fn open_notifications(&mut self, cx: &mut Context<Self>) {
+        self.reclaim_focus = true;
         self.showing_notifications = true;
         self.shell.update(cx, |shell, cx| {
             shell.system_menu_entry = Some(MenuEntry::Notifications);
@@ -961,6 +971,7 @@ impl SystemMenu {
         bounds: Bounds<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
+        self.reclaim_focus = true;
         self.device_page = page;
         self.scrolls.quick_controls = controls::PageScroll::default();
         self.quick_controls = Some(quick_controls::State::default());
@@ -2302,10 +2313,16 @@ impl Render for SystemMenu {
             pairing.input = Some(input);
         }
         // Opening a page removes the control that had focus. The menu takes
-        // focus back, so Tab and Escape still reach it.
-        if !self.focus.contains_focused(window, cx) {
+        // focus back, so Tab and Escape still reach it. Only reclaim on a
+        // page transition, or when nothing holds focus at all: reclaiming
+        // on every render would steal focus from a child input (for
+        // example in settings/wallpapers) that the user is typing in.
+        let reclaim = (self.reclaim_focus || window.focused(cx).is_none())
+            && !self.focus.contains_focused(window, cx);
+        if reclaim {
             self.focus.focus(window, cx);
         }
+        self.reclaim_focus = false;
         let shell = self.shell.read(cx);
         let tokens = shell.surface_tokens(NAMESPACE, None, window);
         let time = shell.time();
