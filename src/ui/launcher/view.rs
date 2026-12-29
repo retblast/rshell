@@ -38,6 +38,9 @@ pub struct LauncherView {
 
     /// Intercepts launcher keys before the text input consumes them.
     _key_subscription: Subscription,
+
+    /// Opt-in UI snapshot socket, kept alive for the window's lifetime.
+    _snapshot_ipc: Option<gpui::UiSnapshotIpcHandle>,
 }
 
 /// A focus handle for each row of a list, so that Tab stops on a row, the
@@ -203,6 +206,22 @@ impl LauncherView {
             })
         };
 
+        let _snapshot_ipc = match std::env::var("GPUI_UI_SNAPSHOT_SOCKET") {
+            Ok(path) if !path.is_empty() => {
+                window.set_ui_snapshot_enabled(true);
+                match window.start_ui_snapshot_socket(path.clone(), cx) {
+                    Ok(handle) => {
+                        log::info!("UI snapshot socket listening on {path}");
+                        Some(handle)
+                    }
+                    Err(error) => {
+                        log::warn!("could not start UI snapshot socket on {path}: {error}");
+                        None
+                    }
+                }
+            }
+            _ => None,
+        };
         let scroll = gpui::UniformListScrollHandle::new();
         Self {
             shell,
@@ -220,6 +239,7 @@ impl LauncherView {
             file_status: FileStatus::Idle,
             activating: false,
             _key_subscription: key_subscription,
+            _snapshot_ipc,
         }
     }
 
