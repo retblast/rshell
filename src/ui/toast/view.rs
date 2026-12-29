@@ -41,6 +41,7 @@ fn toast_data(notice: &Notification) -> ToastData {
                 label: action.label.clone(),
             })
             .collect(),
+        ..Default::default()
     }
 }
 

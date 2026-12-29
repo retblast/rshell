@@ -49,8 +49,8 @@
             cargoLock = {
               lockFile = ./Cargo.lock;
               outputHashes = {
-                "gpui-0.3.0" = "sha256-pkm6kgsBL/p3wIEJSvSFIncUJueOZf51wnqJuZ6576E=";
-                "meniscus-core-0.3.0" = "sha256-KjErOdH7UcE8Pwv9yBVYApzP6Cvk3rn4q+Qz8hgX5i0=";
+                "gpui-0.3.0" = "sha256-fZQWIuEGGzSITUgkivYRPqFVCgYaLUqAkh4juxPLPvI=";
+                "meniscus-core-0.3.0" = "sha256-b5UIRolIk5NtLcxgF32oimk3Zk8J6s3hYQtva/GZx6k=";
                 "naga-31.0.1" = "sha256-36bQyHuERQ5PB8V6osOC7w5vs4AjkfGbY1eoJ91dBLA=";
                 "zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
                 "wasm_thread-0.3.3" = "sha256-+lRLCIk0S6Y5ORYjDKsYYHia2FtoSoh+rWkQh7mnPBE=";
@@ -120,8 +120,8 @@
             cargoLock = {
               lockFile = ./Cargo.lock;
               outputHashes = {
-                "gpui-0.3.0" = "sha256-pkm6kgsBL/p3wIEJSvSFIncUJueOZf51wnqJuZ6576E=";
-                "meniscus-core-0.3.0" = "sha256-KjErOdH7UcE8Pwv9yBVYApzP6Cvk3rn4q+Qz8hgX5i0=";
+                "gpui-0.3.0" = "sha256-fZQWIuEGGzSITUgkivYRPqFVCgYaLUqAkh4juxPLPvI=";
+                "meniscus-core-0.3.0" = "sha256-b5UIRolIk5NtLcxgF32oimk3Zk8J6s3hYQtva/GZx6k=";
                 "naga-31.0.1" = "sha256-36bQyHuERQ5PB8V6osOC7w5vs4AjkfGbY1eoJ91dBLA=";
                 "zed-font-kit-0.14.1-zed" = "sha256-KXygi0olNQi5yM8eaJVykNDtbPMDjT+cWPBF8UrtXR4=";
                 "wasm_thread-0.3.3" = "sha256-+lRLCIk0S6Y5ORYjDKsYYHia2FtoSoh+rWkQh7mnPBE=";
