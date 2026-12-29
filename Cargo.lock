@@ -4679,7 +4679,7 @@ dependencies = [
 
 [[package]]
 name = "rshell"
-version = "0.32.6"
+version = "0.32.7"
 dependencies = [
  "accesskit 0.25.2",
  "async-channel",
