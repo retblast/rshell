@@ -35,8 +35,12 @@ use super::{calendar, capture_tools};
 pub(in crate::ui) const NAMESPACE: &str = "rshell-system-menu";
 
 fn volume_icon(value: Option<u8>, muted: bool) -> IconName {
+    // Precedence keeps the three silent states distinct: an
+    // unavailable sink (slashed speaker) outranks the mute flag,
+    // which outranks the level, so a muted sink at any level shows
+    // the crossed speaker and an unmuted 0% sink shows the bare
+    // speaker with no waves.
     match (value, muted) {
-        // Unpolled or unavailable: distinct from a muted sink.
         (None, _) => IconName::VolumeOff,
         (_, true) => IconName::VolumeX,
         (Some(0), _) => IconName::Volume,
@@ -2524,6 +2528,24 @@ impl Render for SystemMenu {
                             } else {
                                 format!("Notifications, {unread} unread")
                             };
+                            // Reserve a two-digit count slot whenever the
+                            // button is not a back button, so the header
+                            // does not shift when the count appears or
+                            // disappears. The placeholder is invisible,
+                            // and the button itself keeps the shared
+                            // capsule shape with the target min_w/min_h.
+                            let count = (!showing_subpage).then(|| {
+                                div()
+                                    .min_w(px(28.))
+                                    .flex_shrink_0()
+                                    .text_center()
+                                    .when(unread == 0, |slot| slot.opacity(0.))
+                                    .child(if unread == 0 {
+                                        "99".to_owned()
+                                    } else {
+                                        unread.to_string()
+                                    })
+                            });
                             let content = div()
                                 .flex()
                                 .items_center()
@@ -2536,10 +2558,7 @@ impl Render for SystemMenu {
                                     },
                                     ink,
                                 ))
-                                .children(
-                                    (!showing_subpage && unread > 0)
-                                        .then(|| div().child(unread.to_string())),
-                                );
+                                .children(count);
                             button::button(
                                 "toggle-system-notifications",
                                 label,
@@ -2689,6 +2708,22 @@ mod tests {
 
     use super::*;
     use gpui::point;
+
+    #[test]
+    fn test_ui_system_menu_volume_icon_distinguishes_zero_muted_and_unavailable() -> Result<()> {
+        // -- Exec & Check
+        // Unmuted 0% is the bare speaker; muted is crossed at any
+        // level, including 0%; unavailable outranks both.
+        assert_eq!(volume_icon(Some(0), false), IconName::Volume);
+        assert_eq!(volume_icon(Some(0), true), IconName::VolumeX);
+        assert_eq!(volume_icon(Some(65), true), IconName::VolumeX);
+        assert_eq!(volume_icon(None, false), IconName::VolumeOff);
+        assert_eq!(volume_icon(None, true), IconName::VolumeOff);
+        assert_eq!(volume_icon(Some(30), false), IconName::Volume1);
+        assert_eq!(volume_icon(Some(80), false), IconName::Volume2);
+
+        Ok(())
+    }
 
     #[test]
     fn test_ui_system_menu_pairing_drop_cancels_and_rejects_prompt() -> Result<()> {

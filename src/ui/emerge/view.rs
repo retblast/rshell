@@ -82,6 +82,16 @@ pub(in crate::ui) type TriggerClick =
 /// `build` receives the click handler to give the control. The wrapper
 /// records the control's laid-out bounds, which the handler passes to
 /// `activate`. Meniscus controls already carry their press physics.
+///
+/// Invariant: `build` must return a single root element whose bounds are
+/// the control's bounds. The wrapper records `children.first()`, so a
+/// root that adds margin or padding, or that centers a smaller control
+/// inside a larger box, anchors the overlay to the wrapper instead of
+/// the control. Every caller was audited against this: the slot and
+/// tooltip wrappers in the bar, dock, and system menu add no margin
+/// or padding, and the dock slot is itself the tile-sized hit target.
+/// A new caller that needs a wrapper must size the wrapper to the
+/// control, or capture the bounds another way.
 pub(in crate::ui) fn trigger<V: 'static, E: IntoElement>(
     id: &str,
     cx: &Context<V>,

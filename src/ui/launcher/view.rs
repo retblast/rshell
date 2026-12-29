@@ -652,15 +652,22 @@ impl gpui::Render for LauncherView {
         let client_fx = self.shell.read(cx).draws_client_fx();
         self.search
             .update(cx, |state, cx| state.set_tokens(&tokens, cx));
-        if window.focused(cx).is_none() {
-            // Reclaim focus so typing works immediately on open.
-            self.search.update(cx, |state, cx| state.focus(window, cx));
-        }
         self.motion.finish_popup(&self.shell, window, &tokens, cx);
         let (_, _, secondary) = materials::frost_palette(&tokens);
         let items = self.matching_items(cx);
         let total = items.len();
         let search_focus = self.search.read(cx).focus_handle(cx);
+        if window.focused(cx).is_none()
+            && !search_focus.is_focused(window)
+            && self.rows.focused(window).is_none()
+        {
+            // Reclaim focus so typing works immediately on open. Only
+            // when nothing in the window holds focus: a focused search
+            // field or result row already owns the keyboard, and
+            // refocusing the search would fight the row the user
+            // tabbed or clicked to.
+            self.search.update(cx, |state, cx| state.focus(window, cx));
+        }
         self.rows.resize(total, &search_focus, window, cx);
         let search_focused = search_focus.is_focused(window);
         // The row that has the keyboard is the selected one, also after it
