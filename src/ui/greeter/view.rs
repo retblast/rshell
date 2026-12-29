@@ -236,22 +236,22 @@ impl Render for Greeter {
             panel = panel
                 .child(div().child(prompt.clone()))
                 .child(field)
-                .child(button::droplet(
+                .child(button::styled(
                     "greeter-submit",
                     "Continue",
                     "Continue",
-                    button::Tone::Accent,
+                    button::Tone::Accent.style(&tokens),
                     None,
                     true,
                     &tokens,
                     cx.listener(|view, _, _, cx| view.submit(cx)),
                 ));
         } else if self.answer.is_none() {
-            panel = panel.child(button::droplet(
+            panel = panel.child(button::styled(
                 "greeter-retry",
                 "Try Again",
                 "Try Again",
-                button::Tone::Accent,
+                button::Tone::Accent.style(&tokens),
                 None,
                 true,
                 &tokens,

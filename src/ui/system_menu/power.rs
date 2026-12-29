@@ -138,11 +138,11 @@ impl SystemMenu {
                 div()
                     .flex()
                     .gap_2()
-                    .child(button::droplet(
+                    .child(button::styled(
                         "cancel-power",
                         "Cancel",
                         "Cancel",
-                        button::Tone::Neutral,
+                        button::Tone::Neutral.style(tokens),
                         None,
                         true,
                         tokens,
