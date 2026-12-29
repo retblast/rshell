@@ -420,27 +420,9 @@ impl Render for Dock {
         }
         if show_launcher {
             let app = self.shell.clone();
-            let control = div()
-                .id("dock-apps-slot")
-                .size(px(TILE_WIDTH as f32))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(materials::finish_projective_control(
-                    materials::projective_control("dock-apps", &tokens, ControlState::Resting)
-                        .aria_label("Apps")
-                        .child(crate::theme::icons::icon(IconName::Grid2x2, ink).size(px(22.))),
-                    &tokens,
-                ));
-            let control = if shell.launcher_visible() {
-                control
-            } else {
-                tooltip::attach(control, "dock-apps", "Apps".into(), cx)
-            };
-            dock = dock.child(emerge::trigger_stateful(
+            let open = shell.launcher_visible();
+            dock = dock.child(emerge::trigger(
                 "dock-apps",
-                control,
-                &tokens,
                 cx,
                 move |_, bounds, window, cx| {
                     let viewport = window.viewport_size();
@@ -455,6 +437,39 @@ impl Render for Dock {
                         },
                     );
                     app.update(cx, |shell, cx| shell.toggle_launcher(anchor, cx));
+                },
+                |click| {
+                    let control = materials::finish_projective_control(
+                        materials::projective_control(
+                            "dock-apps",
+                            &tokens,
+                            if open {
+                                ControlState::Selected
+                            } else {
+                                ControlState::Resting
+                            },
+                        )
+                        .aria_label("Apps")
+                        .on_click(move |event, window, cx| click(event, window, cx))
+                        .child(
+                            crate::theme::icons::icon(IconName::Grid2x2, ink)
+                                .size(px(22.))
+                                .flex_shrink_0(),
+                        ),
+                        &tokens,
+                    );
+                    let control = div()
+                        .id("dock-apps-slot")
+                        .size(px(TILE_WIDTH as f32))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(control);
+                    if open {
+                        control
+                    } else {
+                        tooltip::attach(control, "dock-apps", "Apps".into(), cx)
+                    }
                 },
             ));
         }

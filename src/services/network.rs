@@ -49,6 +49,9 @@ fn read(connection: &Connection) -> zbus::Result<NetworkStatus> {
     let manager = proxy(connection, ROOT, SERVICE)?;
     let primary: OwnedObjectPath = manager.get_property("PrimaryConnection")?;
     if primary.as_str() == "/" {
+        // No primary connection. State 70 (CONNECTED_GLOBAL) with no
+        // primary names no connection, so degrade to LocalOnly rather
+        // than claim a connected network.
         return Ok(match manager.get_property::<u32>("State")? {
             40 => NetworkStatus::Connecting,
             50..=70 => NetworkStatus::LocalOnly,
@@ -109,8 +112,23 @@ pub fn watch() -> crate::Result<async_channel::Receiver<NetworkStatus>> {
                 }
                 let status = match connection.as_ref().map(read) {
                     Some(Ok(status)) => status,
-                    _ => {
+                    Some(Err(error)) => {
+                        // Log once per transition into Unavailable; repeated
+                        // failures while already unavailable stay at debug.
+                        if previous != NetworkStatus::Unavailable {
+                            log::warn!("Network status read failed: {error}");
+                        } else {
+                            log::debug!("Network status read failed: {error}");
+                        }
                         connection = None;
+                        NetworkStatus::Unavailable
+                    }
+                    None => {
+                        if previous != NetworkStatus::Unavailable {
+                            log::warn!("NetworkManager system bus connection unavailable");
+                        } else {
+                            log::debug!("NetworkManager system bus connection unavailable");
+                        }
                         NetworkStatus::Unavailable
                     }
                 };

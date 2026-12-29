@@ -358,35 +358,46 @@ fn render_launcher_button(
     tokens: &Tokens,
     cx: &mut Context<ShellApp>,
 ) -> impl IntoElement {
-    emerge::bar_trigger(
-        "launcher-button-fade",
-        div()
-            .id("launcher-button-slot")
-            .when(!shell.launcher_visible(), |button| {
-                crate::ui::tooltip::attach(button, "apps", "Apps".into(), cx)
-            })
-            .child(materials::finish_projective_control(
-                materials::projective_control("launcher-button", tokens, ControlState::Resting)
-                    .aria_label("Apps")
-                    .child(
-                        crate::theme::icons::sized_icon(
-                            IconName::Grid2x2,
-                            18.,
-                            materials::bar_inks(tokens).0,
-                        )
-                        .flex_shrink_0(),
-                    ),
-                tokens,
-            )),
-        shell.launcher_visible(),
-        tokens,
+    let open = shell.launcher_visible();
+    emerge::trigger(
+        "launcher-button",
         cx,
-        |shell, bounds, window, cx| {
+        move |shell, bounds, window, cx| {
             shell.toggle_launcher(
                 emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
                 cx,
             );
             cx.notify();
+        },
+        |click| {
+            let control = materials::finish_projective_control(
+                materials::projective_control(
+                    "launcher-button",
+                    tokens,
+                    if open {
+                        ControlState::Selected
+                    } else {
+                        ControlState::Resting
+                    },
+                )
+                .aria_label("Apps")
+                .on_click(move |event, window, cx| click(event, window, cx))
+                .child(
+                    crate::theme::icons::sized_icon(
+                        IconName::Grid2x2,
+                        18.,
+                        materials::bar_inks(tokens).0,
+                    )
+                    .flex_shrink_0(),
+                ),
+                tokens,
+            );
+            div()
+                .id("launcher-button-slot")
+                .when(!open, |button| {
+                    crate::ui::tooltip::attach(button, "apps", "Apps".into(), cx)
+                })
+                .child(control)
         },
     )
 }

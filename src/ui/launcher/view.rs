@@ -650,6 +650,12 @@ impl gpui::Render for LauncherView {
         // The material manager owns the shadow, so draw it only on the
         // client-side fallback.
         let client_fx = self.shell.read(cx).draws_client_fx();
+        self.search
+            .update(cx, |state, cx| state.set_tokens(&tokens, cx));
+        if window.focused(cx).is_none() {
+            // Reclaim focus so typing works immediately on open.
+            self.search.update(cx, |state, cx| state.focus(window, cx));
+        }
         self.motion.finish_popup(&self.shell, window, &tokens, cx);
         let (_, _, secondary) = materials::frost_palette(&tokens);
         let items = self.matching_items(cx);
@@ -793,13 +799,17 @@ impl gpui::Render for LauncherView {
             .gap_3()
             .child(
                 controls::field(field_id, search_focused, &tokens)
-                    .min_h(px(34.))
+                    .flex()
+                    .items_center()
+                    .h(px(tokens.controls.target.max(34.)))
                     .when(client_fx, |field| field.shadow_sm())
                     .child(
-                        crate::theme::text_input::Input::new(&self.search)
-                            .appearance(false)
-                            .prefix(icon(IconName::Search, secondary))
-                            .w_full(),
+                        div().flex_1().min_w_0().h_full().child(
+                            crate::theme::text_input::Input::new(&self.search)
+                                .appearance(false)
+                                .with_tokens(&tokens)
+                                .prefix(icon(IconName::Search, secondary).flex_shrink_0()),
+                        ),
                     ),
             )
             .when(total == 0, |panel| {

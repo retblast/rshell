@@ -230,9 +230,19 @@ impl Render for Greeter {
                 input
             });
             let focus = input.read(cx).focus_handle(cx).is_focused(window);
+            input.update(cx, |state, cx| state.set_tokens(&tokens, cx));
             let field = controls::field(gpui::ElementId::View(input.entity_id()), focus, &tokens)
+                .flex()
+                .items_center()
+                .h(px(tokens.controls.target.max(34.)))
                 .w_full()
-                .child(Input::new(input).appearance(false).w_full());
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .child(Input::new(input).appearance(false).with_tokens(&tokens)),
+                );
             panel = panel
                 .child(div().child(prompt.clone()))
                 .child(field)
