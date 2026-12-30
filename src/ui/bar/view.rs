@@ -78,7 +78,7 @@ pub fn render(
     );
     let settings = shell.shell_config().shell.clone();
     let chips = workspace_chips(shell);
-    let (title, app_name) = focused_window(shell);
+    let (title, app_name, shrink_indicator) = focused_window(shell);
     let status = shell.status().clone();
     let notice = shell.osd.notice().map(|notice| {
         (
@@ -161,7 +161,7 @@ pub fn render(
                 })
             }))
             .child(render_workspaces(&chips, &tokens, cx))
-            .child(render_title(title, app_name, &tokens))
+            .child(render_title(title, app_name, shrink_indicator, &tokens))
             .children(
                 settings
                     .show_launcher
@@ -214,21 +214,21 @@ fn workspace_chips(shell: &ShellApp) -> Vec<Chip> {
 }
 
 /// The focused window title and its application display name.
-fn focused_window(shell: &ShellApp) -> (Option<String>, Option<String>) {
+fn focused_window(shell: &ShellApp) -> (Option<String>, Option<String>, Option<&'static str>) {
     let state = shell.state();
     let Some(window) = state
         .focused_window()
         .and_then(|id| state.window(id))
         .filter(|window| window.workspace() == state.active_workspace())
     else {
-        return (None, None);
+        return (None, None, None);
     };
     let title = truncate_title(window.title());
     let app_name = window
         .app_id()
         .map(|value| shell.app_catalog().display_name_for_class(value))
         .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case(&title));
-    (Some(title), app_name)
+    (Some(title), app_name, window.shrink_indicator())
 }
 
 /// Render the workspace strip.
@@ -310,6 +310,7 @@ fn render_chip(chip: &Chip, tokens: &Tokens, cx: &mut Context<ShellApp>) -> impl
 fn render_title(
     title: Option<String>,
     app_name: Option<String>,
+    shrink_indicator: Option<&'static str>,
     tokens: &Tokens,
 ) -> impl IntoElement {
     let (ink, secondary) = materials::bar_inks(tokens);
@@ -339,6 +340,14 @@ fn render_title(
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             );
+            if let Some(indicator) = shrink_indicator {
+                cluster = cluster.child(
+                    div()
+                        .text_color(secondary)
+                        .text_size(px(BODY_SIZE))
+                        .child(indicator),
+                );
+            }
         }
         None => {
             cluster = cluster.child(

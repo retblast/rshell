@@ -401,6 +401,11 @@ impl Peer<'_> {
             Command::SwitchKeyboardLayout { session } => {
                 (session, None, "keyboard_layout", json!("next"))
             }
+            Command::ToggleShrinkable {
+                session,
+                action,
+                address,
+            } => (session, Some(action), "toggle_shrinkable", json!(address)),
             Command::RefreshMonitors { session: target } if target == session => {
                 return self
                     .send(SessionUpdate::MonitorSnapshot {
@@ -622,6 +627,52 @@ mod tests {
                     assert!(error.to_string().contains("inactive"));
                 }
                 assert!(events.is_empty());
+            }
+            Ok(())
+        }))
+    }
+
+    #[test]
+    fn test_services_rcomp_toggle_shrinkable_reports_applied_and_unknown_window() -> Result<()> {
+        async_io::block_on(timed(async {
+            let (updates, events) = async_channel::bounded(4);
+            let mut peer = peer(&updates)?;
+            let mut bytes = Vec::new();
+            for (action, result, ok) in [(1_u64, "applied", true), (2, "unknown_window", false)] {
+                let response =
+                    json!({"version":1,"generation":"first","action":action,"result":result});
+                let mut socket = BufReader::new(Cursor::new(format!("{response}\n").into_bytes()));
+                let offset = socket.fill_buf().await?.len();
+                peer.handle(
+                    Command::ToggleShrinkable {
+                        session: 7,
+                        action: ActionId::new(action),
+                        address: "w".to_owned(),
+                    },
+                    &mut socket,
+                    &mut bytes,
+                )
+                .await?;
+                let data = socket.into_inner().into_inner();
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&data[offset..])?,
+                    json!({"version":1,"generation":"first","action":action,"toggle_shrinkable":"w"})
+                );
+                let SessionUpdate::CommandFinished { result, .. } =
+                    events.try_recv().map_err(Error::custom_from_err)?
+                else {
+                    return Err("Expected CommandFinished".into());
+                };
+                assert_eq!(result.is_ok(), ok);
+                if !ok {
+                    assert!(
+                        result
+                            .err()
+                            .ok_or("Expected rejection")?
+                            .to_string()
+                            .contains("unknown_window")
+                    );
+                }
             }
             Ok(())
         }))

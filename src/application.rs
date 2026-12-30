@@ -189,7 +189,7 @@ impl Coordinator {
                     Err(CommandError::Workspace(*id))
                 }
             }
-            Action::ActivateWindow(id) => {
+            Action::ActivateWindow(id) | Action::ToggleShrinkable(id) => {
                 if self.state.has_window(id) {
                     Ok(())
                 } else {

@@ -209,6 +209,8 @@ pub struct Window {
     title: String,
     workspace: Option<WorkspaceId>,
     output: Option<OutputIdentity>,
+    shrinkable: bool,
+    shrunk: bool,
 }
 
 impl Window {
@@ -224,6 +226,28 @@ impl Window {
             title: truncate_chars(title.into(), MAX_WINDOW_TITLE_CHARS),
             workspace,
             output,
+            shrinkable: false,
+            shrunk: false,
+        }
+    }
+
+    pub fn with_shrinkable(mut self, shrinkable: bool, shrunk: bool) -> Self {
+        self.shrinkable = shrinkable;
+        self.shrunk = shrunk;
+        self
+    }
+
+    pub fn shrinkable(&self) -> bool {
+        self.shrinkable
+    }
+
+    pub fn shrink_indicator(&self) -> Option<&'static str> {
+        if self.shrunk {
+            Some("shrunk")
+        } else if self.shrinkable {
+            Some("shrinkable")
+        } else {
+            None
         }
     }
 
@@ -721,6 +745,7 @@ impl ShellState {
 pub enum Action {
     FocusWorkspace(WorkspaceId),
     ActivateWindow(WindowId),
+    ToggleShrinkable(WindowId),
 }
 
 /// Identifies one in-flight action.
@@ -782,6 +807,18 @@ mod tests {
     type Result<T> = core::result::Result<T, Box<dyn std::error::Error>>;
 
     use super::*;
+
+    #[test]
+    fn test_domain_window_shrink_indicator_prefers_shrunk() -> Result<()> {
+        let plain = Window::new(WindowId::new("a".to_owned()), "A", None, None);
+        assert_eq!(plain.shrink_indicator(), None);
+        let shrinkable = plain.clone().with_shrinkable(true, false);
+        assert_eq!(shrinkable.shrink_indicator(), Some("shrinkable"));
+        let shrunk = plain.with_shrinkable(true, true);
+        assert_eq!(shrunk.shrink_indicator(), Some("shrunk"));
+        assert!(shrunk.shrinkable());
+        Ok(())
+    }
 
     #[test]
     fn test_domain_windows_by_recent_focus_keeps_confirmed_order() -> Result<()> {

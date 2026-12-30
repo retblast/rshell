@@ -165,7 +165,9 @@ impl From<Option<&Action>> for Mishap {
     fn from(action: Option<&Action>) -> Self {
         match action {
             Some(Action::FocusWorkspace(id)) => Self::Workspace(*id),
-            Some(Action::ActivateWindow(id)) => Self::Window(id.clone()),
+            Some(Action::ActivateWindow(id)) | Some(Action::ToggleShrinkable(id)) => {
+                Self::Window(id.clone())
+            }
             None => Self::Other,
         }
     }

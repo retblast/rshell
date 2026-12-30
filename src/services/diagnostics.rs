@@ -302,6 +302,7 @@ pub fn action_label(action: &Action) -> String {
     match action {
         Action::FocusWorkspace(id) => format!("Focus workspace {id}"),
         Action::ActivateWindow(id) => format!("Activate window {}", id.as_str()),
+        Action::ToggleShrinkable(id) => format!("Toggle shrinkable for window {}", id.as_str()),
     }
 }
 

@@ -151,6 +151,8 @@ pub struct Client {
     pub workspace: Option<i64>,
     pub monitor: Option<i64>,
     pub focus_history_id: Option<u32>,
+    pub shrinkable: bool,
+    pub shrunk: bool,
     pub rect: Option<WindowRect>,
 }
 
@@ -618,6 +620,8 @@ impl Client {
             workspace: raw.workspace.and_then(|w| valid_workspace_id(w.id)),
             monitor: raw.monitor,
             focus_history_id: raw.focus_history_id.and_then(|id| u32::try_from(id).ok()),
+            shrinkable: false,
+            shrunk: false,
             rect: None,
         })
     }

@@ -78,6 +78,12 @@ struct Window {
 
     #[serde(default)]
     rect: Option<Rect>,
+
+    #[serde(default)]
+    shrinkable: bool,
+
+    #[serde(default)]
+    shrunk: bool,
 }
 
 // RComp starts at zero. The shell reserves zero for an unknown workspace.
@@ -175,6 +181,8 @@ impl State {
                     })
                     .map(|m| m.id),
                 focus_history_id: window.focused.then_some(0),
+                shrinkable: window.shrinkable,
+                shrunk: window.shrunk,
                 rect: window.rect.map(|rect| WindowRect {
                     x: rect.x,
                     y: rect.y,
@@ -300,6 +308,34 @@ mod tests {
         assert_eq!(snapshot.clients[0].monitor, Some(1));
         assert_eq!(snapshot.clients[1].monitor, Some(0));
         assert_eq!(snapshot.clients[2].monitor, None);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_shrinkable_and_shrunk_present() -> Result<()> {
+        let snapshot = snapshot(
+            json!([{"id": 0, "number": 1}]),
+            vec![output("DP-1", true, 0)],
+            vec![
+                json!({"id": "w1", "focused": true, "workspace": 0, "app_id": "test", "title": "w1", "shrinkable": true, "shrunk": true}),
+            ],
+        )?;
+        assert!(snapshot.clients[0].shrinkable);
+        assert!(snapshot.clients[0].shrunk);
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_rcomp_snapshot_shrinkable_and_shrunk_absent_default_false() -> Result<()> {
+        let snapshot = snapshot(
+            json!([{"id": 0, "number": 1}]),
+            vec![output("DP-1", true, 0)],
+            vec![
+                json!({"id": "w1", "focused": true, "workspace": 0, "app_id": "test", "title": "w1"}),
+            ],
+        )?;
+        assert!(!snapshot.clients[0].shrinkable);
+        assert!(!snapshot.clients[0].shrunk);
         Ok(())
     }
 

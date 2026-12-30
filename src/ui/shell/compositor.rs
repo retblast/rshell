@@ -140,6 +140,42 @@ impl ShellApp {
         }
     }
 
+    pub fn request_toggle_shrinkable(&mut self, id: WindowId) -> bool {
+        let Some(runtime_session) = self.availability.command_session() else {
+            self.coordinator.record_failure(
+                Action::ToggleShrinkable(id.clone()),
+                crate::Error::custom("the compositor snapshot is not live"),
+            );
+            self.record_last_coordinator_failure();
+            return false;
+        };
+        let request = match self
+            .coordinator
+            .begin_action(Action::ToggleShrinkable(id.clone()))
+        {
+            Ok(request) => request,
+            Err(_) => {
+                self.record_last_coordinator_failure();
+                return false;
+            }
+        };
+        match self
+            .session
+            .toggle_shrinkable(runtime_session, request.id, id.as_str().to_owned())
+        {
+            Ok(()) => true,
+            Err(error) => {
+                self.coordinator.apply_result(ActionResult::Failed {
+                    action: request.id,
+                    generation: request.generation,
+                    message: crate::Error::custom_from_err(error).into(),
+                });
+                self.record_last_coordinator_failure();
+                false
+            }
+        }
+    }
+
     pub fn keyboard_layout(&self) -> Option<&str> {
         self.keyboard_layout.as_deref()
     }

@@ -228,6 +228,11 @@ pub(super) enum Command {
         session: u64,
         monitor: String,
     },
+    ToggleShrinkable {
+        session: u64,
+        action: ActionId,
+        address: String,
+    },
     PreviewDragWindow {
         session: u64,
         drag: u64,
@@ -661,6 +666,19 @@ impl Session {
             address,
             toggle_dock,
             after_layer,
+        })
+    }
+
+    pub fn toggle_shrinkable(
+        &self,
+        session: u64,
+        action: ActionId,
+        address: String,
+    ) -> Result<(), CommandQueueError> {
+        self.try_send(Command::ToggleShrinkable {
+            session,
+            action,
+            address,
         })
     }
 
@@ -1353,6 +1371,27 @@ fn command_worker(
                 }
                 if let Some(done) = done {
                     let _ = done.try_send(());
+                }
+            }
+            Command::ToggleShrinkable {
+                session,
+                action,
+                address,
+            } => {
+                let result: crate::Result<()> = Err(format!(
+                    "Shrinkable windows are not supported by this compositor (window {address})"
+                )
+                .into());
+                let _ = session;
+                if updates
+                    .send_blocking(SessionUpdate::CommandFinished {
+                        session,
+                        action,
+                        result: result.map_err(Failure::from),
+                    })
+                    .is_err()
+                {
+                    return;
                 }
             }
             Command::SwitchKeyboardLayout { session } => {

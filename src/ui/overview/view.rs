@@ -37,6 +37,7 @@ impl OverviewPanel {
     fn content(&self, tokens: &Tokens, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let (_, ink, secondary) = materials::frost_palette(tokens);
         let shell = self.shell.read(cx);
+        let is_rcomp = shell.is_rcomp();
         let state = shell.state();
         // The list clips its rows, so it keeps a focus ring's room around
         // them. Its place in the panel stays where it was.
@@ -106,6 +107,7 @@ impl OverviewPanel {
                 .filter(|window| window.workspace() == Some(id))
             {
                 let id = window.id().clone();
+                let toggle_id = id.clone();
                 let handle = self.shell.clone();
                 let app_name = window
                     .app_id()
@@ -125,6 +127,9 @@ impl OverviewPanel {
                     .w_full()
                     .text_sm()
                     .child(div().min_w(px(0.)).truncate().child(title))
+                    .when_some(window.shrink_indicator(), |element, indicator| {
+                        element.child(div().text_color(secondary).child(indicator))
+                    })
                     .on_click(move |_, window, cx| {
                         let popup = window.window_handle();
                         let handle = handle.clone();
@@ -139,6 +144,40 @@ impl OverviewPanel {
                     }),
                     tokens,
                 ));
+                if is_rcomp {
+                    let shrinkable = window.shrinkable();
+                    let label = if shrinkable {
+                        "Disable shrinkable"
+                    } else {
+                        "Enable shrinkable"
+                    };
+                    let toggle_handle = self.shell.clone();
+                    group = group.child(materials::finish_projective_control(
+                        materials::projective_control(
+                            format!("overview-toggle-shrinkable-{}", toggle_id.as_str()),
+                            tokens,
+                            if shrinkable {
+                                ControlState::Selected
+                            } else {
+                                ControlState::Resting
+                            },
+                        )
+                        .aria_label(label)
+                        .w_full()
+                        .text_sm()
+                        .child(label)
+                        .on_click(move |_, _window, cx| {
+                            let handle = toggle_handle.clone();
+                            let id = toggle_id.clone();
+                            cx.defer(move |cx| {
+                                handle.update(cx, |shell, _| {
+                                    shell.request_toggle_shrinkable(id);
+                                });
+                            });
+                        }),
+                        tokens,
+                    ));
+                }
             }
             list = list.child(group);
         }

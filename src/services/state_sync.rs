@@ -208,6 +208,7 @@ pub fn apply_snapshot(state: &mut ShellState, snapshot: &Snapshot) {
         if !client.class.is_empty() {
             window = window.with_app_id(client.class.clone());
         }
+        window = window.with_shrinkable(client.shrinkable, client.shrunk);
         state.add_window(window);
     }
 
@@ -1108,6 +1109,8 @@ mod tests {
                 workspace: Some(2),
                 monitor: Some(0),
                 focus_history_id: Some(0),
+                shrinkable: false,
+                shrunk: false,
                 rect: None,
             }],
             active_workspace: Some(2),

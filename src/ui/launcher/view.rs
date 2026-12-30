@@ -456,6 +456,10 @@ impl LauncherView {
                     .and_then(|id| state.workspace(id))
                     .map(|workspace| format!("Workspace {}", workspace.number()));
                 let detail = workspace.map_or_else(|| app.to_owned(), |ws| format!("{app} · {ws}"));
+                let detail = window.shrink_indicator().map_or_else(
+                    || detail.clone(),
+                    |indicator| format!("{detail} · {indicator}"),
+                );
                 let searchable = format!("{title} {detail}").to_lowercase();
                 terms
                     .split_whitespace()
