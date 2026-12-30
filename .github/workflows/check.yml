@@ -2,51 +2,79 @@ name: check
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  check:
+  gate:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 2
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
     steps:
-      - name: Gate on confirmed local checks
+      - name: Check PR body for confirmed local checks
         id: gate
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           skip=false
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            body="$(printf '%s' "$PR_BODY" | tr '[:upper:]' '[:lower:]')"
-            sha="${HEAD_SHA:0:7}"
-            if [[ "$body" == *"[x] verified locally (${sha}"* ]]; then
-              skip=true
-            fi
-          fi
-          if [ "$skip" = "true" ]; then
-            echo "Local checks confirmed in the PR; skipping CI."
+          reason=missing
+          body="$(printf '%s' "$PR_BODY" | tr '[:upper:]' '[:lower:]')"
+          sha="${HEAD_SHA:0:7}"
+          sha="${sha,,}"
+          found_shas="$(printf '%s\n' "$body" | grep -oE '\[x\] verified locally \([0-9a-f]{7,40}' | grep -oE '[0-9a-f]{7,40}$' | sort -u | tr '\n' ' ' | sed 's/ *$//' || true)"
+          if [ -n "$sha" ] && printf '%s\n' "$body" | grep -qE "\[x\] verified locally \(${sha}[0-9a-f]*([,)[:space:]]|$)"; then
+            skip=true
+            reason=matched
+            msg="Local checks confirmed for ${sha}; skipping CI checks."
+            echo "::notice title=CI skipped::${msg}"
+            printf '### CI gate: skipped\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$found_shas" ]; then
+            reason=stale
+            msg="PR body lists verified locally (${found_shas}), but HEAD is ${sha}. Running CI; update the PR body to '- [x] Verified locally (${sha})' after local verification to skip."
+            echo "::warning title=CI gate SHA stale::${msg}"
+            printf '### CI gate: running (stale SHA)\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
+          else
+            msg="No '- [x] Verified locally (${sha})' marker found in PR body. Running CI."
+            echo "::notice title=CI gate: running::${msg}"
+            printf '### CI gate: running\n\n%s\n' "$msg" >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "reason=$reason" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: gate
+    if: always() && (github.event_name != 'pull_request' || (needs.gate.result == 'success' && needs.gate.outputs.skip != 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
       - uses: actions/checkout@v4
-        if: steps.gate.outputs.skip != 'true'
       - name: Check that the version is a new release
-        if: github.event_name == 'pull_request' && steps.gate.outputs.skip != 'true'
+        if: github.event_name == 'pull_request'
         run: scripts/release --check
       - uses: cachix/install-nix-action@v31
-        if: steps.gate.outputs.skip != 'true'
+      - name: Configure the binary cache (read-only)
+        if: vars.CACHIX_CACHE_NAME != ''
+        uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+        with:
+          name: ${{ vars.CACHIX_CACHE_NAME }}
+          skipPush: true
       - name: Fetch crates
-        if: steps.gate.outputs.skip != 'true'
         run: nix develop --command cargo fetch --locked
       - name: Run scripts/check
-        if: steps.gate.outputs.skip != 'true'
         run: nix develop --command scripts/check
 
       - name: Run headless renderer tests with Mesa Lavapipe
-        if: steps.gate.outputs.skip != 'true'
         run: |
           nix develop --command bash -eu -c '
             unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
@@ -55,20 +83,13 @@ jobs:
             cargo test --locked --offline --test tests_projective_renderer -- --ignored --test-threads=1
           '
 
-      - name: Configure the binary cache
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CACHIX_CACHE_NAME != '' && steps.gate.outputs.skip != 'true'
-        uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
-        with:
-          name: ${{ vars.CACHIX_CACHE_NAME }}
-          skipPush: true
       - name: Build the Nix package
         id: nix-build
-        if: steps.gate.outputs.skip != 'true'
         run: |
           package=$(nix build .#default --no-link --no-write-lock-file --print-out-paths)
           printf 'package=%s\n' "$package" >> "$GITHUB_OUTPUT"
       - name: Publish the package to Cachix
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CACHIX_CACHE_NAME != '' && steps.gate.outputs.skip != 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CACHIX_CACHE_NAME != ''
         env:
           CACHIX_CACHE_NAME: ${{ vars.CACHIX_CACHE_NAME }}
           CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
