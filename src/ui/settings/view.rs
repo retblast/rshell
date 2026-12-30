@@ -410,7 +410,7 @@ impl SettingsPanel {
                 }))
             });
         let control = if target.is_some() {
-            controls::projective_press(row, tokens).into_any_element()
+            row.into_any_element()
         } else {
             controls::block_panel_press(row).into_any_element()
         };
@@ -565,15 +565,23 @@ fn text_field(
     state: &Entity<crate::theme::text_input::InputState>,
     tokens: &Tokens,
     window: &Window,
-    cx: &gpui::App,
+    cx: &mut gpui::App,
 ) -> gpui::Stateful<gpui::Div> {
+    state.update(cx, |state, cx| state.set_tokens(tokens, cx));
     let focused = state.read(cx).focus_handle(cx).is_focused(window);
     let id = gpui::ElementId::View(state.entity_id());
-    controls::field(id, focused, tokens).w_full().child(
-        crate::theme::text_input::Input::new(state)
-            .appearance(false)
-            .w_full(),
-    )
+    controls::field(id, focused, tokens)
+        .flex()
+        .items_center()
+        .h(px(tokens.controls.target.max(34.)))
+        .w_full()
+        .child(
+            div().flex_1().min_w_0().h_full().child(
+                crate::theme::text_input::Input::new(state)
+                    .appearance(false)
+                    .with_tokens(tokens),
+            ),
+        )
 }
 
 /// Send the raw error of a Night Light failure to the log and to
@@ -1425,7 +1433,10 @@ impl SettingsPanel {
                         .items_center()
                         .gap_2()
                         .text_color(danger)
-                        .child(crate::theme::icons::icon(IconName::CircleAlert, danger))
+                        .child(
+                            crate::theme::icons::icon(IconName::CircleAlert, danger)
+                                .flex_shrink_0(),
+                        )
                         .child("Couldn’t apply display color settings."),
                 )
             });
@@ -1860,10 +1871,7 @@ fn toggle_row(
     on_click: impl Fn(&gpui::ClickEvent, &mut gpui::Window, &mut gpui::App) + 'static,
     tokens: &Tokens,
 ) -> impl IntoElement {
-    controls::projective_press(
-        toggle::row(format!("toggle-{label}"), label.to_owned(), value, tokens).on_click(on_click),
-        tokens,
-    )
+    toggle::row(format!("toggle-{label}"), label.to_owned(), value, tokens).on_click(on_click)
 }
 
 fn output_choice(

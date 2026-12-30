@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui::{App, Context, Window, div, prelude::*};
 
 use crate::services::{audio_devices, wifi_networks};
-use crate::theme::{Tokens, button, controls, level, materials, row::Row, slider, toggle};
+use crate::theme::{Tokens, button, level, materials, row::Row, slider, toggle};
 use crate::ui::osd::Mishap;
 
 use super::view::SystemMenu;
@@ -240,7 +240,7 @@ impl SystemMenu {
                     move |percent, window, cx| on_gain(&percent, window, cx),
                     tokens,
                 ))
-                .child(controls::projective_press(
+                .child(
                     toggle::row("microphone-mute", "Mute microphone", muted, tokens).when(
                         !pending,
                         |control| {
@@ -252,8 +252,7 @@ impl SystemMenu {
                             }))
                         },
                     ),
-                    tokens,
-                ));
+                );
         }
         if audio.pending {
             section = section.child(div().text_color(secondary).child("Reading sound devices…"));

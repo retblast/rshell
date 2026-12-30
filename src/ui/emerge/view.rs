@@ -5,9 +5,9 @@
 //! surface, the compositor blur worker and the popup lifecycle.
 
 use gpui::{
-    AnimationExt, AnyElement, AnyWindowHandle, Bounds, ClickEvent, Context, DisplayId, Div, Edges,
-    IntoElement, Pixels, Point, Render, Size, Stateful, Window, WindowBounds, WindowKind,
-    WindowOptions, div, layer_shell::Anchor, point, prelude::*, px, size,
+    AnyElement, AnyWindowHandle, Bounds, ClickEvent, Context, DisplayId, Div, Edges, IntoElement,
+    Pixels, Point, Render, Size, Window, WindowBounds, WindowKind, WindowOptions, div,
+    layer_shell::Anchor, point, prelude::*, px, size,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -82,6 +82,16 @@ pub(in crate::ui) type TriggerClick =
 /// `build` receives the click handler to give the control. The wrapper
 /// records the control's laid-out bounds, which the handler passes to
 /// `activate`. Meniscus controls already carry their press physics.
+///
+/// Invariant: `build` must return a single root element whose bounds are
+/// the control's bounds. The wrapper records `children.first()`, so a
+/// root that adds margin or padding, or that centers a smaller control
+/// inside a larger box, anchors the overlay to the wrapper instead of
+/// the control. Every caller was audited against this: the slot and
+/// tooltip wrappers in the bar, dock, and system menu add no margin
+/// or padding, and the dock slot is itself the tile-sized hit target.
+/// A new caller that needs a wrapper must size the wrapper to the
+/// control, or capture the bounds another way.
 pub(in crate::ui) fn trigger<V: 'static, E: IntoElement>(
     id: &str,
     cx: &Context<V>,
@@ -106,86 +116,6 @@ pub(in crate::ui) fn trigger<V: 'static, E: IntoElement>(
             move || id.clone()
         })
         .into_any_element()
-}
-
-/// Use the laid-out control bounds for mouse and keyboard activation.
-pub(in crate::ui) fn trigger_stateful<V: 'static>(
-    id: &str,
-    control: Stateful<Div>,
-    _tokens: &Tokens,
-    cx: &Context<V>,
-    activate: impl Fn(&mut V, Bounds<Pixels>, &mut Window, &mut Context<V>) + 'static,
-) -> AnyElement {
-    trigger_with(control, cx, activate, |control| control)
-        .id(format!("emerge-trigger-{id}"))
-        .into_any_element()
-}
-
-pub(in crate::ui) fn bar_trigger(
-    id: &'static str,
-    control: Stateful<Div>,
-    open: bool,
-    tokens: &Tokens,
-    cx: &Context<crate::ui::shell::ShellApp>,
-    activate: impl Fn(
-        &mut crate::ui::shell::ShellApp,
-        Bounds<Pixels>,
-        &mut Window,
-        &mut Context<crate::ui::shell::ShellApp>,
-    ) + 'static,
-) -> AnyElement {
-    let (fill, edge, _) = materials::bar_face(true, tokens);
-    let (rest_fill, rest_edge, _) = materials::bar_face(false, tokens);
-    let reduced = tokens.preferences().reduced_motion;
-    let spring = tokens.motion.popover.trigger_spring;
-    let colors = move |control: Stateful<Div>, progress: f32| {
-        let progress = progress.clamp(0.0, 1.0);
-        control
-            .bg(materials::blend_toward(rest_fill, fill, progress))
-            .border_color(materials::blend_toward(rest_edge, edge, progress))
-    };
-    let target = if open { 1.0 } else { 0.0 };
-    trigger_with(control, cx, activate, move |control| {
-        if reduced {
-            colors(control, target).into_any_element()
-        } else {
-            control
-                .with_spring(
-                    id,
-                    gpui::SpringAnimation::new(gpui::SpringConfig::new(
-                        spring.stiffness(),
-                        spring.damping_coefficient(),
-                        1.0,
-                    ))
-                    .to(target)
-                    .from(0.0),
-                    colors,
-                )
-                .into_any_element()
-        }
-    })
-    .id(format!("bar-trigger-{id}"))
-    .into_any_element()
-}
-
-fn trigger_with<V: 'static, E: IntoElement>(
-    control: Stateful<Div>,
-    cx: &Context<V>,
-    activate: impl Fn(&mut V, Bounds<Pixels>, &mut Window, &mut Context<V>) + 'static,
-    decorate: impl FnOnce(Stateful<Div>) -> E,
-) -> Div {
-    let bounds = Rc::new(Cell::new(None));
-    let click_bounds = bounds.clone();
-    div()
-        .flex_shrink_0()
-        .on_children_prepainted(move |children, _, _| bounds.set(children.first().copied()))
-        .child(decorate(control.on_click(cx.listener(
-            move |view, _: &ClickEvent, window, cx| {
-                if let Some(bounds) = click_bounds.get() {
-                    activate(view, bounds, window, cx);
-                }
-            },
-        ))))
 }
 
 /// Trigger bounds in logical pixels relative to a specific output.
@@ -462,7 +392,6 @@ impl Emerge {
     }
 
     /// Whether the panel is retracting or has retracted.
-    #[cfg(test)]
     pub fn retracting(&self) -> bool {
         self.target == 0.
     }
@@ -514,11 +443,8 @@ impl Emerge {
         }
     }
 
-    pub fn take_finished_retraction(&mut self, timing: Timing) -> bool {
-        if self.target == 0.
-            && !self.close_ready.get()
-            && self.progress(Instant::now(), timing) == 0.
-        {
+    pub fn take_finished_retraction(&mut self, now: Instant, timing: Timing) -> bool {
+        if self.target == 0. && !self.close_ready.get() && self.progress(now, timing) == 0. {
             self.close_ready.set(true);
             true
         } else {
@@ -534,7 +460,13 @@ impl Emerge {
         cx: &mut Context<V>,
     ) {
         let handle = window.window_handle();
-        if self.take_finished_retraction(Timing::new(tokens)) {
+        let now = Instant::now();
+        let timing = Timing::new(tokens);
+        if self.take_finished_retraction(now, timing) {
+            // First frame at zero: dismiss asynchronously, tearing down the
+            // backdrop and blur with the window. The guard is re-checked at
+            // execution: reopening resets `close_ready`, so a popup reopened
+            // before the task runs keeps its window.
             let shell = shell.clone();
             let close_ready = self.close_ready.clone();
             cx.spawn(async move |_, cx| {
@@ -565,7 +497,12 @@ impl Emerge {
         let viewport = window.viewport_size();
         let surface = self.panel_size(viewport);
         let card = self.card(surface);
-        let progress = self.frame(window, Timing::new(tokens));
+        if card.size.width <= px(0.) || card.size.height <= px(0.) {
+            // Before the first configure the surface is 0x0; never paint a
+            // zero-size card (and its SVGs) into it.
+            return div().w(surface.width).h(surface.height).into_any_element();
+        }
+        let progress = self.frame(window, Instant::now(), Timing::new(tokens));
         let anchor = self.origin.filter(|_| self.anchored()).map(|origin| {
             Bounds::new(
                 point(card.left() + origin.x, card.top()),
@@ -607,7 +544,11 @@ impl Emerge {
             visuals.shape = plain;
             visuals.outline = outline;
             visuals.regions.nub_outline = nub_outline;
-            visuals.regions.blur = visuals.card;
+            visuals.regions.blur = if self.retracting() || progress <= 0. {
+                Bounds::default()
+            } else {
+                visuals.card
+            };
         }
         self.last_shape = Some(visuals.shape);
         let regions = visuals.regions.clone();
@@ -622,23 +563,28 @@ impl Emerge {
             self.blur = None;
             shell.read(cx).configure_surface(window, tokens, false);
         } else if self.size_limit.is_some() {
-            let mask = if let Some(blob) = &visuals.emerge_outline {
-                BlurMask::Outline(blob.clone())
-            } else if progress > 0. {
-                BlurMask::Outline(visuals.outline.clone())
-            } else {
+            let mask = if self.retracting() || progress <= 0. {
                 BlurMask::Empty
+            } else if let Some(blob) = &visuals.emerge_outline {
+                BlurMask::Outline(blob.clone())
+            } else {
+                BlurMask::Outline(visuals.outline.clone())
             };
             self.sync_blur(surface, tokens);
             if let Some((_, blur)) = &self.blur {
                 blur.update(mask);
             }
         } else if self.armed {
-            if progress == 1. {
+            if progress == 1. && !self.retracting() {
                 materials::set_frost_backdrop(window, tokens);
             } else {
                 window.set_background_appearance(gpui::WindowBackgroundAppearance::Transparent);
             }
+        }
+        if self.retracting() && progress <= 0. {
+            // Avoid emitting a full-card SurfaceTag::Frost hint on the final
+            // frame while async `dismiss_popup` tears the surface down.
+            return div().w(surface.width).h(surface.height).into_any_element();
         }
         let pressed_outside = self.pressed_outside.clone();
         let rendered = self.renderer.render(&visuals, tokens, window, content, cx);
@@ -736,7 +682,7 @@ impl Emerge {
         size: Size<Pixels>,
         content: impl IntoElement,
     ) -> Div {
-        let progress = self.frame(window, Timing::new(tokens));
+        let progress = self.frame(window, Instant::now(), Timing::new(tokens));
         let outline = panel::frame_outline(
             size,
             tokens,
@@ -780,7 +726,7 @@ impl Emerge {
         self.card(self.panel_size(viewport)).size
     }
 
-    fn frame(&mut self, window: &mut Window, timing: Timing) -> f32 {
+    fn frame(&mut self, window: &mut Window, now: Instant, timing: Timing) -> f32 {
         if !self.armed && self.from != self.target {
             self.armed = true;
             let started = self.started.clone();
@@ -791,7 +737,7 @@ impl Emerge {
                 window.refresh();
             });
         }
-        let progress = self.progress(Instant::now(), timing);
+        let progress = self.progress(now, timing);
         if progress != self.target {
             window.request_animation_frame();
         }

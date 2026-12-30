@@ -4,14 +4,15 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, Global, Pixels, Point, Subscription, Task, Window,
-    point, px,
+    App, AppContext, Bounds, Context, DisplayId, Entity, Global, Pixels, Point, Subscription, Task,
+    Window, point, px,
 };
 use uuid::Uuid;
 
 use crate::services::hyprland::{self, SocketPaths};
+use crate::services::output_router::OutputRoute;
 use crate::theme::{Tokens, materials};
-use crate::ui::shell::{BAR_NAMESPACE, ShellApp};
+use crate::ui::shell::{BAR_NAMESPACE, ShellApp, display_for_output};
 
 #[derive(Default)]
 struct PassivePointerSource(Weak<PassivePointer>);
@@ -79,6 +80,11 @@ impl PassivePointer {
         Some((source, redraw))
     }
 
+    /// The latest sampled cursor position, when a sampler is running.
+    pub(in crate::ui) fn cursor_position(&self, cx: &App) -> Option<[f32; 2]> {
+        *self.position.read(cx)
+    }
+
     pub(in crate::ui) fn on_output(
         &self,
         shell: &ShellApp,
@@ -98,6 +104,32 @@ impl PassivePointer {
         Bounds::new(point(px(0.), px(0.)), shell.logical_display_size(&*display))
             .contains(&local)
             .then_some(local)
+    }
+}
+
+/// The name of the output whose logical rectangle contains `cursor`, when
+/// the cursor is known and some output has geometry for it.
+fn output_name_at_cursor<'a>(
+    cursor: Option<[f32; 2]>,
+    mut outputs: impl Iterator<Item = &'a OutputRoute>,
+) -> Option<String> {
+    let [x, y] = cursor?;
+    outputs.find_map(|route| {
+        let [origin_x, origin_y] = route.origin()?;
+        let width = route.logical_width()?;
+        let height = route.logical_height()?;
+        (x >= origin_x && x < origin_x + width && y >= origin_y && y < origin_y + height)
+            .then(|| route.name().to_owned())
+    })
+}
+
+impl ShellApp {
+    /// The display containing the sampled cursor, when a passive pointer
+    /// sampler is running and its latest position lands on a known output.
+    pub(in crate::ui) fn cursor_display_id(&self, cx: &mut App) -> Option<DisplayId> {
+        let source = cx.default_global::<PassivePointerSource>().0.upgrade()?;
+        let name = output_name_at_cursor(source.cursor_position(cx), self.output_router.outputs())?;
+        display_for_output(&cx.displays(), &name).map(|display| display.id())
     }
 }
 
@@ -242,7 +274,10 @@ impl ShellApp {
 
 #[cfg(test)]
 mod tests {
-    use super::client_fx_enabled;
+    use crate::services::hyprland::Monitor;
+    use crate::services::output_router::OutputRouter;
+
+    use super::{client_fx_enabled, output_name_at_cursor};
 
     #[test]
     fn test_ui_client_fx_enabled_only_without_material_manager() {
@@ -250,6 +285,49 @@ mod tests {
         // must not duplicate them. Without it, the fallback stays on.
         assert!(!client_fx_enabled(true));
         assert!(client_fx_enabled(false));
+    }
+
+    #[test]
+    fn test_ui_appearance_cursor_output_selection_and_fallback()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut router = OutputRouter::default();
+        router.replace_monitors(&[
+            monitor("DP-1", true, 0, 0, 1920, 1080),
+            monitor("DP-2", false, 1920, 0, 2560, 1440),
+        ]);
+
+        // -- Exec & Check: the cursor picks its own output, not the focused one.
+        assert_eq!(
+            output_name_at_cursor(Some([2000., 10.]), router.outputs()).as_deref(),
+            Some("DP-2")
+        );
+        assert_eq!(
+            output_name_at_cursor(Some([10., 10.]), router.outputs()).as_deref(),
+            Some("DP-1")
+        );
+        // Unknown or off-output positions yield no pick, so callers fall back.
+        assert_eq!(output_name_at_cursor(None, router.outputs()), None);
+        assert_eq!(
+            output_name_at_cursor(Some([9999., 9999.]), router.outputs()),
+            None
+        );
+        Ok(())
+    }
+
+    fn monitor(name: &str, focused: bool, x: i64, y: i64, width: i64, height: i64) -> Monitor {
+        Monitor {
+            id: 0,
+            name: name.to_owned(),
+            focused,
+            x,
+            y,
+            width,
+            height,
+            scale: 1.0,
+            active_workspace: None,
+            gaming_open: false,
+            underlying_workspace: None,
+        }
     }
 }
 

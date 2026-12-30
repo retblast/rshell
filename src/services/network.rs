@@ -49,6 +49,9 @@ fn read(connection: &Connection) -> zbus::Result<NetworkStatus> {
     let manager = proxy(connection, ROOT, SERVICE)?;
     let primary: OwnedObjectPath = manager.get_property("PrimaryConnection")?;
     if primary.as_str() == "/" {
+        // No primary connection. State 70 (CONNECTED_GLOBAL) with no
+        // primary names no connection, so degrade to LocalOnly rather
+        // than claim a connected network.
         return Ok(match manager.get_property::<u32>("State")? {
             40 => NetworkStatus::Connecting,
             50..=70 => NetworkStatus::LocalOnly,
@@ -92,6 +95,22 @@ fn wifi_strength(connection: &Connection, active: &Proxy<'_>) -> zbus::Result<u8
     .map(|strength| strength.min(100))
 }
 
+/// Whether entering `Unavailable` should warn: only on the transition
+/// into it. While the previous status is already `Unavailable`, repeated
+/// failures (including a missing system-bus connection, retried on every
+/// loop iteration) stay at debug level.
+fn unavailable_is_new(previous: &NetworkStatus) -> bool {
+    previous != &NetworkStatus::Unavailable
+}
+
+fn log_unavailable(previous: &NetworkStatus, message: String) {
+    if unavailable_is_new(previous) {
+        log::warn!("{message}");
+    } else {
+        log::debug!("{message}");
+    }
+}
+
 /// Watch the network status. Fails when the OS refuses the watcher thread.
 #[expect(clippy::disallowed_methods, reason = "legacy: lane 12")]
 pub fn watch() -> crate::Result<async_channel::Receiver<NetworkStatus>> {
@@ -109,8 +128,16 @@ pub fn watch() -> crate::Result<async_channel::Receiver<NetworkStatus>> {
                 }
                 let status = match connection.as_ref().map(read) {
                     Some(Ok(status)) => status,
-                    _ => {
+                    Some(Err(error)) => {
+                        log_unavailable(&previous, format!("Network status read failed: {error}"));
                         connection = None;
+                        NetworkStatus::Unavailable
+                    }
+                    None => {
+                        log_unavailable(
+                            &previous,
+                            "NetworkManager system bus connection unavailable".to_owned(),
+                        );
                         NetworkStatus::Unavailable
                     }
                 };
@@ -160,6 +187,19 @@ mod tests {
                 kind: ConnectionKind::Wifi(Some(61)),
             }
         );
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_network_unavailable_is_new_only_on_transition() -> Result<()> {
+        // -- Exec & Check
+        assert!(unavailable_is_new(&NetworkStatus::Connected {
+            name: "Fixture".to_owned(),
+            kind: ConnectionKind::Ethernet,
+        }));
+        assert!(unavailable_is_new(&NetworkStatus::Disconnected));
+        assert!(!unavailable_is_new(&NetworkStatus::Unavailable));
 
         Ok(())
     }

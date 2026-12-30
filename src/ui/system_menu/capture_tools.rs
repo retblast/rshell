@@ -419,7 +419,7 @@ impl SystemMenu {
                     }
                 }))
             });
-            list = list.child(controls::projective_press(toggle, tokens));
+            list = list.child(toggle);
         }
         list
     }

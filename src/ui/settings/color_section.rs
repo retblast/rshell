@@ -9,7 +9,7 @@ use crate::services::rcomp_color::{
     NIGHT_LIGHT_MAX_KELVIN, NIGHT_LIGHT_MIN_KELVIN, PEAK_MAX_NITS, PEAK_MIN_NITS,
     SDR_WHITE_MAX_NITS, SDR_WHITE_MIN_NITS, ToneMapMode,
 };
-use crate::theme::{Tokens, controls, materials, row::Row, toggle};
+use crate::theme::{Tokens, materials, row::Row, toggle};
 
 type ValueAction<T> = Rc<dyn Fn(T, &mut Window, &mut gpui::App)>;
 
@@ -223,7 +223,7 @@ pub(super) fn render(
             disabled,
             tokens,
         ))
-        .child(controls::projective_press(
+        .child(
             toggle::row(
                 "toggle-auto-hdr",
                 format!(
@@ -239,9 +239,8 @@ pub(super) fn render(
                 })
             })
             .when(disabled, |control| control.aria_disabled(true)),
-            tokens,
-        ))
-        .child(controls::projective_press(
+        )
+        .child(
             toggle::row(
                 "toggle-edid-compare",
                 "Compare with EDID defaults (keeps saved overrides)",
@@ -254,8 +253,7 @@ pub(super) fn render(
                 })
             })
             .when(pending, |control| control.aria_disabled(true)),
-            tokens,
-        ));
+        );
 
     if let Some(reason) = telemetry.fallback_reason {
         root = root.child(

@@ -181,6 +181,16 @@ impl LauncherView {
             state.set_placeholder(placeholder, window, cx);
             state.focus(window, cx);
         });
+        // The focus above runs while `cx.new` builds the view, before the
+        // deferred open activates the window. Activation can drop it, so
+        // reclaim it once the current effect cycle has ended: by then the
+        // window is active and an Exclusive layer surface holds the keyboard.
+        let deferred_search = search.clone();
+        window.defer(cx, move |window, cx| {
+            if !deferred_search.read(cx).focus_handle(cx).is_focused(window) {
+                deferred_search.update(cx, |state, cx| state.focus(window, cx));
+            }
+        });
         cx.subscribe(
             &search,
             |view, state, _event: &crate::theme::text_input::InputEvent, cx| {
@@ -650,11 +660,24 @@ impl gpui::Render for LauncherView {
         // The material manager owns the shadow, so draw it only on the
         // client-side fallback.
         let client_fx = self.shell.read(cx).draws_client_fx();
+        self.search
+            .update(cx, |state, cx| state.set_tokens(&tokens, cx));
         self.motion.finish_popup(&self.shell, window, &tokens, cx);
         let (_, _, secondary) = materials::frost_palette(&tokens);
         let items = self.matching_items(cx);
         let total = items.len();
         let search_focus = self.search.read(cx).focus_handle(cx);
+        if window.focused(cx).is_none()
+            && !search_focus.is_focused(window)
+            && self.rows.focused(window).is_none()
+        {
+            // Reclaim focus so typing works immediately on open. Only
+            // when nothing in the window holds focus: a focused search
+            // field or result row already owns the keyboard, and
+            // refocusing the search would fight the row the user
+            // tabbed or clicked to.
+            self.search.update(cx, |state, cx| state.focus(window, cx));
+        }
         self.rows.resize(total, &search_focus, window, cx);
         let search_focused = search_focus.is_focused(window);
         // The row that has the keyboard is the selected one, also after it
@@ -793,13 +816,17 @@ impl gpui::Render for LauncherView {
             .gap_3()
             .child(
                 controls::field(field_id, search_focused, &tokens)
-                    .min_h(px(34.))
+                    .flex()
+                    .items_center()
+                    .h(px(tokens.controls.target.max(34.)))
                     .when(client_fx, |field| field.shadow_sm())
                     .child(
-                        crate::theme::text_input::Input::new(&self.search)
-                            .appearance(false)
-                            .prefix(icon(IconName::Search, secondary))
-                            .w_full(),
+                        div().flex_1().min_w_0().h_full().child(
+                            crate::theme::text_input::Input::new(&self.search)
+                                .appearance(false)
+                                .with_tokens(&tokens)
+                                .prefix(icon(IconName::Search, secondary).flex_shrink_0()),
+                        ),
                     ),
             )
             .when(total == 0, |panel| {

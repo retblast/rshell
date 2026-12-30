@@ -35,8 +35,14 @@ use super::{calendar, capture_tools};
 pub(in crate::ui) const NAMESPACE: &str = "rshell-system-menu";
 
 fn volume_icon(value: Option<u8>, muted: bool) -> IconName {
+    // Precedence keeps the three silent states distinct: an
+    // unavailable sink (slashed speaker) outranks the mute flag,
+    // which outranks the level, so a muted sink at any level shows
+    // the crossed speaker and an unmuted 0% sink shows the bare
+    // speaker with no waves.
     match (value, muted) {
-        (_, true) | (None, _) => IconName::VolumeX,
+        (None, _) => IconName::VolumeOff,
+        (_, true) => IconName::VolumeX,
         (Some(0), _) => IconName::Volume,
         (Some(1..=49), _) => IconName::Volume1,
         (Some(_), _) => IconName::Volume2,
@@ -405,7 +411,9 @@ fn tray_icon(
             .size(px(17.))
             .object_fit(gpui::ObjectFit::Contain)
             .into_any_element(),
-        None => icon(IconName::AppWindow, ink).into_any_element(),
+        None => icon(IconName::AppWindow, ink)
+            .flex_shrink_0()
+            .into_any_element(),
     }
 }
 
@@ -446,23 +454,23 @@ pub(in crate::ui) fn render_sensor_trigger(
     if !summary.is_empty() {
         widget = widget.metadata(summary);
     }
-    let control = div()
-        .id("sensor-menu-slot")
-        .when(!open, |control| {
-            tooltip::attach(control, "sensors", "System sensors".into(), cx)
-        })
-        .child(widget.build(tokens));
-    emerge::bar_trigger(
-        "sensor-menu-fade",
-        control,
-        open,
-        tokens,
+    let widget = widget.build(tokens);
+    emerge::trigger(
+        "sensor-menu",
         cx,
-        |shell, bounds, window, cx| {
+        move |shell, bounds, window, cx| {
             shell.toggle_sensor_menu(
                 emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
                 cx,
             );
+        },
+        |click| {
+            div()
+                .id("sensor-menu-slot")
+                .when(!open, |control| {
+                    tooltip::attach(control, "sensors", "System sensors".into(), cx)
+                })
+                .child(widget.on_click(move |event, window, cx| click(event, window, cx)))
         },
     )
 }
@@ -499,108 +507,116 @@ pub(in crate::ui) fn render_trigger(
     });
     let date = shell.date(shell.shell_config.shell.date_display);
     let (network_symbol, network_label) = network_indicator(&shell.network_status);
-    let control = materials::projective_control("system-menu", tokens, ControlState::Resting)
-        .gap_2()
-        .aria_label("System menu")
-        .child(tooltip::attach(
-            div()
-                .id("network-status")
-                .aria_label(network_label.clone())
-                .child(crate::theme::icons::sized_icon(network_symbol, 18., ink).flex_shrink_0()),
-            "network",
-            network_label,
-            cx,
-        ))
-        .children(
-            shell
-                .device_state()
-                .battery()
-                .filter(|battery| {
-                    shell.shell_config.shell.show_battery
-                        && (battery.discharging
-                            || shell.shell_config.shell.always_show_battery_on_bar)
-                })
-                .map(|battery| {
-                    tooltip::attach(
-                        battery_indicator("bar-battery", battery, ink),
-                        "battery",
-                        format!("Battery {}%", battery.percentage),
-                        cx,
-                    )
-                }),
-        )
-        .children(shell.clipboard_history_enabled().then(|| {
-            div()
-                .id("bar-clipboard")
-                .aria_label("Clipboard history")
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|shell, event: &gpui::MouseDownEvent, window, cx| {
-                        cx.stop_propagation();
-                        let bounds = Bounds::new(
-                            gpui::point(event.position.x - px(8.), px(4.)),
-                            size(px(16.), px(28.)),
-                        );
-                        shell.toggle_clipboard_history(
-                            emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
-                            cx,
-                        );
-                    }),
-                )
-                .child(
-                    crate::theme::icons::sized_icon(IconName::Clipboard, 18., ink).flex_shrink_0(),
-                )
-        }))
-        .children(shell.shell_config.shell.show_tray.then(|| {
-            div().flex().items_center().gap_1().children(
-                shell
-                    .tray_dock
-                    .trays()
-                    .filter(|entry| entry.visible)
-                    .take(6)
-                    .map(|entry| tray_icon(shell, entry, ink)),
-            )
-        }))
-        .children(volume)
-        .children(shell.weather.as_ref().map(|weather| {
-            let label = format!("Lima, {}, {}°C", weather.condition, weather.temperature);
-            tooltip::attach(
-                div()
-                    .id("bar-weather")
-                    .aria_label(label.clone())
-                    .child(format!("{}°C", weather.temperature)),
-                "weather",
-                label,
-                cx,
-            )
-        }))
-        .children(shell.shell_config.shell.show_lock_keys.then(|| {
-            div().flex().items_center().gap_1().children(
-                crate::services::lock_keys::labels(shell.lock_keys).map(|label| div().child(label)),
-            )
-        }))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(shell.time())
-                .children(date),
-        );
-    emerge::bar_trigger(
-        "system-menu-fade",
-        div()
-            .id("system-menu-slot")
-            .child(materials::finish_projective_control(control, tokens)),
-        open,
+    let control = materials::projective_control(
+        "system-menu",
         tokens,
+        if open {
+            ControlState::Selected
+        } else {
+            ControlState::Resting
+        },
+    )
+    .gap_2()
+    .aria_label("System menu")
+    .child(tooltip::attach(
+        div()
+            .id("network-status")
+            .aria_label(network_label.clone())
+            .child(crate::theme::icons::sized_icon(network_symbol, 18., ink).flex_shrink_0()),
+        "network",
+        network_label,
+        cx,
+    ))
+    .children(
+        shell
+            .device_state()
+            .battery()
+            .filter(|battery| {
+                shell.shell_config.shell.show_battery
+                    && (battery.discharging || shell.shell_config.shell.always_show_battery_on_bar)
+            })
+            .map(|battery| {
+                tooltip::attach(
+                    battery_indicator("bar-battery", battery, ink),
+                    "battery",
+                    format!("Battery {}%", battery.percentage),
+                    cx,
+                )
+            }),
+    )
+    .children(shell.clipboard_history_enabled().then(|| {
+        div()
+            .id("bar-clipboard")
+            .aria_label("Clipboard history")
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|shell, event: &gpui::MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    let bounds = Bounds::new(
+                        gpui::point(event.position.x - px(8.), px(4.)),
+                        size(px(16.), px(28.)),
+                    );
+                    shell.toggle_clipboard_history(
+                        emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
+                        cx,
+                    );
+                }),
+            )
+            .child(crate::theme::icons::sized_icon(IconName::Clipboard, 18., ink).flex_shrink_0())
+    }))
+    .children(shell.shell_config.shell.show_tray.then(|| {
+        div().flex().items_center().gap_1().children(
+            shell
+                .tray_dock
+                .trays()
+                .filter(|entry| entry.visible)
+                .take(6)
+                .map(|entry| tray_icon(shell, entry, ink)),
+        )
+    }))
+    .children(volume)
+    .children(shell.weather.as_ref().map(|weather| {
+        let label = format!("Lima, {}, {}°C", weather.condition, weather.temperature);
+        tooltip::attach(
+            div()
+                .id("bar-weather")
+                .aria_label(label.clone())
+                .child(format!("{}°C", weather.temperature)),
+            "weather",
+            label,
+            cx,
+        )
+    }))
+    .children(shell.shell_config.shell.show_lock_keys.then(|| {
+        div().flex().items_center().gap_1().children(
+            crate::services::lock_keys::labels(shell.lock_keys).map(|label| div().child(label)),
+        )
+    }))
+    .child(
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .child(shell.time())
+            .children(date),
+    );
+    emerge::trigger(
+        "system-menu",
         cx,
         |shell, bounds, window, cx| {
             shell.toggle_system_menu(
                 emerge::OverlayAnchor::from_bar(bounds, window, cx, shell),
                 cx,
             );
+        },
+        |click| {
+            div()
+                .id("system-menu-slot")
+                .child(materials::finish_projective_control(
+                    control.on_click(move |event, window, cx| click(event, window, cx)),
+                    tokens,
+                ))
         },
     )
 }
@@ -1144,7 +1160,7 @@ impl SystemMenu {
         pairing: &Pairing,
         tokens: &Tokens,
         window: &Window,
-        cx: &Context<Self>,
+        cx: &mut Context<Self>,
     ) -> gpui::Div {
         let mut panel = div()
             .flex()
@@ -1182,11 +1198,21 @@ impl SystemMenu {
         };
         panel = panel.child(prompt.message.clone());
         if let Some(input) = &pairing.input {
+            input.update(cx, |state, cx| state.set_tokens(tokens, cx));
             let focused = input.read(cx).focus_handle(cx).is_focused(window);
             panel = panel.child(
                 controls::field(gpui::ElementId::View(input.entity_id()), focused, tokens)
+                    .flex()
+                    .items_center()
+                    .h(px(tokens.controls.target.max(34.)))
                     .w_full()
-                    .child(Input::new(input).appearance(false).w_full()),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .child(Input::new(input).appearance(false).with_tokens(tokens)),
+                    ),
             );
         }
         if pairing.invalid {
@@ -1344,7 +1370,7 @@ impl SystemMenu {
                                 cx,
                             );
                         }));
-                    list = list.child(controls::projective_press(radio, tokens));
+                    list = list.child(radio);
                 } else if enabled.is_some() {
                     let radio = toggle::row(id, format!("{label} · {value}"), current, tokens)
                         .aria_label(format!("{label}, {value}"));
@@ -1687,10 +1713,9 @@ impl SystemMenu {
             .flex()
             .flex_col()
             .gap_3()
-            .child(controls::projective_press(
+            .child(
                 toggle::row("notification-dnd", "Do Not Disturb", dnd, tokens).on_click(toggle_dnd),
-                tokens,
-            ))
+            )
             .child(
                 div()
                     .flex()
@@ -1794,7 +1819,7 @@ impl SystemMenu {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(icon(IconName::Activity, ink))
+                            .child(icon(IconName::Activity, ink).flex_shrink_0())
                             .child("Sensors"),
                         None,
                         true,
@@ -1827,7 +1852,7 @@ impl SystemMenu {
                             .flex()
                             .items_center()
                             .gap_1()
-                            .child(icon(IconName::Camera, ink))
+                            .child(icon(IconName::Camera, ink).flex_shrink_0())
                             .child(label),
                         None,
                         true,
@@ -1862,7 +1887,7 @@ impl SystemMenu {
                                 .flex()
                                 .items_center()
                                 .gap_1()
-                                .child(icon(IconName::Accessibility, ink))
+                                .child(icon(IconName::Accessibility, ink).flex_shrink_0())
                                 .child("Accessibility"),
                             None,
                             true,
@@ -1883,15 +1908,12 @@ impl SystemMenu {
             "Keep Awake"
         };
         let awake_row = div().flex().justify_between().items_center().gap_1().child(
-            controls::projective_press(
-                toggle::row("keep-awake", awake_label, awake, tokens).on_click(cx.listener(
-                    |view, _, _, cx| {
-                        view.shell
-                            .update(cx, |shell, cx| shell.toggle_keep_awake(cx));
-                    },
-                )),
-                tokens,
-            ),
+            toggle::row("keep-awake", awake_label, awake, tokens).on_click(cx.listener(
+                |view, _, _, cx| {
+                    view.shell
+                        .update(cx, |shell, cx| shell.toggle_keep_awake(cx));
+                },
+            )),
         );
 
         let layout = shell
@@ -1907,7 +1929,7 @@ impl SystemMenu {
                     .items_center()
                     .gap_1()
                     .min_w(px(0.))
-                    .child(icon(IconName::Keyboard, ink))
+                    .child(icon(IconName::Keyboard, ink).flex_shrink_0())
                     .child(div().min_w(px(0.)).truncate().child(layout.to_owned())),
                 None,
                 true,
@@ -2012,7 +2034,7 @@ impl SystemMenu {
                 .flex()
                 .items_center()
                 .gap_1()
-                .child(icon(IconName::ArrowLeft, ink))
+                .child(icon(IconName::ArrowLeft, ink).flex_shrink_0())
                 .child("Back"),
             None,
             true,
@@ -2128,7 +2150,7 @@ impl SystemMenu {
                         .child(button::icon_button(
                             id,
                             label,
-                            icon(symbol, ink),
+                            icon(symbol, ink).flex_shrink_0(),
                             None,
                             true,
                             tokens,
@@ -2426,7 +2448,7 @@ impl Render for SystemMenu {
                         } else {
                             (IconName::Activity, "System sensors")
                         };
-                        header.child(icon(symbol, ink)).child(
+                        header.child(icon(symbol, ink).flex_shrink_0()).child(
                             div()
                                 .id("system-menu-heading")
                                 .role(Role::Heading)
@@ -2441,50 +2463,8 @@ impl Render for SystemMenu {
                         let date = shell
                             .date(crate::services::shell_config::DateDisplay::Long)
                             .unwrap_or_else(|| "Calendar".to_owned());
-                        let (rest_fill, rest_edge, clock_ink) =
-                            controls::ghost_style(ControlState::Resting, &tokens);
-                        let (hover_fill, _, _) =
-                            controls::ghost_style(ControlState::Hovered, &tokens);
-                        let radius = tokens.radii.button;
-                        let clock = div()
-                            .id("show-calendar")
-                            .debug_selector(|| "show-calendar".to_owned())
-                            .role(Role::Button)
-                            .focusable()
-                            .tab_index(0)
-                            .w_full()
-                            .flex_col()
-                            .items_start()
-                            .min_h(px(tokens.controls.target))
-                            .px_1()
-                            .rounded(px(radius))
-                            .border_1()
-                            .border_color(rest_edge.unwrap_or(rest_fill))
-                            .text_color(clock_ink)
-                            .hover(move |style| style.bg(hover_fill))
-                            .aria_label(format!("Open calendar, {time}, {date}"))
-                            .child(
-                                div()
-                                    .id("system-menu-heading")
-                                    .role(Role::Heading)
-                                    .aria_level(1)
-                                    .text_size(px(23.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .child(time),
-                            )
-                            .child(
-                                div()
-                                    .w_full()
-                                    .truncate()
-                                    .text_size(px(13.))
-                                    .text_color(secondary)
-                                    .child(date),
-                            );
-                        let clock = controls::focus_ring(clock, radius, &tokens);
-                        header.child(div().flex_1().min_w(px(0.)).child(emerge::trigger_stateful(
+                        header.child(emerge::trigger(
                             "show-calendar",
-                            clock,
-                            &tokens,
                             cx,
                             |view, bounds, _, cx| {
                                 view.page_motion = emerge::Emerge::new(Some(
@@ -2492,7 +2472,42 @@ impl Render for SystemMenu {
                                 ));
                                 view.open_calendar(cx);
                             },
-                        )))
+                            |click| {
+                                let label = format!("Open calendar, {time}, {date}");
+                                let content = div()
+                                    .flex_col()
+                                    .items_start()
+                                    .w_full()
+                                    .child(
+                                        div()
+                                            .id("system-menu-heading")
+                                            .role(Role::Heading)
+                                            .aria_level(1)
+                                            .text_size(px(23.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(ink)
+                                            .child(time),
+                                    )
+                                    .child(
+                                        div()
+                                            .w_full()
+                                            .truncate()
+                                            .text_size(px(13.))
+                                            .text_color(secondary)
+                                            .child(date),
+                                    );
+                                button::styled(
+                                    "show-calendar",
+                                    label,
+                                    content,
+                                    button::Style::rounded(),
+                                    None,
+                                    true,
+                                    &tokens,
+                                    move |event, window, cx| click(event, window, cx),
+                                )
+                            },
+                        ))
                     })
                     .child(emerge::trigger(
                         "toggle-system-notifications",
@@ -2513,6 +2528,24 @@ impl Render for SystemMenu {
                             } else {
                                 format!("Notifications, {unread} unread")
                             };
+                            // Reserve a two-digit count slot whenever the
+                            // button is not a back button, so the header
+                            // does not shift when the count appears or
+                            // disappears. When there is no unread count,
+                            // use an empty spacer instead of invisible
+                            // text, and the button itself keeps the shared
+                            // capsule shape with the target min_w/min_h.
+                            let count = (!showing_subpage).then(|| {
+                                if unread == 0 {
+                                    div().min_w(px(28.)).flex_shrink_0()
+                                } else {
+                                    div()
+                                        .min_w(px(28.))
+                                        .flex_shrink_0()
+                                        .text_center()
+                                        .child(unread.to_string())
+                                }
+                            });
                             let content = div()
                                 .flex()
                                 .items_center()
@@ -2525,11 +2558,8 @@ impl Render for SystemMenu {
                                     },
                                     ink,
                                 ))
-                                .children(
-                                    (!showing_subpage && unread > 0)
-                                        .then(|| div().child(unread.to_string())),
-                                );
-                            button::icon_button(
+                                .children(count);
+                            button::button(
                                 "toggle-system-notifications",
                                 label,
                                 content,
@@ -2561,7 +2591,7 @@ impl Render for SystemMenu {
                                     .child(button::icon_button(
                                         "settings",
                                         "Settings",
-                                        icon(IconName::Settings, ink),
+                                        icon(IconName::Settings, ink).flex_shrink_0(),
                                         None,
                                         true,
                                         &tokens,
@@ -2574,7 +2604,7 @@ impl Render for SystemMenu {
                     .child(button::icon_button_with_focus(
                         "close-system-menu",
                         "Close system menu",
-                        icon(IconName::X, ink),
+                        icon(IconName::X, ink).flex_shrink_0(),
                         None,
                         true,
                         &tokens,
@@ -2678,6 +2708,22 @@ mod tests {
 
     use super::*;
     use gpui::point;
+
+    #[test]
+    fn test_ui_system_menu_volume_icon_distinguishes_zero_muted_and_unavailable() -> Result<()> {
+        // -- Exec & Check
+        // Unmuted 0% is the bare speaker; muted is crossed at any
+        // level, including 0%; unavailable outranks both.
+        assert_eq!(volume_icon(Some(0), false), IconName::Volume);
+        assert_eq!(volume_icon(Some(0), true), IconName::VolumeX);
+        assert_eq!(volume_icon(Some(65), true), IconName::VolumeX);
+        assert_eq!(volume_icon(None, false), IconName::VolumeOff);
+        assert_eq!(volume_icon(None, true), IconName::VolumeOff);
+        assert_eq!(volume_icon(Some(30), false), IconName::Volume1);
+        assert_eq!(volume_icon(Some(80), false), IconName::Volume2);
+
+        Ok(())
+    }
 
     #[test]
     fn test_ui_system_menu_pairing_drop_cancels_and_rejects_prompt() -> Result<()> {
