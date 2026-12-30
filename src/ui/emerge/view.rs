@@ -392,7 +392,6 @@ impl Emerge {
     }
 
     /// Whether the panel is retracting or has retracted.
-    #[cfg(test)]
     pub fn retracting(&self) -> bool {
         self.target == 0.
     }
