@@ -181,6 +181,16 @@ impl LauncherView {
             state.set_placeholder(placeholder, window, cx);
             state.focus(window, cx);
         });
+        // The focus above runs while `cx.new` builds the view, before the
+        // deferred open activates the window. Activation can drop it, so
+        // reclaim it once the current effect cycle has ended: by then the
+        // window is active and an Exclusive layer surface holds the keyboard.
+        let deferred_search = search.clone();
+        window.defer(cx, move |window, cx| {
+            if !deferred_search.read(cx).focus_handle(cx).is_focused(window) {
+                deferred_search.update(cx, |state, cx| state.focus(window, cx));
+            }
+        });
         cx.subscribe(
             &search,
             |view, state, _event: &crate::theme::text_input::InputEvent, cx| {

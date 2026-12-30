@@ -128,7 +128,9 @@ impl ShellApp {
             focus: true,
             ..Default::default()
         };
-        let display_id = self.focused_display_id(cx);
+        let display_id = self
+            .cursor_display_id(cx)
+            .or_else(|| self.focused_display_id(cx));
         let motion = if let Some(anchor) = anchor {
             self.overlay_motion(
                 &mut options,

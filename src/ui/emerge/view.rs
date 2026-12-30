@@ -545,7 +545,11 @@ impl Emerge {
             visuals.shape = plain;
             visuals.outline = outline;
             visuals.regions.nub_outline = nub_outline;
-            visuals.regions.blur = visuals.card;
+            visuals.regions.blur = if self.retracting() || progress <= 0. {
+                Bounds::default()
+            } else {
+                visuals.card
+            };
         }
         self.last_shape = Some(visuals.shape);
         let regions = visuals.regions.clone();
@@ -560,23 +564,28 @@ impl Emerge {
             self.blur = None;
             shell.read(cx).configure_surface(window, tokens, false);
         } else if self.size_limit.is_some() {
-            let mask = if let Some(blob) = &visuals.emerge_outline {
-                BlurMask::Outline(blob.clone())
-            } else if progress > 0. {
-                BlurMask::Outline(visuals.outline.clone())
-            } else {
+            let mask = if self.retracting() || progress <= 0. {
                 BlurMask::Empty
+            } else if let Some(blob) = &visuals.emerge_outline {
+                BlurMask::Outline(blob.clone())
+            } else {
+                BlurMask::Outline(visuals.outline.clone())
             };
             self.sync_blur(surface, tokens);
             if let Some((_, blur)) = &self.blur {
                 blur.update(mask);
             }
         } else if self.armed {
-            if progress == 1. {
+            if progress == 1. && !self.retracting() {
                 materials::set_frost_backdrop(window, tokens);
             } else {
                 window.set_background_appearance(gpui::WindowBackgroundAppearance::Transparent);
             }
+        }
+        if self.retracting() && progress <= 0. {
+            // Avoid emitting a full-card SurfaceTag::Frost hint on the final
+            // frame while async `dismiss_popup` tears the surface down.
+            return div().w(surface.width).h(surface.height).into_any_element();
         }
         let pressed_outside = self.pressed_outside.clone();
         let rendered = self.renderer.render(&visuals, tokens, window, content, cx);
