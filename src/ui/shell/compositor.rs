@@ -318,12 +318,15 @@ impl ShellApp {
                 if initial {
                     self.sync_brightness_session();
                 }
-                apply_snapshot(self.coordinator.state_mut(), &snapshot);
+                let state_changed = apply_snapshot(self.coordinator.state_mut(), &snapshot);
                 self.sync_gaming_monitor_poll(cx);
-                (self.keyboard_name, self.keyboard_layout) = snapshot
+                let next_keyboard = snapshot
                     .keyboard_layout
                     .map(|layout| (layout.name, layout.layout))
                     .unzip();
+                let keyboard_changed =
+                    next_keyboard != (self.keyboard_name.clone(), self.keyboard_layout.clone());
+                (self.keyboard_name, self.keyboard_layout) = next_keyboard;
                 let removed = self.output_router.outputs().any(|route| {
                     !snapshot
                         .monitors
@@ -342,10 +345,13 @@ impl ShellApp {
                 if hotplug && self.system_menu_window.is_some() {
                     self.refresh_display_brightness();
                 }
+                let status_changed = self.status != ConnectionStatus::Connected;
                 self.status = ConnectionStatus::Connected;
                 if initial {
                     self.sync_wallpaper_accent();
                 }
+                let floating_changed =
+                    self.active_workspace_floating != snapshot.active_workspace_floating;
                 self.active_workspace_floating = snapshot.active_workspace_floating;
                 self.refresh_dock();
                 self.sync_rcomp_dock(cx);
@@ -353,7 +359,18 @@ impl ShellApp {
                     self.sync_bar_output(cx);
                     self.reconcile_background_surfaces(cx);
                 }
-                cx.notify();
+                // Side effects above run unconditionally (they are guarded and
+                // idempotent); only the re-render is gated on a visible change.
+                if initial
+                    || state_changed
+                    || keyboard_changed
+                    || floating_changed
+                    || status_changed
+                    || routes_changed
+                    || removed
+                {
+                    cx.notify();
+                }
             }
             SessionUpdate::Event { session, event } => {
                 if !self.availability.is_runtime_session(session) {
@@ -375,17 +392,19 @@ impl ShellApp {
                     _ => {}
                 }
 
+                let mut router_changed = false;
+                let mut keyboard_changed = false;
                 let monitor_change = match &event {
                     crate::services::hyprland::Event::FocusedMonitor { monitor, .. } => {
-                        self.output_router.set_focused(monitor);
+                        router_changed = self.output_router.set_focused(monitor);
                         false
                     }
                     crate::services::hyprland::Event::MonitorAdded { name } => {
-                        self.output_router.add_monitor(name);
+                        router_changed = self.output_router.add_monitor(name);
                         true
                     }
                     crate::services::hyprland::Event::MonitorRemoved { name } => {
-                        self.output_router.remove_monitor(name);
+                        router_changed = self.output_router.remove_monitor(name);
                         true
                     }
                     crate::services::hyprland::Event::ConfigReloaded => {
@@ -399,6 +418,8 @@ impl ShellApp {
                             if self.keyboard_name.is_none() {
                                 self.keyboard_name = Some(keyboard.clone());
                             }
+                            keyboard_changed =
+                                self.keyboard_layout.as_deref() != Some(layout.as_str());
                             self.keyboard_layout = Some(layout.clone());
                         }
                         false
@@ -417,7 +438,7 @@ impl ShellApp {
                                 | Event::WorkspaceMoved { .. }
                                 | Event::FocusedMonitor { .. }
                         );
-                apply_event(self.coordinator.state_mut(), &event);
+                let state_changed = apply_event(self.coordinator.state_mut(), &event);
                 if matches!(
                     event,
                     crate::services::hyprland::Event::WorkspaceActivated { .. }
@@ -438,7 +459,14 @@ impl ShellApp {
                     self.sync_bar_output(cx);
                     self.reconcile_background_surfaces(cx);
                 }
-                cx.notify();
+                if state_changed
+                    || router_changed
+                    || keyboard_changed
+                    || monitor_change
+                    || gaming_monitor_change
+                {
+                    cx.notify();
+                }
             }
             SessionUpdate::WorkspaceDragLayout {
                 session,

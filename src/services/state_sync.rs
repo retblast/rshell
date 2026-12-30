@@ -171,7 +171,11 @@ pub fn apply_monitors(state: &mut ShellState, monitors: &[Monitor]) -> GamingCha
 }
 
 /// Replace the compositor-scoped picture with a fresh snapshot.
-pub fn apply_snapshot(state: &mut ShellState, snapshot: &Snapshot) {
+///
+/// Returns whether the confirmed state changed. An identical snapshot
+/// returns `false`, so callers can skip a redundant re-render.
+pub fn apply_snapshot(state: &mut ShellState, snapshot: &Snapshot) -> bool {
+    let previous = state.clone();
     state.clear_compositor_state();
     // The snapshot starts from a clean picture, so it cannot close Gaming.
     apply_monitors(state, &snapshot.monitors);
@@ -241,10 +245,14 @@ pub fn apply_snapshot(state: &mut ShellState, snapshot: &Snapshot) {
     if let Some(address) = &snapshot.focused_window {
         state.set_focused_window(Some(WindowId::new(address.clone())));
     }
+    *state != previous
 }
 
 /// Apply one event that arrived after the snapshot.
-pub fn apply_event(state: &mut ShellState, event: &Event) {
+///
+/// Returns whether the confirmed state changed.
+pub fn apply_event(state: &mut ShellState, event: &Event) -> bool {
+    let previous = state.clone();
     match event {
         Event::WorkspaceActivated { id, name } => {
             if let Some(id) = resolve_workspace(*id, name) {
@@ -285,7 +293,7 @@ pub fn apply_event(state: &mut ShellState, event: &Event) {
             // identify the window, so the confirmed focus follows them.
             if title.is_empty() {
                 state.set_focused_window(None);
-                return;
+                return *state != previous;
             }
             let matches: Vec<_> = state
                 .windows()
@@ -368,6 +376,7 @@ pub fn apply_event(state: &mut ShellState, event: &Event) {
             // Keyboard layout change acknowledged; no shell state owns it yet.
         }
     }
+    *state != previous
 }
 
 fn resolve_workspace(id: Option<i64>, name: &str) -> Option<WorkspaceId> {
@@ -1057,6 +1066,100 @@ mod tests {
         );
         assert!(!state.gaming_open());
         assert_eq!(state.active_workspace(), Some(WorkspaceId::new(2)));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_snapshot_identical_snapshot_reports_no_change() -> Result<()>
+    {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        assert!(apply_snapshot(&mut state, &snapshot()));
+
+        // -- Exec & Check
+        assert!(!apply_snapshot(&mut state, &snapshot()));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_snapshot_title_focus_workspace_and_monitor_report_change()
+    -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        apply_snapshot(&mut state, &snapshot());
+
+        // -- Exec & Check: title
+        let mut changed = snapshot();
+        changed.clients[0].title = "renamed".to_owned();
+        assert!(apply_snapshot(&mut state, &changed));
+
+        // focus
+        let mut changed = snapshot();
+        changed.focused_window = None;
+        assert!(apply_snapshot(&mut state, &changed));
+
+        // workspace
+        let mut changed = snapshot();
+        changed.active_workspace = Some(1);
+        assert!(apply_snapshot(&mut state, &changed));
+
+        // monitor (name change drops the old output and its window output)
+        let mut changed = snapshot();
+        changed.monitors[0].name = "DP-1".to_owned();
+        assert!(apply_snapshot(&mut state, &changed));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_event_identical_event_reports_no_change() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        apply_snapshot(&mut state, &snapshot());
+
+        // -- Exec & Check
+        let activate = Event::WorkspaceActivated {
+            id: Some(2),
+            name: "2".to_owned(),
+        };
+        assert!(!apply_event(&mut state, &activate));
+        assert!(!apply_event(
+            &mut state,
+            &Event::WindowTitle {
+                address: "0xabc123".to_owned(),
+                title: "notes, draft, final".to_owned(),
+            },
+        ));
+        assert!(!apply_event(
+            &mut state,
+            &Event::ActiveWindow {
+                address: Some("0xabc123".to_owned()),
+            },
+        ));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_services_state_sync_apply_event_changed_title_and_focus_report_change() -> Result<()> {
+        // -- Setup & Fixtures
+        let mut state = ShellState::default();
+        apply_snapshot(&mut state, &snapshot());
+
+        // -- Exec & Check
+        assert!(apply_event(
+            &mut state,
+            &Event::WindowTitle {
+                address: "0xabc123".to_owned(),
+                title: "renamed".to_owned(),
+            },
+        ));
+        assert!(apply_event(
+            &mut state,
+            &Event::ActiveWindow { address: None }
+        ));
 
         Ok(())
     }

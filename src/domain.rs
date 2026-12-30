@@ -391,7 +391,7 @@ impl FloatMode {
 ///
 /// Pending user actions live in the coordinator, not here. This type only
 /// holds state the backend already confirmed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ShellState {
     session: SessionGeneration,
     outputs: BTreeMap<OutputIdentity, Output>,

@@ -74,9 +74,10 @@ impl OutputRouter {
     }
 
     /// Record an output that appeared before its geometry snapshot arrived.
-    pub fn add_monitor(&mut self, name: &str) {
+    /// Returns whether a new output was added.
+    pub fn add_monitor(&mut self, name: &str) -> bool {
         if name.is_empty() || self.outputs.contains_key(name) {
-            return;
+            return false;
         }
         self.outputs.insert(
             name.to_owned(),
@@ -88,6 +89,7 @@ impl OutputRouter {
                 logical_height: None,
             },
         );
+        true
     }
 
     /// Remove an output that disappeared.
@@ -95,9 +97,16 @@ impl OutputRouter {
         self.outputs.remove(name).is_some()
     }
 
-    /// Mark one known output as focused.
+    /// Mark one known output as focused. Returns whether focus changed.
     pub fn set_focused(&mut self, name: &str) -> bool {
         if !self.outputs.contains_key(name) {
+            return false;
+        }
+        if self
+            .outputs
+            .values()
+            .any(|route| route.focused && route.name == name)
+        {
             return false;
         }
         for route in self.outputs.values_mut() {
